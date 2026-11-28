@@ -617,19 +617,29 @@ if [ -n "$TARBALL" ]; then
   # Windows 10 can unpack; xz everywhere else.
   if [ -n "$HOST_WINDOWS" ]; then archive=$name.tar.gz; else archive=$name.tar.xz; fi
   say "packing $archive"
-  # Renamed rather than copied, and put back afterwards: a copy would turn
-  # every hardlink back into a file of its own before tar saw it.
-  staged=$parent/$name
-  if [ "$staged" != "$PREFIX" ]; then rm -rf "$staged"; mv "$PREFIX" "$staged"; fi
+  # The prefix is packed where it is and its top directory renamed inside
+  # the archive. Renaming the directory itself fails on Windows while
+  # anything still has a file in it open, and a copy would turn every
+  # hardlink back into a file of its own. The rename leaves symlink
+  # targets alone (S) and follows hardlink targets, so hardlinks survive.
+  # GNU tar (Linux, Git for Windows) spells it --transform, bsdtar (macOS) -s.
+  tar_as() {  # tar_as DIR NAME: tar DIR to stdout, as NAME
+    if [ "$1" = "$2" ]; then tar -cf - "$1"; return; fi
+    re=$(printf '%s' "$1" | sed 's/[][\.*^$]/\\&/g')
+    if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+      tar --transform "s|^$re/|$2/|S" --transform "s|^$re\$|$2|S" -cf - "$1"
+    else
+      tar -s "|^$re/|$2/|S" -s "|^$re\$|$2|S" -cf - "$1"
+    fi
+  }
   packed=0
   if [ -n "$HOST_WINDOWS" ]; then
-    ( cd "$parent" && tar -cf - "$name" | gzip -9 > "$TARDIR/$archive" ) || packed=$?
+    ( cd "$parent" && tar_as "$base" "$name" | gzip -9 > "$TARDIR/$archive" ) || packed=$?
   else
     # xz -T0 uses every core; the single-threaded default takes many minutes
     # over a toolchain.
-    ( cd "$parent" && tar -cf - "$name" | xz -T0 -6 > "$TARDIR/$archive" ) || packed=$?
+    ( cd "$parent" && tar_as "$base" "$name" | xz -T0 -6 > "$TARDIR/$archive" ) || packed=$?
   fi
-  [ "$staged" = "$PREFIX" ] || mv "$staged" "$PREFIX"
   [ "$packed" -eq 0 ] || { echo "$0: packing $archive failed" >&2; exit 1; }
 
   ( cd "$TARDIR" && sha256_of "$archive" > "$archive.sha256" )
