@@ -301,6 +301,8 @@ gen_log=$PREFIX/.gen-cross.log
 MC6809_TOOLCHAIN=$PREFIX sh -x "$PICOLIBC/scripts/gen-mc6809-cross.sh" >"$gen_log" 2>&1 \
   || { echo "$0: generating the cross files failed; the end of $gen_log:" >&2
        tail -20 "$gen_log" >&2; exit 1; }
+# Kept only for a failure: it is inside the prefix, so it would ship.
+rm -f "$gen_log"
 trap '"$PICOLIBC/scripts/gen-mc6809-cross.sh" >/dev/null 2>&1 || true' EXIT
 
 COMMON="-Dformat-default=integer -Dprintf-aliases=false -Dstdio-float=false
