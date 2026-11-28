@@ -273,6 +273,9 @@ say "staging the compiler's own runtime directory"
 resdir=$("$LLVM_BUILD/bin/clang" -print-resource-dir)
 mkdir -p "$PREFIX/lib/clang"
 cp -R "$resdir" "$PREFIX/lib/clang/"
+# Copied from the build tree rather than installed, so the build's own
+# marker for the C++ headers comes too; CMake's install leaves it out.
+rm -f "$PREFIX"/lib/clang/*/include/c++/.stamp
 
 # The staged compiler has to be the one that finds it, or the bundle is not
 # self-contained and every later step would be testing the build tree.
@@ -613,6 +616,17 @@ case $? in
   *) echo "$0: rolled, but it does not pass its own check" >&2
      exit 1 ;;
 esac
+
+# Nothing hidden ships: every dot-file the roll ever left behind was a
+# build leftover (a log, a marker) that named where it was built, and a
+# user cannot see one to ask what it is.  Name them and stop, rather than
+# deleting what nobody has looked at.
+hidden=$(cd "$PREFIX" && find . -name '.*' ! -name . | sort)
+if [ -n "$hidden" ]; then
+  echo "$0: hidden files left in $PREFIX, which would ship:" >&2
+  echo "$hidden" >&2
+  exit 1
+fi
 
 # ------------------------------------------------------------- the tarball
 # Only after the check: an archive of a bundle nobody has run is not a
