@@ -2,16 +2,17 @@
 # Configure llvm-mc6809 for a build somebody else will use.
 #   cmake -C [path-to-this-file] -G Ninja -S llvm -B build
 #
-# The development cache builds Debug with assertions and calls itself
-# `1.0-dev`, which is what a working tree should say.  A release, and a
-# candidate for one, says something different; the differences live here
-# rather than as flags somebody has to remember.
+# The development cache builds Debug with assertions, and its clang reports
+# LLVM's own `24.0.0git` with the repository and revision, which is what a
+# working tree should say.  A release, and a candidate for one, says something
+# different; the differences live here rather than as flags somebody has to
+# remember.
 include(${CMAKE_CURRENT_LIST_DIR}/MC6809.cmake)
 
 set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 set(LLVM_ENABLE_ASSERTIONS OFF CACHE BOOL "" FORCE)
 
-# **Edit this line for each candidate**: 1.0-rc1, 1.0-rc2, then 1.0.  A
+# **Edit this line for each candidate**: 1.1.0-rc1, 1.1.0-rc2, then 1.1.0.  A
 # candidate is built exactly like the release it is a candidate for, so the
 # only thing that changes between them is this string.
 #
@@ -42,7 +43,7 @@ set(LLD_VENDOR "llvm-mc6809" CACHE STRING "" FORCE)
 # number ahead of "clang version 24.0.0" makes meson see clang 1.0 and refuse
 # to build anything.  So:
 #
-#   clang --version   llvm-mc6809 clang version 24.0.0 (llvm-mc6809 1.0-rc1 rev)
+#   clang --version   llvm-mc6809 clang version 24.0.0 (llvm-mc6809 1.1.0 rev)
 #   ld.lld --version  llvm-mc6809 LLD 24.0.0 (<repository> rev)
 #
 # Only clang carries the number, and that is deliberate.  The obvious way to
