@@ -4,6 +4,156 @@ Each release has a section headed `## <version>`, which the release workflow
 publishes on that release's GitHub page above the table of test results.  A
 tag with no section here is not published.
 
+## 1.1.0
+
+llvm-mc6809 1.1.0.  The compiler and C library are those of 1.1.0-rc3.
+Against 1.0, the code is faster and smaller, a good deal of wrong code is
+fixed, interrupt handlers can be written in C, a debugger can follow the
+stack through any code in the toolchain, OS-9 programs use OS-9's own
+newline, and there is an experimental Windows bundle.  LLVM and picolibc are
+updated to their current upstream versions.  The candidates' sections below
+give each change in full.
+
+**Upgrading from 1.0**: rebuild everything.  Most programs need no change,
+but four things behave differently:
+
+* `malloc` and `realloc` no longer clear the memory they return, which C
+  does not ask of them; `calloc` still does.  A program that read memory
+  from `malloc` without writing it first, and relied on it being zero, now
+  sees whatever was there.
+* For the OS-9 target, `'\n'` is a carriage return ($0D), as in OS-9's own
+  C compilers, and the C library writes text lines with `I$WritLn`.  Code
+  that wanted a real line feed should say `'\l'`, and a `switch` with both
+  `'\n'` and `'\r'` as `case` labels no longer compiles, since they are now
+  the same value.  `-fno-os9-newline` keeps the old meaning.
+* `-mlibc=float` for DECB is an error: there is no floating-point library
+  for DECB, and the flag used to link the integer one without saying so.
+* `-mlto-dp` and `-mreserve-dp` are refused until direct-page allocation is
+  finished, since they could make a program overwrite its caller's stack.
+
+### Faster and smaller
+
+Measured like for like against 1.0, on the test programs whose own sources
+are unchanged since 1.0 (82 to 86 at each level, counting those that pass in
+both, and 90 to 96 on OS-9), each built by both releases and run on USim,
+the 6309 included.  The C library's own changes are part of what is
+measured.
+
+| Speed | Cycles in all | A typical program |
+|---|---|---|
+| 6809, `-O0` to `-Oz` (20 levels) | 12-20% fewer | 16-24% fewer |
+| 6309, `-O2`, `-Og` and `-Os` (8 levels) | 8-13% fewer | 15-22% fewer |
+
+| Program size | Code in all | A typical program |
+|---|---|---|
+| 6809, `-O0` to `-Oz` | 14-21% smaller | 15-24% smaller |
+| 6309, `-O2`, `-Og` and `-Os` | 6-9% smaller | 7-13% smaller |
+| OS-9 modules (6809) | 8% smaller | 7-8% smaller |
+
+The 6309 levels include those with link-time optimisation and with the
+floating-point library, as the 6809 ones do.  "A typical program" is the
+geometric mean of each program's change, which a few long-running tests do
+not dominate.  At every level at most three of those programs are slower,
+and at `-O0`, `-Os` and `-Oz` on the 6809 none is.  The one that is slower
+at most levels is the test of the MC6839 floating-point calls, by 1-3% on
+the 6809 and 4-8% on the 6309: those calls now find the ROM at run time, so
+they work wherever the program is loaded.  The others are slower by less
+than 3%, and only on the 6309.  No program is bigger except the two
+smallest OS-9 ones, which print a line and stop, by 188 bytes (4%), and
+that same floating-point test on the 6309 with link-time optimisation, by
+0.5%.
+
+The C library itself, function for function (the functions both releases
+have), is 15-23% smaller on the 6809 and 6-15% on the 6309, the least on
+OS-9, whose library now does more.  The update to picolibc also adds
+functions, mostly C23 maths and `<stdbit.h>`, which cost nothing unless a
+program calls them.
+
+The changes behind it are listed under 1.1.0-rc1: values in the
+direct-page registers saved only where they are needed, fewer redundant
+loads and stores, better use of the 6309's instructions, `memset` a word at
+a time or by `TFM`, overflow checks by multiplying instead of dividing, and
+less floating-point support carried by a program that uses little of it.
+
+### New
+
+* **Interrupt handlers in C**: `__attribute__((interrupt))` and
+  `interrupt("firq")` on bare metal, for every vector.  See "Interrupt
+  handlers" in MC6809-Toolchain-Usage.md.
+* **Call-frame information everywhere**: compiled code at every
+  optimisation level, every hand-written routine in the C library, the
+  runtime and the start-up code, and interrupt handlers' entry frames, so a
+  debugger attached through a simulator's remote stub shows the true chain
+  of callers from any instruction.  Every bundle is checked for it before it
+  is packaged.
+* **A Windows bundle** for x86_64, experimental: see Known issues.
+* **The 6309 runtime library** on OS-9 and DECB with `-mcpu=hd6309`, where
+  1.0 linked the 6809 one.
+* **picolibc's current version**, with among other things `quick_exit`,
+  `call_once`, `free_sized`, C23's `%b` in `printf` and `scanf`, and a
+  reworked `malloc`; and `-Wl,--defsym=__heap_size_min=N`, which fails the
+  link rather than the program when the heap would be too small.
+* **The assembler** accepts Motorola's `,pcr`, and `llvm-objdump` names a
+  backward branch's target after the symbol it is in and prints PC-relative
+  offsets signed.
+
+### Wrong code fixed
+
+* Floating point: the two infinities treated as one, comparisons with NaN
+  that were true, a `double` below `FLT_MIN` converted to NaN, and `printf`
+  rounding a `float` up early just below a power of ten.
+* On the 6309: several miscompiles, among them a failed OS-9 system call
+  that could look successful, which broke `fopen` for writing, `statvfs`,
+  `rmdir` and signal delivery.
+* A reload removed, or a value reused, across a store that wrote the same
+  memory; a library call made while another call's arguments were being
+  placed overwriting them; `alignas` on a local ignored; a stale carry at
+  `-O0`.
+* The linker: a word holding a distance to a symbol in another section
+  (`.word target - .`, and every `.eh_frame` entry) linked as an address;
+  and an OS-9 module linked with `-g` left pointers in its data as raw
+  addresses, which in the C library could lose everything written to
+  `stderr`.
+* The C library: `freopen` on a `funopen` stream, and a heap smaller than
+  the program declared on a Level 1 OS-9 system.
+* Crashes on `__builtin_trap`, `-ftrapv`, C23 `fminimum`/`fmaximum` and an
+  inline-assembly memory operand; link failures for float-to-unsigned
+  conversions, `__builtin_popcount` on a `long`, `fesetexcept` and
+  `-mcpu=6809`; the assembler silently dropping a register-pair instruction
+  with an unknown register.
+
+### How it is tested
+
+The compiler and C library were run, before rc3 was cut, at every level the
+bench covers: 20 on the 6809 and 8 on the 6309 under USim, and three OS-9
+builds on NitrOS-9 Level 1 and Level 2, with no failure and no time-out; and
+the compiler's own 426 tests passed.  Each Linux and macOS bundle passes all
+48 cases of its acceptance check that a runner can run, unpacked from its
+own archive somewhere it was never built; the Windows bundle is checked to
+compile and link every case, and the compiler's own tests run on every host.
+
+### Known issues
+
+* NitrOS-9 up to its current release, v3.3.0, cuts a file name short at the
+  first character it does not accept, without an error, so a program can open
+  or delete the wrong file. Names made of letters, digits, `_` and `.` are
+  safe on every version. This is fixed on NitrOS-9's `main` branch, after
+  v3.3.0, though not yet in a release.
+* On NitrOS-9 up to v3.3.0, a file open twice can hide what one path wrote
+  from the other. On Level 1 the second path sees only what has reached the
+  disk, and the file's size as it was when that path opened, and `fflush`
+  does not change this; on Level 2 the same happens after a write of a whole
+  sector. This too is fixed on NitrOS-9's `main` branch: a system built from
+  it shows every path of a file what the others wrote, on both levels.
+* NitrOS-9 Level 2 built from its `main` branch between 23 and 27 November
+  2026 hangs just after it starts: a program that chains to a smaller one,
+  as the start-up program does to the shell, fails.  Build from `main` as it
+  is now, which has the fix.
+* The Windows bundle has had much less testing than the others; treat it as
+  experimental. Programs built on Windows have to be run somewhere else: on a
+  simulator on another host, or on real hardware.
+* There is no debugger in the bundle yet.
+
 ## 1.1.0-rc3
 
 The third candidate for llvm-mc6809 1.1.0.  On OS-9, `'\n'` is now a
