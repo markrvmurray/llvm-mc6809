@@ -518,6 +518,22 @@ for doc in MC6809-ReleaseNotes.md MC6809-Toolchain-Build.md \
       "$PREFIX/share/doc/mc6809/$doc"
 done
 
+# The licences travel with the binaries they cover, which their terms ask
+# of anyone handing the binaries on: each LLVM project's own (they differ in
+# their copyright lines, and compiler-rt adds its own terms), and
+# picolibc's, which covers every C library here.  A bundle missing one is
+# not shipped.
+mkdir -p "$PREFIX/share/doc/mc6809/licenses"
+for lic in llvm/LICENSE.TXT:LICENSE-llvm.TXT clang/LICENSE.TXT:LICENSE-clang.TXT \
+           lld/LICENSE.TXT:LICENSE-lld.TXT \
+           compiler-rt/LICENSE.TXT:LICENSE-compiler-rt.TXT \
+           "$PICOLIBC/COPYING.picolibc:COPYING.picolibc"; do
+  from=${lic%:*}; to=${lic##*:}
+  case $from in /*) ;; *) from=$REPO/$from ;; esac
+  cp "$from" "$PREFIX/share/doc/mc6809/licenses/$to" ||
+    { echo "$0: no licence at $from" >&2; exit 1; }
+done
+
 # The version, as the compiler gives it.  A release build prints its number
 # in the parentheses, after the LLVM version and never before it:
 #
@@ -571,6 +587,9 @@ Full documentation is in \`share/doc/mc6809/\`:
   * \`MC6809-Third-Party.md\` -- the one piece of this toolchain that was not
     written for it: Motorola's MC6839 floating-point ROM, which does all the
     floating-point arithmetic, where it came from and on what footing.
+  * \`licenses/\` -- the licences of LLVM, clang, lld and compiler-rt
+    (Apache 2.0 with LLVM exceptions) and of picolibc, which cover what is
+    here.
 
 This is \`$banner\`, built from
 $(cd "$REPO" && git rev-parse HEAD 2>/dev/null || echo "an unknown revision").
