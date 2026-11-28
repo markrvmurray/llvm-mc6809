@@ -17,10 +17,10 @@ written".  What is ticked there comes from two suites: the runtime cases
 where the data area does not start at zero, the directory calls are worth
 running in the address space everything shares, and so is growing the heap),
 which cover start-up, the module calls and the console; and the picolibc
-suite, which runs at Level 1 too (`NITROS9_LEVEL=1`) and reaches 181 OK of
-222 there in the 1.1.0-rc2 bench.  What is still unticked either was not
+suite, which runs at Level 1 too (`NITROS9_LEVEL=1`) and reaches 183 OK of
+224 there in the 1.1.0 bench.  What is still unticked either was not
 reached by a passing Level 1 test, or belongs to a test that does not fit:
-of those 222, 19 do not link, 3 are too big for the one 64K space Level 1
+of those 224, 19 do not link, 3 are too big for the one 64K space Level 1
 shares with the system, and 17 skip by picolibc's own choice.
 
 Codes are the byte after `SWI2`.  The source of truth for names and numbers

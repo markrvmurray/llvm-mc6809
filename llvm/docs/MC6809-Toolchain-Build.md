@@ -80,7 +80,7 @@ it is — LLVM's own version says which LLVM we forked and nothing about the
 6809 work.  A release build reports:
 
 ```
-clang --version     llvm-mc6809 clang version 24.0.0 (llvm-mc6809 1.1.0-rc2 <rev>)
+clang --version     llvm-mc6809 clang version 24.0.0 (llvm-mc6809 1.1.0 <rev>)
 ld.lld --version    llvm-mc6809 LLD 24.0.0 (<repository> <rev>)
 llc --version       llvm-mc6809 LLVM version 24.0.0
 ```
@@ -197,10 +197,10 @@ built and run the check there, which tests the archive's completeness and the
 bundle's relocatability at once:
 
 ```sh
-shasum -a 256 -c mc6809-toolchain-1.1.0-rc2-darwin-arm64.tar.xz.sha256
-tar -xf mc6809-toolchain-1.1.0-rc2-darwin-arm64.tar.xz -C /tmp/unpacked
+shasum -a 256 -c mc6809-toolchain-1.1.0-darwin-arm64.tar.xz.sha256
+tar -xf mc6809-toolchain-1.1.0-darwin-arm64.tar.xz -C /tmp/unpacked
 picolibc/scripts/check-mc6809-toolchain --corpus \
-    /tmp/unpacked/mc6809-toolchain-1.1.0-rc2-darwin-arm64
+    /tmp/unpacked/mc6809-toolchain-1.1.0-darwin-arm64
 ```
 
 ### Library variants
@@ -399,8 +399,8 @@ Then it runs every MC6809 lit test that needs no simulator, through
 `scripts/check-mc6809-lit.sh BUILD_DIR`, which holds the one list of the
 fork's own tests wherever they live in llvm, clang and lld.  Each release
 host and the Windows build run the same script on their own build, so the
-same set is checked on every platform a bundle comes from.  At 1.1.0-rc2
-that is **324 passed, 72 unsupported, 0 failed** in a tree without lldb.
+same set is checked on every platform a bundle comes from.  At 1.1.0
+that is **332 passed, 72 unsupported, 0 failed** in a tree without lldb.
 
 The tests that run programs — `llvm/test/MC/MC6809/Execution`, and the lldb
 test that debugs one under usim — run **only when asked for**:
@@ -430,7 +430,7 @@ are tested together.  The tarball is uploaded as an artifact.
 and the C++ OS-9 case want a NitrOS-9 image, and the two DECB cases want
 MAME with Tandy's ROMs, which cannot go in a public repository.  So the run
 sets `MC6809_CHECK_ALLOW_UNRUNNABLE` and expects **48 passed, 9 not run**
-(at 1.1.0-rc2).  Both numbers are enforced: fewer passes than
+(at 1.1.0).  Both numbers are enforced: fewer passes than
 `CHECK_MIN_PASS` means cases are disappearing rather than failing, and more
 skips than `CHECK_EXPECT_NOTRUN` means something stopped being attempted.
 A green tick means "it builds elsewhere, and a bundle rolled there works as
@@ -510,10 +510,11 @@ step fails instead of creating an empty release.
 4. Push the picolibc tag first, then the llvm-mc6809 one.  The second push
    starts the release.
 
-A host that cannot get a runner (macOS, more than once) can be re-run once
-the whole run has finished; the publish job then attaches its bundle.  It
-does not rewrite the results table, so that host's row has to be added to
-the release's notes by hand.
+A host that cannot get a runner (macOS, more than once), or whose job
+failed, can be re-run once the whole run has finished
+(`gh run rerun RUNID --failed`).  The publish job then runs again: it
+attaches the new bundle and rewrites the release's notes, results table
+included, from every tally that has arrived, so nothing is added by hand.
 
 ### Two things about triggering, one of them a trap
 
@@ -562,7 +563,7 @@ target-named tool sharing an inode with the binary it names, and the
 bundle passing every case and all eight sabotages.
 
 **On Windows itself** the bundle is built by `mc6809-windows-bundle.yml` on a
-`windows-latest` runner, in every release and on demand: picolibc builds
+`windows-2022` runner, in every release and on demand: picolibc builds
 under meson there, and `check-mc6809-toolchain` runs under git-bash.  It
 builds and links every case and runs none — there is no Windows simulator —
 so a release holds it to 33 passed and 41 not run.  That is much less than
