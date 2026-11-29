@@ -34,3 +34,19 @@ Validate a new shared call with the library's three-compiler kernel probe,
 then rebuild this runtime and picolibc. Keep writable state in the process
 area addressed from U/DP, never in the reentrant module body. Keep
 compiler-specific startup and arithmetic primitives in compiler-rt.
+
+Native OS-call ABI 2 leaves errno unchanged. `_read` and `_write` translate
+returned errors into their standalone -1/errno interface; they must not
+assume the native entry wrote errno. The pinned library revision records
+this contract. Argument widths remain those of the 6809 target.
+
+A host check compiles the real adapters against native stubs that leave a
+stale errno value untouched, testing success and failure and single calls:
+
+```sh
+bash compiler-rt/lib/builtins/mc6809-os9/tests/run-errno-bindings.sh /path/to/nitros9-c-libs
+```
+
+The host-only define selects the host's errno storage and omits OS-9 ELF
+aliases, which Darwin cannot emit. Target builds retain their normal weak
+errno definition and aliases.
