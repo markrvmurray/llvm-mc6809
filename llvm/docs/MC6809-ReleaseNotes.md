@@ -4,6 +4,22 @@ Each release has a section headed `## <version>`, which the release workflow
 publishes on that release's GitHub page above the table of test results.  A
 tag with no section here is not published.
 
+## Next release
+
+<!-- For the next candidate or release: rename this heading to that
+     version, which is what the release workflow looks for, and delete this
+     comment. -->
+
+### Corrections to 1.1.0
+
+* 1.1.0 shipped without its Windows bundle, though its notes describe one.
+  The roll mistook the Windows path to picolibc for a relative one, so it
+  could not find picolibc's licence and stopped before packing; the Linux
+  and macOS rolls were not affected.  The roll now takes each licence's path
+  as given.  Until a release has a Windows bundle again, the 1.1.0-rc3
+  bundle is the nearest: the compiler and C library are the same as
+  1.1.0's.
+
 ## 1.1.0
 
 llvm-mc6809 1.1.0.  The compiler and C library are those of 1.1.0-rc3; the
