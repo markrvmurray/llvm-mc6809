@@ -527,14 +527,16 @@ done
 # of anyone handing the binaries on: each LLVM project's own (they differ in
 # their copyright lines, and compiler-rt adds its own terms), and
 # picolibc's, which covers every C library here.  A bundle missing one is
-# not shipped.
+# not shipped.  Each source is given whole and used as given: on Windows
+# --picolibc is a drive path such as D:\a\..., which no test for a leading
+# '/' recognises; and only the last ':' separates source from name.
 mkdir -p "$PREFIX/share/doc/mc6809/licenses"
-for lic in llvm/LICENSE.TXT:LICENSE-llvm.TXT clang/LICENSE.TXT:LICENSE-clang.TXT \
-           lld/LICENSE.TXT:LICENSE-lld.TXT \
-           compiler-rt/LICENSE.TXT:LICENSE-compiler-rt.TXT \
+for lic in "$REPO/llvm/LICENSE.TXT:LICENSE-llvm.TXT" \
+           "$REPO/clang/LICENSE.TXT:LICENSE-clang.TXT" \
+           "$REPO/lld/LICENSE.TXT:LICENSE-lld.TXT" \
+           "$REPO/compiler-rt/LICENSE.TXT:LICENSE-compiler-rt.TXT" \
            "$PICOLIBC/COPYING.picolibc:COPYING.picolibc"; do
   from=${lic%:*}; to=${lic##*:}
-  case $from in /*) ;; *) from=$REPO/$from ;; esac
   cp "$from" "$PREFIX/share/doc/mc6809/licenses/$to" ||
     { echo "$0: no licence at $from" >&2; exit 1; }
 done
