@@ -19,6 +19,8 @@ how to know whether what came out works.  For using the result, see
                                               library under its C++ names
 <prefix>/share/doc/mc6809/                    the guides, including the note
                                               on the MC6839 ROM
+<prefix>/share/doc/mc6809/licenses/           the licences of LLVM, clang,
+                                              lld, compiler-rt and picolibc
 <prefix>/README.md                            what it is, in one page
 <prefix>/VERSION                              the compiler's own version line
 ```
@@ -174,14 +176,22 @@ development tree, several times that, because a Debug clang compiles slowly.
 
 ### Packaging
 
-`--tarball DIR` turns the rolled prefix into something you can hand over, and
-runs **only after the check has passed** — an archive of a bundle nobody has
-run is not a release, it is a large file.  It:
+Every roll, packed or not, also makes the prefix explain itself away from
+this source tree.  It:
 
-* stages the guides into `<prefix>/share/doc/mc6809/`, so a bundle explains
-  itself away from this source tree;
+* stages the guides into `<prefix>/share/doc/mc6809/`;
+* copies the licences of LLVM, clang, lld, compiler-rt and picolibc into
+  `<prefix>/share/doc/mc6809/licenses/`, and stops if one is missing;
 * writes `<prefix>/README.md` and `<prefix>/VERSION`, taking the version from
   the compiler's own banner rather than from a number kept in the script;
+* after the check, stops if the prefix holds a hidden file: every one the
+  roll has ever left there was a build leftover, which nobody would notice
+  in the archive but everybody would unpack.
+
+`--tarball DIR` then turns the rolled prefix into something you can hand
+over, and runs **only after the check has passed** — an archive of a bundle
+nobody has run is not a release, it is a large file.  It:
+
 * packs `DIR/mc6809-toolchain-<version>-<host>.tar.xz`, which unpacks into a
   directory named for what it is whatever the prefix was called, with `xz`
   using every core — or, on Windows, a `.tar.gz`, which the `tar` that comes

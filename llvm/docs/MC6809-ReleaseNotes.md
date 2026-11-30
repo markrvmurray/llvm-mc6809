@@ -6,13 +6,14 @@ tag with no section here is not published.
 
 ## 1.1.0
 
-llvm-mc6809 1.1.0.  The compiler and C library are those of 1.1.0-rc3.
-Against 1.0, the code is faster and smaller, a good deal of wrong code is
-fixed, interrupt handlers can be written in C, a debugger can follow the
-stack through any code in the toolchain, OS-9 programs use OS-9's own
-newline, and there is an experimental Windows bundle.  LLVM and picolibc are
-updated to their current upstream versions.  The candidates' sections below
-give each change in full.
+llvm-mc6809 1.1.0.  The compiler and C library are those of 1.1.0-rc3; the
+bundle now also carries the licences.  Against 1.0, the code is faster and
+smaller, a good deal of wrong code is fixed, interrupt handlers can be
+written in C, a debugger can follow the stack through any code in the
+toolchain, OS-9 programs use OS-9's own newline, and there is an
+experimental Windows bundle.  LLVM and picolibc are updated to their
+current upstream versions.  The candidates' sections below give each change
+in full.
 
 **Upgrading from 1.0**: rebuild everything.  Most programs need no change,
 but four things behave differently:
@@ -87,6 +88,9 @@ less floating-point support carried by a program that uses little of it.
   of callers from any instruction.  Every bundle is checked for it before it
   is packaged.
 * **A Windows bundle** for x86_64, experimental: see Known issues.
+* **The licences in every bundle**: those of LLVM, clang, lld and
+  compiler-rt (Apache 2.0 with LLVM exceptions) and of picolibc, in
+  `share/doc/mc6809/licenses/`.
 * **The 6309 runtime library** on OS-9 and DECB with `-mcpu=hd6309`, where
   1.0 linked the 6809 one.
 * **picolibc's current version**, with among other things `quick_exit`,

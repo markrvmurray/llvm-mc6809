@@ -2,7 +2,9 @@
 
 One piece of this toolchain was not written for it, and travels in every
 bundle.  This says what it is, where it came from and on what footing, so
-that nobody has to work it out from a hex dump.
+that nobody has to work it out from a hex dump.  LLVM and picolibc, which
+the toolchain is built from, carry their own licences: a bundle has them in
+`share/doc/mc6809/licenses/`.
 
 ## The MC6839 floating-point ROM
 
