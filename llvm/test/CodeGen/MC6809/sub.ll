@@ -295,9 +295,7 @@ define dso_local i16 @sub_s_i16(i16 noundef %a, i16 noundef %b, i16 noundef %c, 
 ; CHECK-HD6309-NEXT:    rts
 ; O0-LABEL: sub_s_i16:
 ; O0:       ; %bb.0: ; %entry
-; O0-NEXT:    stx <__rs0
-; O0-NEXT:    ldb <__rs0lo
-; O0-NEXT:    lda <__rs0hi
+; O0-NEXT:    tfr x,d
 ; O0-NEXT:    subb 3,s
 ; O0-NEXT:    sbca 2,s
 ; O0-NEXT:    subb 5,s
@@ -321,8 +319,7 @@ define dso_local i16 @sub_s_i16(i16 noundef %a, i16 noundef %b, i16 noundef %c, 
 ; O1-NEXT:    subb 1,s
 ; O1-NEXT:    sbca ,s
 ; O1-NEXT:    leas 2,s
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldx <__rs0
+; O1-NEXT:    tfr d,x
 ; O1-NEXT:    rts
 ;
 ; O2-LABEL: sub_s_i16:
@@ -337,8 +334,7 @@ define dso_local i16 @sub_s_i16(i16 noundef %a, i16 noundef %b, i16 noundef %c, 
 ; O2-NEXT:    subb 1,s
 ; O2-NEXT:    sbca ,s
 ; O2-NEXT:    leas 2,s
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldx <__rs0
+; O2-NEXT:    tfr d,x
 ; O2-NEXT:    rts
 ;
 ; O3-LABEL: sub_s_i16:
@@ -353,8 +349,7 @@ define dso_local i16 @sub_s_i16(i16 noundef %a, i16 noundef %b, i16 noundef %c, 
 ; O3-NEXT:    subb 1,s
 ; O3-NEXT:    sbca ,s
 ; O3-NEXT:    leas 2,s
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldx <__rs0
+; O3-NEXT:    tfr d,x
 ; O3-NEXT:    rts
 entry:
   %sub = sub nsw i16 %a, %b
@@ -439,8 +434,7 @@ define dso_local i16 @sub_s_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; O1-LABEL: sub_s_i16_consts:
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    leas -2,s
-; O1-NEXT:    stx <__rs0
-; O1-NEXT:    ldd <__rs0
+; O1-NEXT:    tfr x,d
 ; O1-NEXT:    addd 4,s
 ; O1-NEXT:    addd 6,s
 ; O1-NEXT:    addd 8,s
@@ -460,8 +454,7 @@ define dso_local i16 @sub_s_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; O2-LABEL: sub_s_i16_consts:
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    leas -2,s
-; O2-NEXT:    stx <__rs0
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    tfr x,d
 ; O2-NEXT:    addd 4,s
 ; O2-NEXT:    addd 6,s
 ; O2-NEXT:    addd 8,s
@@ -481,8 +474,7 @@ define dso_local i16 @sub_s_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; O3-LABEL: sub_s_i16_consts:
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    leas -2,s
-; O3-NEXT:    stx <__rs0
-; O3-NEXT:    ldd <__rs0
+; O3-NEXT:    tfr x,d
 ; O3-NEXT:    addd 4,s
 ; O3-NEXT:    addd 6,s
 ; O3-NEXT:    addd 8,s
@@ -531,9 +523,7 @@ define dso_local i16 @sub_u_i16(i16 noundef %a, i16 noundef %b, i16 noundef %c, 
 ; CHECK-HD6309-NEXT:    rts
 ; O0-LABEL: sub_u_i16:
 ; O0:       ; %bb.0: ; %entry
-; O0-NEXT:    stx <__rs0
-; O0-NEXT:    ldb <__rs0lo
-; O0-NEXT:    lda <__rs0hi
+; O0-NEXT:    tfr x,d
 ; O0-NEXT:    subb 3,s
 ; O0-NEXT:    sbca 2,s
 ; O0-NEXT:    subb 5,s
@@ -557,8 +547,7 @@ define dso_local i16 @sub_u_i16(i16 noundef %a, i16 noundef %b, i16 noundef %c, 
 ; O1-NEXT:    subb 1,s
 ; O1-NEXT:    sbca ,s
 ; O1-NEXT:    leas 2,s
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldx <__rs0
+; O1-NEXT:    tfr d,x
 ; O1-NEXT:    rts
 ;
 ; O2-LABEL: sub_u_i16:
@@ -573,8 +562,7 @@ define dso_local i16 @sub_u_i16(i16 noundef %a, i16 noundef %b, i16 noundef %c, 
 ; O2-NEXT:    subb 1,s
 ; O2-NEXT:    sbca ,s
 ; O2-NEXT:    leas 2,s
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldx <__rs0
+; O2-NEXT:    tfr d,x
 ; O2-NEXT:    rts
 ;
 ; O3-LABEL: sub_u_i16:
@@ -589,8 +577,7 @@ define dso_local i16 @sub_u_i16(i16 noundef %a, i16 noundef %b, i16 noundef %c, 
 ; O3-NEXT:    subb 1,s
 ; O3-NEXT:    sbca ,s
 ; O3-NEXT:    leas 2,s
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldx <__rs0
+; O3-NEXT:    tfr d,x
 ; O3-NEXT:    rts
 entry:
   %sub = sub i16 %a, %b
@@ -675,8 +662,7 @@ define dso_local i16 @sub_u_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; O1-LABEL: sub_u_i16_consts:
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    leas -1,s
-; O1-NEXT:    stx <__rs0
-; O1-NEXT:    ldd <__rs0
+; O1-NEXT:    tfr x,d
 ; O1-NEXT:    addd 3,s
 ; O1-NEXT:    addd 5,s
 ; O1-NEXT:    addd 7,s
@@ -694,8 +680,7 @@ define dso_local i16 @sub_u_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; O2-LABEL: sub_u_i16_consts:
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    leas -1,s
-; O2-NEXT:    stx <__rs0
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    tfr x,d
 ; O2-NEXT:    addd 3,s
 ; O2-NEXT:    addd 5,s
 ; O2-NEXT:    addd 7,s
@@ -713,8 +698,7 @@ define dso_local i16 @sub_u_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; O3-LABEL: sub_u_i16_consts:
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    leas -1,s
-; O3-NEXT:    stx <__rs0
-; O3-NEXT:    ldd <__rs0
+; O3-NEXT:    tfr x,d
 ; O3-NEXT:    addd 3,s
 ; O3-NEXT:    addd 5,s
 ; O3-NEXT:    addd 7,s

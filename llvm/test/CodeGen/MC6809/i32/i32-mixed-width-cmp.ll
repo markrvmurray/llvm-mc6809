@@ -246,8 +246,7 @@ define i1 @sgt_i32_sext_i8(i32 %a, i8 %b) {
 define i1 @ne_i32_zext_i16(i32 %a, i16 %b) {
 ; O0-LABEL: ne_i32_zext_i16:
 ; O0:       ; %bb.0:
-; O0-NEXT:    stx <__rs0
-; O0-NEXT:    ldd <__rs0
+; O0-NEXT:    tfr x,d
 ; O0-NEXT:    eorb 5,s
 ; O0-NEXT:    eora 4,s
 ; O0-NEXT:    std <__rs0

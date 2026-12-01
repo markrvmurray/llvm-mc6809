@@ -38,6 +38,7 @@
 STATISTIC(NumCompareZeroElided, "Redundant compares with zero removed");
 STATISTIC(NumPullPushElided, "puls r; pshs r pairs removed where r is rewritten next");
 STATISTIC(NumDPReloadsElided, "Redundant direct-page reloads removed");
+STATISTIC(NumDPReloadsToTransfer, "Direct-page reloads replaced by a transfer from the storing register");
 STATISTIC(NumDeadDPStores, "Dead stores to direct-page registers removed");
 STATISTIC(NumDPByteReloadsElided, "Direct-page byte reloads of a register's own byte removed");
 STATISTIC(NumLEAIntoLoad, "lea r,d; ld ,r folded to ld d,b");
@@ -1092,6 +1093,48 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
     return !LiveOut.contains(MC6809::N) && !LiveOut.contains(MC6809::Z) && !LiveOut.contains(MC6809::V) && !LiveOut.contains(MC6809::NZ);
   };
 
+  // A value moved from one register to another by way of a direct-page
+  // register that is then dead:
+  //     stx <__rs0 ; ldd <__rs0                    ->   tfr x,d
+  //     stx <__rs0 ; ldb <__rs0lo ; lda <__rs0hi   ->   tfr x,d
+  // The store goes too (elideDeadDPStore), which is the gain: against a
+  // store that has to stay, the direct-page load is the cheaper instruction.
+  // So the mirror must come from a store, nothing may read the slot between
+  // it and the load, and the slot must be dead after. A transfer sets no
+  // flags, so the load's must be dead.
+  bool Is6309 = MF.getSubtarget<MC6809Subtarget>().has6309();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  auto Transferable = [&](Register R) { return R == MC6809::AD || R == MC6809::IX || R == MC6809::IY || R == MC6809::SU || (Is6309 && R == MC6809::AW); };
+  // No part of Slot is live after MI.
+  auto SlotDeadAfter = [&](MachineInstr &MI, Register Slot) {
+    LivePhysRegs Live(TRI);
+    Live.addLiveOuts(MBB);
+    for (auto It = MBB.end(); It != std::next(MI.getIterator());)
+      if (!(--It)->isDebugInstr())
+        Live.stepBackward(*It);
+    for (MCRegAliasIterator AI(Slot, &TRI, /*IncludeSelf=*/true); AI.isValid(); ++AI)
+      if (Live.contains(*AI))
+        return false;
+    return true;
+  };
+  // The mirror W of Slot can stand in for a load at Last (the load itself,
+  // or the second of a pair of byte loads): W is a store, and nothing from
+  // it up to the first load First reads Slot.
+  auto StoreFeedsOnly = [&](const MC6809ValueTracker::Mirror &W, Register Slot, MachineInstr &First, MachineInstr &Last) {
+    if (!W.Est || !dpStoreValueReg(W.Est->getOpcode()))
+      return false;
+    for (auto It = std::next(W.Est->getIterator()); It != First.getIterator(); ++It)
+      if (It->readsRegister(Slot, &TRI))
+        return false;
+    return FlagsDeadAfter(Last) && SlotDeadAfter(Last, Slot);
+  };
+  auto Transfer = [&](MachineInstr &At, Register Dst, Register Src) {
+    MC6809ValueTracker::clearKillsToPriorDef(At, Src, TRI);
+    BuildMI(MBB, At, At.getDebugLoc(), TII.get(MC6809::TFRp)).addDef(Dst).addUse(Src);
+    ++NumDPReloadsToTransfer;
+    Changed = true;
+  };
+
   MC6809ValueTracker T(MF, TRI);
   for (MachineInstr &MI : llvm::make_early_inc_range(MBB)) {
     if (MI.isDebugInstr())
@@ -1133,6 +1176,15 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
           continue;
         }
       }
+      // The slot's value is in another register: transfer it.
+      if (M && M->Reg.isValid() && M->Reg != LoadReg && Transferable(LoadReg) && Transferable(M->Reg) && StoreFeedsOnly(*M, Slot, MI, MI)) {
+        Register Src = M->Reg;
+        Transfer(MI, LoadReg, Src);
+        MI.eraseFromParent();
+        T.clearHolder(LoadReg);
+        T.clearBase(LoadReg);
+        continue;
+      }
       // One byte of a slot whose whole value a register holds, loaded into
       // that register's own byte of it:
       //     std <__rs0 ; ldb <__rs0lo ; lda <__rs0hi
@@ -1156,6 +1208,44 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
           ++NumDPByteReloadsElided;
           Changed = true;
           continue;
+        }
+        // Both bytes of a slot another register holds, loaded into B and A
+        // one after the other: that is the word, transferred to D. Seen at
+        // the second load, looking back at the first.
+        auto PIt = MI.getIterator();
+        MachineInstr *First = nullptr;
+        while (PIt != MBB.begin()) {
+          --PIt;
+          if (!PIt->isDebugInstr()) {
+            First = &*PIt;
+            break;
+          }
+        }
+        Register FirstReg = First ? dpLoadValueReg(First->getOpcode()) : Register();
+        bool Halves = (LoadReg == MC6809::AA && FirstReg == MC6809::AB) || (LoadReg == MC6809::AB && FirstReg == MC6809::AA);
+        if (Halves && First->getOperand(0).isReg()) {
+          Register FirstSlot = First->getOperand(0).getReg();
+          for (auto &E : T.entries()) {
+            const MC6809ValueTracker::Mirror &W = E.second;
+            Register Whole = E.first.Base;
+            if (!W.Reg.isValid() || !W.IsImaginary || E.first.Offset != 0 || W.Reg == MC6809::AD || !Transferable(W.Reg) || !TRI.isSuperRegister(Slot, Whole) || !TRI.isSuperRegister(FirstSlot, Whole))
+              continue;
+            // Each byte into D's byte at the same position.
+            if (MC6809InstrInfo::getSubRegByteOffset(TRI, Whole, Slot) != MC6809InstrInfo::getSubRegByteOffset(TRI, MC6809::AD, LoadReg) || MC6809InstrInfo::getSubRegByteOffset(TRI, Whole, FirstSlot) != MC6809InstrInfo::getSubRegByteOffset(TRI, MC6809::AD, FirstReg))
+              continue;
+            if (!StoreFeedsOnly(W, Whole, *First, MI))
+              continue;
+            Register Src = W.Reg;
+            Transfer(MI, MC6809::AD, Src);
+            First->eraseFromParent();
+            MI.eraseFromParent();
+            T.clearHolder(MC6809::AD);
+            T.clearBase(MC6809::AD);
+            Held = true;
+            break;
+          }
+          if (Held)
+            continue;
         }
       }
     }

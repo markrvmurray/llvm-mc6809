@@ -12,7 +12,6 @@
 # CHECK-NEXT: LSRAa
 # CHECK-NEXT: RORBa
 # CHECK-NEXT: STDd undef $rs2
-# CHECK-NEXT: LDXd killed $rs2
 # CHECK-NEXT: RTSr
 ---
 name: overwritten_before_read
@@ -26,9 +25,8 @@ body: |
     STDd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs2
     LSRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $c, implicit $aa
     RORBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $c, implicit $ab, implicit $c
-    STDd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs2
-    LDXd killed $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
-    RTSr implicit $ix
+    STDd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs2
+    RTSr implicit $ad, implicit $rs2
 ...
 
 # Never read at all: the block ends and the register is not live out.
@@ -77,9 +75,8 @@ body: |
     liveins: $ad
     STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
     LDAd $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
-    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs0
-    LDXd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
-    RTSr implicit $ix
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    RTSr implicit $ad, implicit $rs0
 ...
 
 # A byte store to one half, with the other half's store, both overwritten by
@@ -89,7 +86,7 @@ body: |
 # CHECK-NOT:  STBd
 # CHECK-NOT:  STAd
 # CHECK:      STDd undef $rs0
-# CHECK-NEXT: LDXd killed $rs0
+# CHECK-NEXT: RTSr
 ---
 name: byte_stores_overwritten
 tracksRegLiveness: true
@@ -98,9 +95,8 @@ body: |
     liveins: $ad
     STBd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab, implicit-def $rs0lo
     STAd undef $rs0hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $aa, implicit-def $rs0hi
-    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs0
-    LDXd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
-    RTSr implicit $ix
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    RTSr implicit $ad, implicit $rs0
 ...
 
 # Negative: the store is dead but the branch reads the Z it set.

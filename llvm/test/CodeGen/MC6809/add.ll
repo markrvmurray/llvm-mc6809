@@ -279,9 +279,7 @@ define dso_local i16 @add_s_i16(i16 noundef %a, i16 noundef %b, i16 noundef %c, 
 ; CHECK-HD6309-NEXT:    rts
 ; O0-LABEL: add_s_i16:
 ; O0:       ; %bb.0: ; %entry
-; O0-NEXT:    stx <__rs0
-; O0-NEXT:    ldb <__rs0lo
-; O0-NEXT:    lda <__rs0hi
+; O0-NEXT:    tfr x,d
 ; O0-NEXT:    addb 3,s
 ; O0-NEXT:    adca 2,s
 ; O0-NEXT:    addb 5,s
@@ -372,9 +370,7 @@ define dso_local i16 @add_s_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; CHECK-HD6309-NEXT:    rts
 ; O0-LABEL: add_s_i16_consts:
 ; O0:       ; %bb.0: ; %entry
-; O0-NEXT:    stx <__rs0
-; O0-NEXT:    ldb <__rs0lo
-; O0-NEXT:    lda <__rs0hi
+; O0-NEXT:    tfr x,d
 ; O0-NEXT:    addb #77
 ; O0-NEXT:    adca #12
 ; O0-NEXT:    addb 3,s
@@ -469,9 +465,7 @@ define dso_local i16 @add_u_i16(i16 noundef %a, i16 noundef %b, i16 noundef %c, 
 ; CHECK-HD6309-NEXT:    rts
 ; O0-LABEL: add_u_i16:
 ; O0:       ; %bb.0: ; %entry
-; O0-NEXT:    stx <__rs0
-; O0-NEXT:    ldb <__rs0lo
-; O0-NEXT:    lda <__rs0hi
+; O0-NEXT:    tfr x,d
 ; O0-NEXT:    addb 3,s
 ; O0-NEXT:    adca 2,s
 ; O0-NEXT:    addb 5,s
@@ -562,9 +556,7 @@ define dso_local i16 @add_u_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; CHECK-HD6309-NEXT:    rts
 ; O0-LABEL: add_u_i16_consts:
 ; O0:       ; %bb.0: ; %entry
-; O0-NEXT:    stx <__rs0
-; O0-NEXT:    ldb <__rs0lo
-; O0-NEXT:    lda <__rs0hi
+; O0-NEXT:    tfr x,d
 ; O0-NEXT:    addb #255
 ; O0-NEXT:    adca #32
 ; O0-NEXT:    addb 3,s
