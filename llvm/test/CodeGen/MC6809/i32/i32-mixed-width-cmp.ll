@@ -98,8 +98,7 @@ define i1 @ult_i32_zext_i8(i32 %a, i8 %b) {
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldd 4,s
 ; O0-NEXT:    std <__rs1
-; O0-NEXT:    ldb <__rs0lo
-; O0-NEXT:    lda <__rs0hi
+; O0-NEXT:    ldd <__rs0
 ; O0-NEXT:    subb 1,s
 ; O0-NEXT:    ldb #0
 ; O0-NEXT:    sbca #0
@@ -131,8 +130,7 @@ define i1 @ult_i32_zext_i8(i32 %a, i8 %b) {
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd 3,s
 ; O2-NEXT:    std <__rs1
-; O2-NEXT:    ldb <__rs0lo
-; O2-NEXT:    lda <__rs0hi
+; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    subb ,s
 ; O2-NEXT:    sbca #0
 ; O2-NEXT:    lda <__rs1lo

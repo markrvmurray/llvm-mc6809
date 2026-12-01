@@ -1,0 +1,246 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# MC6809LateOptimization::fuseBytePairs: two byte instructions on the two
+# halves of one 16-bit location, low half in B and high half in A, become the
+# 16-bit instruction on D. The pair's Z (and its N, when the low byte comes
+# last) is not the 16-bit instruction's, so it must be dead.
+
+# Both halves of a direct-page register.
+# CHECK-LABEL: name: load_dp
+# CHECK:      LDDd $rs1
+# CHECK-NEXT: RTSr implicit $ad
+---
+name: load_dp
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rs1
+    LDBd $rs1lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    LDAd $rs1hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    RTSr implicit $ad
+...
+
+# Adjacent bytes from one base, high byte first; either order of the loads.
+# The offset form is the smallest that holds the high byte's offset.
+# CHECK-LABEL: name: load_indexed
+# CHECK:      LDDi_o5 8, $ss
+# CHECK-NEXT: STDd undef $rs0
+# CHECK-NEXT: LDDi_o0 $ix
+# CHECK-NEXT: RTSr
+---
+name: load_indexed
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $ss
+    LDBi_o5 9, $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    LDAi_o5 8, $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    LDAi_o0 $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    LDBi_o5 1, $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    RTSr implicit $ad, implicit $rs0
+...
+
+# Two immediates.
+# CHECK-LABEL: name: load_immediate
+# CHECK:      LDDi16 4660
+# CHECK-NEXT: RTSr
+---
+name: load_immediate
+tracksRegLiveness: true
+body: |
+  bb.0:
+    LDBi8 52, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    LDAi8 18, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    RTSr implicit $ad
+...
+
+# Stores, to the stack and to a direct-page register.
+# CHECK-LABEL: name: store_pairs
+# CHECK:      STDi_o0 $ss
+# CHECK-NEXT: STDd undef $rs2, {{.*}}implicit-def $rs2
+# CHECK-NEXT: RTSr
+---
+name: store_pairs
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $ss
+    STBi_o5 1, $ss, implicit $ab, implicit-def $nz, implicit-def $v, implicit-def $n, implicit-def $z
+    STAi_o0 $ss, implicit $aa, implicit-def $nz, implicit-def $v, implicit-def $n, implicit-def $z
+    STAd undef $rs2hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $aa, implicit-def $rs2hi
+    STBd undef $rs2lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab, implicit-def $rs2lo
+    RTSr implicit $ad, implicit $rs2
+...
+
+# An add and a subtract, low then high, joined by the carry: from memory,
+# from a direct-page register, and with a constant.
+# CHECK-LABEL: name: add_sub
+# CHECK:      ADDDi_o5 8, $ss
+# CHECK-NEXT: SUBDd $rs1
+# CHECK-NEXT: ADDDi16 -10
+# CHECK-NEXT: SUBDi16 10000
+# CHECK-NEXT: RTSr
+---
+name: add_sub
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $rs1, $ss
+    ADDBi_o5 9, $ss, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    ADCAi_o5 8, $ss, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa, implicit $c
+    SUBBd $rs1lo, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    SBCAd $rs1hi, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa, implicit $c
+    ADDBi8 246, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    ADCAi8 255, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa, implicit $c
+    SUBBi8 16, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    SBCAi8 39, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa, implicit $c
+    RTSr implicit $ad
+...
+
+# The low half of the sum stored before the high half is added: the store
+# leaves the carry alone, so the 16-bit add goes first, and the two stores
+# are then a pair themselves.
+# CHECK-LABEL: name: add_with_store_between
+# CHECK:      ADDDi_o5 8, $ss
+# CHECK-NEXT: STDi_o0 $ss
+# CHECK-NEXT: RTSr
+---
+name: add_with_store_between
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $ss
+    ADDBi_o5 9, $ss, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    STBi_o5 1, $ss, implicit $ab, implicit-def $nz, implicit-def $v, implicit-def $n, implicit-def $z
+    ADCAi_o5 8, $ss, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa, implicit $c
+    STAi_o0 $ss, implicit $aa, implicit-def $nz, implicit-def $v, implicit-def $n, implicit-def $z
+    RTSr implicit $ad
+...
+
+# Negative: the store between writes the byte the high half reads (the sum
+# is stored one byte down, over its own operand).
+# CHECK-LABEL: name: store_between_overlaps
+# CHECK:      ADDBi_o5 9, $ss
+# CHECK-NEXT: STBi_o5 8, $ss
+# CHECK-NEXT: ADCAi_o5 8, $ss
+---
+name: store_between_overlaps
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $ss
+    ADDBi_o5 9, $ss, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    STBi_o5 8, $ss, implicit $ab, implicit-def $nz, implicit-def $v, implicit-def $n, implicit-def $z
+    ADCAi_o5 8, $ss, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa, implicit $c
+    STAi_o5 7, $ss, implicit $aa, implicit-def $nz, implicit-def $v, implicit-def $n, implicit-def $z
+    RTSr implicit $ad
+...
+
+# Negative: the store between goes through another pointer, which may be
+# the byte the high half reads.
+# CHECK-LABEL: name: store_between_other_base
+# CHECK:      ADDBi_o5 1, $ix
+# CHECK-NEXT: STBi_o0 $iy
+# CHECK-NEXT: ADCAi_o0 $ix
+---
+name: store_between_other_base
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $ix, $iy
+    ADDBi_o5 1, $ix, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    STBi_o0 $iy, implicit $ab, implicit-def $nz, implicit-def $v, implicit-def $n, implicit-def $z
+    ADCAi_o0 $ix, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa, implicit $c
+    RTSr implicit $ad
+...
+
+# Negative: the bytes are not one word (not adjacent; the wrong way round;
+# the halves of different registers).
+# CHECK-LABEL: name: not_one_word
+# CHECK:      LDBi_o5 9, $ss
+# CHECK-NEXT: LDAi_o5 7, $ss
+# CHECK-NEXT: STDd undef $rs0
+# CHECK-NEXT: LDBi_o5 8, $ss
+# CHECK-NEXT: LDAi_o5 9, $ss
+# CHECK-NEXT: STDd undef $rs3
+# CHECK-NEXT: LDBd $rs1lo
+# CHECK-NEXT: LDAd $rs2hi
+---
+name: not_one_word
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rs1, $rs2, $ss
+    LDBi_o5 9, $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    LDAi_o5 7, $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    LDBi_o5 8, $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    LDAi_o5 9, $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    STDd undef $rs3, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs3
+    LDBd $rs1lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    LDAd $rs2hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    RTSr implicit $ad, implicit $rs0, implicit $rs3
+...
+
+# Negative: the branch reads the Z of the high byte alone. A 16-bit load
+# would give the word's.
+# CHECK-LABEL: name: z_of_the_high_byte_read
+# CHECK:      LDBd $rs1lo
+# CHECK-NEXT: LDAd $rs1hi
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: z_of_the_high_byte_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $rs1
+    LDBd $rs1lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    LDAd $rs1hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    Bbc_OnlyZ 6, %bb.2, implicit $z
+
+  bb.1:
+    liveins: $ad
+    RTSr implicit $ad
+
+  bb.2:
+    liveins: $ad
+    RTSr implicit $ad
+...
+
+# Negative: an add's halves the other way round are not a 16-bit add.
+# CHECK-LABEL: name: add_high_first
+# CHECK:      ADCAi_o5 8, $ss
+# CHECK-NEXT: ADDBi_o5 9, $ss
+---
+name: add_high_first
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $ss
+    ADCAi_o5 8, $ss, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa, implicit undef $c
+    ADDBi_o5 9, $ss, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    RTSr implicit $ad
+...
+
+# A loaded low byte saved before the high byte is fetched: the store does
+# not touch the accumulators, so the 16-bit load goes first.
+# CHECK-LABEL: name: load_with_store_between
+# CHECK:      LDDd $rs1
+# CHECK-NEXT: STBi_o0 $ss
+# CHECK-NEXT: SUBDi_o5 3, $ss
+# CHECK-NEXT: RTSr
+---
+name: load_with_store_between
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rs1, $ss
+    LDBd $rs1lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    STBi_o0 $ss, implicit $ab, implicit-def $nz, implicit-def $v, implicit-def $n, implicit-def $z
+    LDAd $rs1hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    SUBBi_o5 4, $ss, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    SBCAi_o5 3, $ss, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa, implicit $c
+    RTSr implicit $ad
+...

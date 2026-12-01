@@ -135,14 +135,10 @@ define i64 @phi_i64(i1 %c, i64 %a, i64 %b) {
 ; O0-NEXT:    tstb
 ; O0-NEXT:    beq .LBB1_2
 ; O0-NEXT:  ; %bb.1: ; %then
-; O0-NEXT:    ldb <__rs2lo
-; O0-NEXT:    lda <__rs2hi
-; O0-NEXT:    addb #1
-; O0-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O0-NEXT:    adca #0
-; O0-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
-; O0-NEXT:    lda <__rs0hi
+; O0-NEXT:    ldd <__rs2
+; O0-NEXT:    addd #1
+; O0-NEXT:    std 4,s
+; O0-NEXT:    ldd <__rs0
 ; O0-NEXT:    adcb #0
 ; O0-NEXT:    stb 3,s ; 1-byte Folded Spill
 ; O0-NEXT:    adca #0
@@ -156,30 +152,23 @@ define i64 @phi_i64(i1 %c, i64 %a, i64 %b) {
 ; O0-NEXT:    adcb #0
 ; O0-NEXT:    adca #0
 ; O0-NEXT:    pshs d
-; O0-NEXT:    ldb 7,s
-; O0-NEXT:    lda 6,s
+; O0-NEXT:    ldd 6,s
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    puls d
 ; O0-NEXT:    pshs d
-; O0-NEXT:    ldb 5,s
-; O0-NEXT:    lda 4,s
+; O0-NEXT:    ldd 4,s
 ; O0-NEXT:    std <__rs1
 ; O0-NEXT:    puls d
 ; O0-NEXT:    pshs d
-; O0-NEXT:    ldb 3,s
-; O0-NEXT:    lda 2,s
+; O0-NEXT:    ldd 2,s
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    puls d
 ; O0-NEXT:    bra .LBB1_3
 ; O0-NEXT:  .LBB1_2: ; %else
-; O0-NEXT:    ldb <__rs3lo
-; O0-NEXT:    lda <__rs3hi
-; O0-NEXT:    addb #2
-; O0-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O0-NEXT:    adca #0
-; O0-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs1lo
-; O0-NEXT:    lda <__rs1hi
+; O0-NEXT:    ldd <__rs3
+; O0-NEXT:    addd #2
+; O0-NEXT:    std 4,s
+; O0-NEXT:    ldd <__rs1
 ; O0-NEXT:    adcb #0
 ; O0-NEXT:    stb 3,s ; 1-byte Folded Spill
 ; O0-NEXT:    adca #0
@@ -193,18 +182,15 @@ define i64 @phi_i64(i1 %c, i64 %a, i64 %b) {
 ; O0-NEXT:    adcb #0
 ; O0-NEXT:    adca #0
 ; O0-NEXT:    pshs d
-; O0-NEXT:    ldb 7,s
-; O0-NEXT:    lda 6,s
+; O0-NEXT:    ldd 6,s
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    puls d
 ; O0-NEXT:    pshs d
-; O0-NEXT:    ldb 5,s
-; O0-NEXT:    lda 4,s
+; O0-NEXT:    ldd 4,s
 ; O0-NEXT:    std <__rs1
 ; O0-NEXT:    puls d
 ; O0-NEXT:    pshs d
-; O0-NEXT:    ldb 3,s
-; O0-NEXT:    lda 2,s
+; O0-NEXT:    ldd 2,s
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    puls d
 ; O0-NEXT:    bra .LBB1_3
@@ -235,8 +221,7 @@ define i64 @phi_i64(i1 %c, i64 %a, i64 %b) {
 ; O2-NEXT:    std <__rs1
 ; O2-NEXT:    ldd 8,s
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldb <__rs3lo
-; O2-NEXT:    lda <__rs3hi
+; O2-NEXT:    ldd <__rs3
 ; O2-NEXT:    addb #1
 ; O2-NEXT:    bra .LBB1_3
 ; O2-NEXT:  .LBB1_2: ; %else
@@ -248,42 +233,35 @@ define i64 @phi_i64(i1 %c, i64 %a, i64 %b) {
 ; O2-NEXT:    std <__rs1
 ; O2-NEXT:    ldd 16,s
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldb <__rs3lo
-; O2-NEXT:    lda <__rs3hi
+; O2-NEXT:    ldd <__rs3
 ; O2-NEXT:    addb #2
 ; O2-NEXT:  .LBB1_3: ; %join
 ; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca #0
 ; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb <__rs2lo
-; O2-NEXT:    lda <__rs2hi
+; O2-NEXT:    ldd <__rs2
 ; O2-NEXT:    adcb #0
 ; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca #0
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb <__rs1lo
-; O2-NEXT:    lda <__rs1hi
+; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    adcb #0
 ; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca #0
 ; O2-NEXT:    sta ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb <__rs0lo
-; O2-NEXT:    lda <__rs0hi
+; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    adcb #0
 ; O2-NEXT:    adca #0
 ; O2-NEXT:    pshs d
-; O2-NEXT:    ldb 7,s
-; O2-NEXT:    lda 6,s
+; O2-NEXT:    ldd 6,s
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    puls d
 ; O2-NEXT:    pshs d
-; O2-NEXT:    ldb 5,s
-; O2-NEXT:    lda 4,s
+; O2-NEXT:    ldd 4,s
 ; O2-NEXT:    std <__rs1
 ; O2-NEXT:    puls d
 ; O2-NEXT:    pshs d
-; O2-NEXT:    ldb 3,s
-; O2-NEXT:    lda 2,s
+; O2-NEXT:    ldd 2,s
 ; O2-NEXT:    std <__rs2
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    std 6,x

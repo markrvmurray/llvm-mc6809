@@ -16,10 +16,9 @@ declare { i32, i1 } @llvm.usub.with.overflow.i32(i32, i32)
 declare { i16, i1 } @llvm.usub.with.overflow.i16(i16, i16)
 
 ; CHECK-LABEL: b32:
-; M6809:       subb {{[0-9]+}},s
+; M6809:       subd {{[0-9]+}},s
 ; M6809:       sbc{{a|b}} {{[0-9]+}},s
-; M6809:       sbc{{a|b}} {{[0-9]+}},s
-; M6809:       sbc{{a|b}} {{[0-9]+}},s
+; M6809-NEXT:  sbc{{a|b}} {{[0-9]+}},s
 ; H6309:       sbcd 6,s
 ; CHECK-NEXT:  bhs
 define i8 @b32(i32 %a, i32 %b) {

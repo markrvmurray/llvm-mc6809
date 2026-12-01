@@ -197,8 +197,7 @@ define dso_local i16 @if_s16(i16 noundef %a, i16 noundef %b) local_unnamed_addr 
 ; O0-NEXT:    bgt .LBB2_2
 ; O0-NEXT:  ; %bb.1: ; %if.end
 ; O0-NEXT:    ldd #0
-; O0-NEXT:    subb 3,s
-; O0-NEXT:    sbca 2,s
+; O0-NEXT:    subd 2,s
 ; O0-NEXT:    bra .LBB2_2
 ; O0-NEXT:  .LBB2_2: ; %return
 ; O0-NEXT:    tfr d,x
@@ -476,9 +475,8 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    ldd 8,s
 ; O1-NEXT:    std <__rs1
-; O1-NEXT:    ldb #-128
+; O1-NEXT:    ldd #-32640
 ; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    lda #-128
 ; O1-NEXT:    eora 4,s
 ; O1-NEXT:    clrb
 ; O1-NEXT:    subb 7,s
@@ -504,8 +502,7 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O1-NEXT:    lda #0
 ; O1-NEXT:    sbca 8,s
 ; O1-NEXT:    pshs d
-; O1-NEXT:    ldb 3,s
-; O1-NEXT:    lda 2,s
+; O1-NEXT:    ldd 2,s
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    puls d
 ; O1-NEXT:    std <__rs1
@@ -524,9 +521,8 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd 8,s
 ; O2-NEXT:    std <__rs1
-; O2-NEXT:    ldb #-128
+; O2-NEXT:    ldd #-32640
 ; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    lda #-128
 ; O2-NEXT:    eora 4,s
 ; O2-NEXT:    clrb
 ; O2-NEXT:    subb 7,s
@@ -552,8 +548,7 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O2-NEXT:    lda #0
 ; O2-NEXT:    sbca 8,s
 ; O2-NEXT:    pshs d
-; O2-NEXT:    ldb 3,s
-; O2-NEXT:    lda 2,s
+; O2-NEXT:    ldd 2,s
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    puls d
 ; O2-NEXT:    std <__rs1
@@ -572,9 +567,8 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    ldd 8,s
 ; O3-NEXT:    std <__rs1
-; O3-NEXT:    ldb #-128
+; O3-NEXT:    ldd #-32640
 ; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    lda #-128
 ; O3-NEXT:    eora 4,s
 ; O3-NEXT:    clrb
 ; O3-NEXT:    subb 7,s
@@ -600,8 +594,7 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O3-NEXT:    lda #0
 ; O3-NEXT:    sbca 8,s
 ; O3-NEXT:    pshs d
-; O3-NEXT:    ldb 3,s
-; O3-NEXT:    lda 2,s
+; O3-NEXT:    ldd 2,s
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    puls d
 ; O3-NEXT:    std <__rs1

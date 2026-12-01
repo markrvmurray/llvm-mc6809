@@ -11,12 +11,12 @@
 
 target triple = "mc6809-unknown-unknown"
 
-; The add folds; the subtract stays in bytes, since the comparison reads its
-; flags.
+; The add folds. The subtract is left in bytes by that fold, since the
+; comparison reads its flags, and reaches the late pass as an adjacent pair,
+; which is fused there.
 ; CHECK-LABEL: add_then_sub:
 ; CHECK:       addd #1
-; CHECK:       subb
-; CHECK-NEXT:  sbca
+; CHECK-NEXT:  subd {{[0-9]+}},s
 define i16 @add_then_sub(i16 %x, i16 %y) {
   %a = add i16 %x, 1
   %s = sub i16 %a, %y

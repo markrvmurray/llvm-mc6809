@@ -41,13 +41,15 @@ define i16 @sub_rr(i16 %a, i16 %b) {
 }
 
 ; CC guard: usub-sat branches on the subtract's borrow ($c), so the chain's
-; flags are consumed — the fold must be declined (otherwise the flag-set
-; moves past the branch). Codegen must keep the byte-wise sbcb borrow, not a
-; single SUBD whose $c the branch would read before it's computed.
+; flags are consumed and the fold before register allocation declines it
+; (there the flag-set could move past the branch). The byte pair survives to
+; the late pass, which fuses it in place on finished code: SUBD leaves the
+; same C, and the branch comes straight after it.
 declare i16 @llvm.usub.sat.i16(i16, i16)
 define i16 @usat16(i16 %a, i16 %b) {
 ; CHECK-LABEL: usat16:
-; CHECK-NOT:   subd
+; CHECK:       subd {{[0-9]+}},s
+; CHECK-NEXT:  bhs
   %r = call i16 @llvm.usub.sat.i16(i16 %a, i16 %b)
   ret i16 %r
 }
@@ -74,14 +76,19 @@ exit:
   ret void
 }
 
-; Carry-propagation guard: a wider (i32) add must NOT be folded. Its low
-; 16 bits' carry-out feeds the high half, and ADDD would not thread the
-; imaginary carry register the next byte consumes — so no part of an i32
-; add may collapse to ADDD. (The first cut of the pass got this wrong and
-; miscompiled codegen-add32.s.)
+; Carry-propagation guard: the fold before register allocation must not
+; touch a wider (i32) add. Its low 16 bits' carry-out feeds the high half,
+; and an ADDD made there would not thread the imaginary carry register the
+; next byte consumes. (The first cut of the pass got this wrong and
+; miscompiled codegen-add32.s.) On finished code the carry is the real C:
+; the late pass fuses the low half into ADDD, whose carry the high half's
+; ADCB then reads, and the high half stays in bytes, the 6809 having no
+; 16-bit add with carry.
 define i32 @add32(i32 %a, i32 %b) {
 ; CHECK-LABEL: add32:
-; CHECK-NOT:   addd
+; CHECK:       addd {{[0-9]+}},s
+; CHECK:       adcb {{[0-9]+}},s
+; CHECK-NEXT:  adca {{[0-9]+}},s
   %r = add i32 %a, %b
   ret i32 %r
 }

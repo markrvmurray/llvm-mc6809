@@ -62,8 +62,7 @@ define i32 @neg_i32(i32 %x) {
 ; O2-NEXT:    sbca 5,s
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    pshs d
-; O2-NEXT:    ldb 3,s
-; O2-NEXT:    lda 2,s
+; O2-NEXT:    ldd 2,s
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    puls d
 ; O2-NEXT:    lda 2,s
@@ -119,8 +118,7 @@ define i32 @mul_neg1(i32 %x) {
 ; O2-NEXT:    sbca 5,s
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    pshs d
-; O2-NEXT:    ldb 3,s
-; O2-NEXT:    lda 2,s
+; O2-NEXT:    ldd 2,s
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    puls d
 ; O2-NEXT:    lda 2,s
@@ -157,9 +155,8 @@ define i32 @double_neg(i32 %x) {
 ; O0-NEXT:    ldb 5,s ; 1-byte Folded Reload
 ; O0-NEXT:    sbcb 9,s
 ; O0-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
+; O0-NEXT:    ldd <__rs0
 ; O0-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O0-NEXT:    lda <__rs0hi
 ; O0-NEXT:    stb 2,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb ,s ; 1-byte Folded Spill

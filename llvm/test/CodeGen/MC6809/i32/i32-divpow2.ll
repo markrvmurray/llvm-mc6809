@@ -67,20 +67,16 @@ define i32 @sdiv_i32_2(i32 %x) {
 ; O2-NEXT:    lbsr __lshrsi3
 ; O2-NEXT:    ldd 2,y
 ; O2-NEXT:    stb 9,s ; 1-byte Folded Spill
-; O2-NEXT:    addb 31,s
-; O2-NEXT:    stb 9,s ; 1-byte Folded Spill
-; O2-NEXT:    adca 30,s
-; O2-NEXT:    sta 8,s ; 1-byte Folded Spill
+; O2-NEXT:    addd 30,s
+; O2-NEXT:    std 8,s
 ; O2-NEXT:    ldd 28,s
 ; O2-NEXT:    adcb 15,s
 ; O2-NEXT:    stb 7,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 14,s
 ; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 9,s
-; O2-NEXT:    lda 8,s
+; O2-NEXT:    ldd 8,s
 ; O2-NEXT:    std 2,s
-; O2-NEXT:    ldb 7,s
-; O2-NEXT:    lda 6,s
+; O2-NEXT:    ldd 6,s
 ; O2-NEXT:    std ,s
 ; O2-NEXT:    ldd #1
 ; O2-NEXT:    std 4,s

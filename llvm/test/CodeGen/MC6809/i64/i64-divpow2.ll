@@ -104,20 +104,15 @@ define i64 @sdiv_i64_2(i64 %x) {
 ; O2-NEXT:    std <__rs1
 ; O2-NEXT:    ldd 2,y
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldb <__rs2lo
-; O2-NEXT:    lda <__rs2hi
-; O2-NEXT:    addb 55,s
-; O2-NEXT:    stb 17,s ; 1-byte Folded Spill
-; O2-NEXT:    adca 54,s
-; O2-NEXT:    sta 16,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb <__rs1lo
-; O2-NEXT:    lda <__rs1hi
+; O2-NEXT:    ldd <__rs2
+; O2-NEXT:    addd 54,s
+; O2-NEXT:    std 16,s
+; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    adcb 53,s
 ; O2-NEXT:    stb 15,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 52,s
 ; O2-NEXT:    sta 14,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb <__rs0lo
-; O2-NEXT:    lda <__rs0hi
+; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    adcb 51,s
 ; O2-NEXT:    stb 13,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 50,s
@@ -127,17 +122,13 @@ define i64 @sdiv_i64_2(i64 %x) {
 ; O2-NEXT:    stb 11,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 26,s
 ; O2-NEXT:    sta 10,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 17,s
-; O2-NEXT:    lda 16,s
+; O2-NEXT:    ldd 16,s
 ; O2-NEXT:    std 6,s
-; O2-NEXT:    ldb 15,s
-; O2-NEXT:    lda 14,s
+; O2-NEXT:    ldd 14,s
 ; O2-NEXT:    std 4,s
-; O2-NEXT:    ldb 13,s
-; O2-NEXT:    lda 12,s
+; O2-NEXT:    ldd 12,s
 ; O2-NEXT:    std 2,s
-; O2-NEXT:    ldb 11,s
-; O2-NEXT:    lda 10,s
+; O2-NEXT:    ldd 10,s
 ; O2-NEXT:    std ,s
 ; O2-NEXT:    ldd #1
 ; O2-NEXT:    std 8,s

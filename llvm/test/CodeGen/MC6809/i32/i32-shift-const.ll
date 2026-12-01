@@ -555,8 +555,7 @@ define i32 @ashr_i32_8(i32 %x) {
 ; O0-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O0-NEXT:    sex
 ; O0-NEXT:    pshs d
-; O0-NEXT:    ldb 4,s
-; O0-NEXT:    lda 3,s
+; O0-NEXT:    ldd 3,s
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    puls d
 ; O0-NEXT:    ldb 0,s

@@ -38,6 +38,7 @@
 STATISTIC(NumCompareZeroElided, "Redundant compares with zero removed");
 STATISTIC(NumPullPushElided, "puls r; pshs r pairs removed where r is rewritten next");
 STATISTIC(NumDPReloadsElided, "Redundant direct-page reloads removed");
+STATISTIC(NumBytePairsFused, "Byte pairs on one 16-bit location fused into a 16-bit instruction");
 STATISTIC(NumDPReloadsToTransfer, "Direct-page reloads replaced by a transfer from the storing register");
 STATISTIC(NumDeadDPStores, "Dead stores to direct-page registers removed");
 STATISTIC(NumDPByteReloadsElided, "Direct-page byte reloads of a register's own byte removed");
@@ -65,6 +66,7 @@ public:
   bool runOnMachineFunction(MachineFunction &MF) override;
   bool elidePullPush(MachineBasicBlock &MBB) const;
   bool elideCompareZero(MachineBasicBlock &MBB) const;
+  bool fuseBytePairs(MachineBasicBlock &MBB) const;
   bool elideRedundantLoad(MachineBasicBlock &MBB) const;
   bool elideDeadDPStore(MachineBasicBlock &MBB) const;
   bool foldLEAIntoLoad(MachineBasicBlock &MBB) const;
@@ -80,8 +82,13 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
   for (MachineBasicBlock &MBB : MF) {
     Changed |= elidePullPush(MBB);
     Changed |= elideCompareZero(MBB);
+    // The pairs first, so that the reload elision sees the 16-bit loads
+    // and stores they make.
+    Changed |= fuseBytePairs(MBB);
     Changed |= elideRedundantLoad(MBB);
     Changed |= elideDeadDPStore(MBB);
+    // A dead store gone from between two halves leaves a pair.
+    Changed |= fuseBytePairs(MBB);
     Changed |= foldLEAIntoLoad(MBB);
     Changed |= formPostIncrement(MBB);
     Changed |= formWalkingCompareBranch(MBB);
@@ -1054,6 +1061,250 @@ static Register dpLoadValueReg(unsigned Opc) {
 static Register dpStoreValueReg(unsigned Opc) {
   auto LS = MC6809InstrInfo::getDirLoadStore(Opc);
   return LS && LS->IsStore ? LS->Value : Register();
+}
+
+// The flag F that MI leaves is dead: the next access to it is a write, or
+// nothing reads it before the end of a block it is not live out of.
+static bool flagDeadAfter(MachineBasicBlock &MBB, MachineInstr &MI, Register F, const TargetRegisterInfo &TRI) {
+  for (auto It = std::next(MI.getIterator()); It != MBB.end(); ++It) {
+    if (It->isDebugInstr())
+      continue;
+    if (It->readsRegister(F, &TRI))
+      return false;
+    if (It->modifiesRegister(F, &TRI))
+      return true;
+  }
+  LivePhysRegs LiveOut(TRI);
+  LiveOut.addLiveOuts(MBB);
+  for (MCRegAliasIterator AI(F, &TRI, /*IncludeSelf=*/true); AI.isValid(); ++AI)
+    if (LiveOut.contains(*AI))
+      return false;
+  return true;
+}
+
+namespace {
+// A 16-bit operation done as two byte operations, B on the low byte and A on
+// the high: the three opcodes in each addressing form that can name both
+// halves of one word. The indexed opcodes stand for their families (any
+// constant-offset form).
+struct BytePairOp {
+  unsigned LoIdx, HiIdx, WideIdx; // 16-bit-offset indexed forms
+  unsigned LoDir, HiDir, WideDir; // direct page
+  unsigned LoImm, HiImm, WideImm; // immediate; 0 if there is none
+  bool Chain;                     // low then high, joined by the carry
+};
+// One byte operand, and the word two of them make.
+struct ByteOperand {
+  enum Kind { None, Idx, Dir, Imm } K = None;
+  Register Base; // Idx: the index register. Dir: the direct-page register.
+  int64_t Val = 0; // Idx: the offset. Imm: the value.
+  bool Kill = false;
+};
+} // namespace
+
+static const BytePairOp BytePairOps[] = {
+    {MC6809::LDBi_o16, MC6809::LDAi_o16, MC6809::LDDi_o16, MC6809::LDBd, MC6809::LDAd, MC6809::LDDd, MC6809::LDBi8, MC6809::LDAi8, MC6809::LDDi16, false},
+    {MC6809::STBi_o16, MC6809::STAi_o16, MC6809::STDi_o16, MC6809::STBd, MC6809::STAd, MC6809::STDd, 0, 0, 0, false},
+    {MC6809::ADDBi_o16, MC6809::ADCAi_o16, MC6809::ADDDi_o16, MC6809::ADDBd, MC6809::ADCAd, MC6809::ADDDd, MC6809::ADDBi8, MC6809::ADCAi8, MC6809::ADDDi16, true},
+    {MC6809::SUBBi_o16, MC6809::SBCAi_o16, MC6809::SUBDi_o16, MC6809::SUBBd, MC6809::SBCAd, MC6809::SUBDd, MC6809::SUBBi8, MC6809::SBCAi8, MC6809::SUBDi16, true},
+};
+static const BytePairOp &ByteStoreOp = BytePairOps[1];
+
+// MI as one half of a pair: the operand it names, if it is the indexed,
+// direct-page or immediate form given. Not a volatile access.
+static ByteOperand byteOperandOf(const MachineInstr &MI, unsigned IdxFamily, unsigned DirOpc, unsigned ImmOpc) {
+  ByteOperand O;
+  unsigned Opc = MI.getOpcode();
+  if (MC6809InstrInfo::hasOrderedMemOperand(MI))
+    return O;
+  if (ImmOpc && Opc == ImmOpc && MI.getOperand(0).isImm()) {
+    O.K = ByteOperand::Imm;
+    O.Val = MI.getOperand(0).getImm();
+    return O;
+  }
+  if (Opc == DirOpc) {
+    // Only a direct-page register: a loaded one is a plain use, a stored
+    // one an undef use beside its def.
+    if (MI.getOperand(0).isReg() && MI.getOperand(0).getReg().isPhysical()) {
+      O.K = ByteOperand::Dir;
+      O.Base = MI.getOperand(0).getReg();
+      O.Kill = MI.getOperand(0).isKill();
+    }
+    return O;
+  }
+  auto Form = MC6809InstrInfo::getIdxForm(Opc);
+  if (!Form || *Form > MC6809::IdxForm::O16 || MC6809InstrInfo::getIdxSibling(Opc, MC6809::IdxForm::O16) != IdxFamily)
+    return O;
+  if (MC6809InstrInfo::getIdxBaseOffset(MI, O.Base, O.Val))
+    O.K = ByteOperand::Idx;
+  return O;
+}
+
+// The word whose low byte is Lo and high byte Hi, if they are the two bytes
+// of one: adjacent offsets from one base with the high byte first, the two
+// halves of one direct-page register, or two immediates.
+static ByteOperand wordOf(const ByteOperand &Lo, const ByteOperand &Hi, const TargetRegisterInfo &TRI) {
+  ByteOperand W;
+  if (Lo.K != Hi.K || Lo.K == ByteOperand::None)
+    return W;
+  switch (Lo.K) {
+  case ByteOperand::Imm:
+    W.K = ByteOperand::Imm;
+    W.Val = static_cast<int16_t>(((Hi.Val & 0xFF) << 8) | (Lo.Val & 0xFF));
+    break;
+  case ByteOperand::Idx:
+    if (Lo.Base == Hi.Base && Lo.Val == Hi.Val + 1) {
+      W.K = ByteOperand::Idx;
+      W.Base = Hi.Base;
+      W.Val = Hi.Val;
+    }
+    break;
+  case ByteOperand::Dir:
+    for (MCSuperRegIterator SI(Lo.Base, &TRI); SI.isValid(); ++SI)
+      if (MC6809::Imag16RegClass.contains(*SI) && MC6809InstrInfo::getSubRegByteOffset(TRI, *SI, Lo.Base) == 1 && MC6809InstrInfo::getSubRegByteOffset(TRI, *SI, Hi.Base) == 0) {
+        W.K = ByteOperand::Dir;
+        W.Base = *SI;
+        W.Kill = Lo.Kill && Hi.Kill;
+      }
+    break;
+  default:
+    break;
+  }
+  return W;
+}
+
+// Whether the bytes A and B name may be the same byte of memory.
+static bool mayBeSameByte(const ByteOperand &A, const ByteOperand &B, const TargetRegisterInfo &TRI) {
+  if (A.K == ByteOperand::Imm || B.K == ByteOperand::Imm)
+    return false;
+  // A direct-page register is reached only by naming it.
+  if (A.K == ByteOperand::Dir || B.K == ByteOperand::Dir)
+    return A.K == B.K && TRI.regsOverlap(A.Base, B.Base);
+  return A.Base != B.Base || A.Val == B.Val;
+}
+
+// Two byte instructions on the two halves of one 16-bit location, with the
+// low half in B and the high in A, are the 16-bit instruction on D:
+//     ldb <__rs0lo ; lda <__rs0hi   ->   ldd <__rs0
+//     ldb 9,s ; lda 8,s             ->   ldd 8,s
+//     stb 1,s ; sta ,s              ->   std ,s
+//     addb 9,s ; adca 8,s           ->   addd 8,s
+//     subb #$10 ; sbca #$27         ->   subd #$2710
+// Narrowed 16-bit arithmetic leaves these where its operands and results are
+// already adjacent bytes; fusing them moves no value to another register.
+// The pair's flags differ from the 16-bit instruction's only in Z (the pair
+// has the last byte's) and, when the low byte comes last, in N: those must be
+// dead. An add or subtract takes low then high, joined by the carry, and
+// leaves C and V as the 16-bit form does.
+//
+// The low half of an add or subtract is often stored before the high half is
+// computed, and a loaded low byte before the high byte is fetched. A store
+// leaves the carry and both accumulators alone, so the 16-bit operation can
+// come first:
+//     addb 9,s ; stb 1,s ; adca 8,s   ->   addd 8,s ; stb 1,s
+// provided the store does not write the byte the high half reads. What
+// follows is then usually `sta ,s`, and the two stores are the next pair.
+bool MC6809LateOptimization::fuseBytePairs(MachineBasicBlock &MBB) const {
+  MachineFunction &MF = *MBB.getParent();
+  const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  if (!MF.getRegInfo().tracksLiveness())
+    return false;
+  auto NextReal = [&](MachineBasicBlock::iterator It) {
+    for (++It; It != MBB.end() && It->isDebugInstr(); ++It)
+      ;
+    return It;
+  };
+  // The 16-bit instruction of Op on the word W, before Before.
+  auto Build = [&](const BytePairOp &Op, const ByteOperand &W, MachineInstr &Before, bool Store) -> MachineInstr * {
+    const DebugLoc &DL = Before.getDebugLoc();
+    switch (W.K) {
+    case ByteOperand::Imm:
+      return BuildMI(MBB, Before, DL, TII.get(Op.WideImm)).addImm(W.Val);
+    case ByteOperand::Dir:
+      if (Store)
+        return BuildMI(MBB, Before, DL, TII.get(Op.WideDir)).addReg(W.Base, RegState::Undef).addReg(W.Base, RegState::ImplicitDefine);
+      return BuildMI(MBB, Before, DL, TII.get(Op.WideDir)).addReg(W.Base, getKillRegState(W.Kill));
+    case ByteOperand::Idx: {
+      unsigned Opc = MC6809InstrInfo::getIdxFormForOffset(Op.WideIdx, W.Val);
+      if (!Opc)
+        return nullptr;
+      MachineInstrBuilder MIB = BuildMI(MBB, Before, DL, TII.get(Opc));
+      if (*MC6809InstrInfo::getIdxForm(Opc) != MC6809::IdxForm::O0)
+        MIB.addImm(W.Val);
+      return MIB.addReg(W.Base);
+    }
+    default:
+      return nullptr;
+    }
+  };
+
+  bool Changed = false;
+  for (auto It = MBB.begin(); It != MBB.end();) {
+    MachineInstr &X = *It;
+    if (X.isDebugInstr()) {
+      ++It;
+      continue;
+    }
+    auto YIt = NextReal(It);
+    if (YIt == MBB.end())
+      break;
+    MachineInstr &Y = *YIt;
+    bool Fused = false;
+    for (const BytePairOp &Op : BytePairOps) {
+      bool Store = &Op == &ByteStoreOp;
+      ByteOperand XLo = byteOperandOf(X, Op.LoIdx, Op.LoDir, Op.LoImm);
+      ByteOperand XHi = Op.Chain ? ByteOperand() : byteOperandOf(X, Op.HiIdx, Op.HiDir, Op.HiImm);
+      // Adjacent halves, in either order unless the carry joins them.
+      ByteOperand W;
+      bool LowLast = false;
+      if (XLo.K != ByteOperand::None) {
+        W = wordOf(XLo, byteOperandOf(Y, Op.HiIdx, Op.HiDir, Op.HiImm), TRI);
+      } else if (XHi.K != ByteOperand::None) {
+        W = wordOf(byteOperandOf(Y, Op.LoIdx, Op.LoDir, Op.LoImm), XHi, TRI);
+        LowLast = true;
+      }
+      if (W.K != ByteOperand::None && flagDeadAfter(MBB, Y, MC6809::Z, TRI) && (!LowLast || flagDeadAfter(MBB, Y, MC6809::N, TRI))) {
+        if (MachineInstr *New = Build(Op, W, X, Store)) {
+          It = New->getIterator();
+          X.eraseFromParent();
+          Y.eraseFromParent();
+          Fused = true;
+          break;
+        }
+      }
+      // The low half's result stored between the halves (for a load, the
+      // low byte itself, saved before the high byte is fetched).
+      if (Store || XLo.K == ByteOperand::None)
+        continue;
+      ByteOperand Stored = byteOperandOf(Y, ByteStoreOp.LoIdx, ByteStoreOp.LoDir, 0);
+      auto ZIt = Stored.K != ByteOperand::None ? NextReal(YIt) : MBB.end();
+      if (ZIt == MBB.end())
+        continue;
+      ByteOperand ZHi = byteOperandOf(*ZIt, Op.HiIdx, Op.HiDir, Op.HiImm);
+      W = wordOf(XLo, ZHi, TRI);
+      if (W.K == ByteOperand::None || mayBeSameByte(Stored, ZHi, TRI))
+        continue;
+      // The store's flags now follow where the high half's did.
+      if (!flagDeadAfter(MBB, *ZIt, MC6809::N, TRI) || !flagDeadAfter(MBB, *ZIt, MC6809::Z, TRI) || !flagDeadAfter(MBB, *ZIt, MC6809::V, TRI))
+        continue;
+      if (MachineInstr *New = Build(Op, W, X, false)) {
+        X.eraseFromParent();
+        ZIt->eraseFromParent();
+        // Y, the store, comes next: it may be half of a pair itself.
+        It = std::next(New->getIterator());
+        Fused = true;
+        break;
+      }
+    }
+    if (Fused) {
+      ++NumBytePairsFused;
+      Changed = true;
+      continue; // look again from the new instruction
+    }
+    ++It;
+  }
+  return Changed;
 }
 
 // Drop a direct-page load whose value register still provably holds the same
