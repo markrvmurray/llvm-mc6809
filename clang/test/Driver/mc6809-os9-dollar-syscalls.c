@@ -33,6 +33,8 @@ int use_direct(void) {
     return err;
 }
 
+int main(void) { return use_direct(); }
+
 // 1. Driver passes -fdollars-in-identifiers to cc1 for the OS-9 triple.
 // RUN: %clang -### -target mc6809-unknown-os9 -c %s \
 // RUN:   2>&1 \
@@ -68,16 +70,10 @@ int use_direct(void) {
 // DEFS-DAG: FUNC{{.+}}I$Read
 // DEFS-DAG: OBJECT{{.+}}errno
 
-// 4. Link the canonical runtime archive so both name flavours and all
-//    native calls resolve. Override the OS-9 module writer: this checks
-//    symbol resolution, not the module wrapper. Supply crt1's module
-//    pointer without pulling startup into this link.
-// RUN: echo '.data'                     > %t.stub.s
-// RUN: echo '.globl __os9_fp_module'   >> %t.stub.s
-// RUN: echo '__os9_fp_module: .word 0' >> %t.stub.s
-// RUN: llvm-mc -triple=mc6809-unknown-os9 -filetype=obj %t.stub.s -o %t.stub.o
+// 4. Link the complete runtime archive so startup, both name flavours,
+//    and all native calls resolve. Override the OS-9 module writer: this
+//    checks symbol resolution, not the module wrapper.
 // RUN: ld.lld -T %S/../../../compiler-rt/lib/builtins/mc6809-os9/mc6809-os9.lds \
-// RUN:   --oformat=binary --defsym=_start=use_posix \
-// RUN:   %t.o %t.syscalls.o %t.stub.o \
+// RUN:   --oformat=binary %t.o %t.syscalls.o \
 // RUN:   "%clang-resource-dir/lib/mc6809-unknown-os9/libclang_rt.os9.a" -o %t.body
 // RUN: test -s %t.body
