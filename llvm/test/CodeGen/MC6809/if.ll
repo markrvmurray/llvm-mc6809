@@ -436,7 +436,7 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O0-NEXT:    sbcb #0
 ; O0-NEXT:    bne .LBB4_2
 ; O0-NEXT:  ; %bb.1: ; %if.end
-; O0-NEXT:    ldd #0
+; O0-NEXT:    clra
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    stb 3,s ; 1-byte Folded Spill
 ; O0-NEXT:    stb 2,s ; 1-byte Folded Spill
@@ -491,7 +491,6 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O1-NEXT:    sbcb #0
 ; O1-NEXT:    bne .LBB4_2
 ; O1-NEXT:  ; %bb.1: ; %if.end
-; O1-NEXT:    clrb
 ; O1-NEXT:    subb 10,s
 ; O1-NEXT:    lda #0
 ; O1-NEXT:    sbca 9,s
@@ -532,7 +531,6 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O2-NEXT:    sbcb #0
 ; O2-NEXT:    bne .LBB4_2
 ; O2-NEXT:  ; %bb.1: ; %if.end
-; O2-NEXT:    clrb
 ; O2-NEXT:    subb 10,s
 ; O2-NEXT:    lda #0
 ; O2-NEXT:    sbca 9,s
@@ -573,7 +571,6 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O3-NEXT:    sbcb #0
 ; O3-NEXT:    bne .LBB4_2
 ; O3-NEXT:  ; %bb.1: ; %if.end
-; O3-NEXT:    clrb
 ; O3-NEXT:    subb 10,s
 ; O3-NEXT:    lda #0
 ; O3-NEXT:    sbca 9,s

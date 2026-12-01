@@ -112,11 +112,8 @@ define i1 @ult_i32_zext_i8(i32 %a, i8 %b) {
 ; O0-NEXT:    sbca #0
 ; O0-NEXT:    sbcb #0
 ; O0-NEXT:    cmpb #0
-; O0-NEXT:    bne .LBB1_2
-; O0-NEXT:  ; %bb.1:
-; O0-NEXT:    clrb
-; O0-NEXT:    bra .LBB1_3
-; O0-NEXT:  .LBB1_2:
+; O0-NEXT:    beq .LBB1_3
+; O0-NEXT:  ; %bb.2:
 ; O0-NEXT:    ldb #1
 ; O0-NEXT:  .LBB1_3:
 ; O0-NEXT:    leas 2,s
@@ -142,7 +139,6 @@ define i1 @ult_i32_zext_i8(i32 %a, i8 %b) {
 ; O2-NEXT:    cmpb #0
 ; O2-NEXT:    bne .LBB1_2
 ; O2-NEXT:  ; %bb.1:
-; O2-NEXT:    clrb
 ; O2-NEXT:    leas 1,s
 ; O2-NEXT:    rts
 ; O2-NEXT:  .LBB1_2:
@@ -186,11 +182,8 @@ define i1 @sgt_i32_sext_i8(i32 %a, i8 %b) {
 ; O0-NEXT:    ldb #0
 ; O0-NEXT:    sbcb #0
 ; O0-NEXT:    cmpb #0
-; O0-NEXT:    bne .LBB2_5
-; O0-NEXT:  ; %bb.4:
-; O0-NEXT:    clrb
-; O0-NEXT:    bra .LBB2_6
-; O0-NEXT:  .LBB2_5:
+; O0-NEXT:    beq .LBB2_6
+; O0-NEXT:  ; %bb.5:
 ; O0-NEXT:    ldb #1
 ; O0-NEXT:  .LBB2_6:
 ; O0-NEXT:    leas 3,s
@@ -229,7 +222,6 @@ define i1 @sgt_i32_sext_i8(i32 %a, i8 %b) {
 ; O2-NEXT:    cmpb #0
 ; O2-NEXT:    bne .LBB2_5
 ; O2-NEXT:  ; %bb.4:
-; O2-NEXT:    clrb
 ; O2-NEXT:    leas 3,s
 ; O2-NEXT:    rts
 ; O2-NEXT:  .LBB2_5:
@@ -257,11 +249,8 @@ define i1 @ne_i32_zext_i16(i32 %a, i16 %b) {
 ; O0-NEXT:    ora ,s
 ; O0-NEXT:    leas 2,s
 ; O0-NEXT:    std <__rs0
-; O0-NEXT:    bne .LBB3_2
-; O0-NEXT:  ; %bb.1:
-; O0-NEXT:    clrb
-; O0-NEXT:    bra .LBB3_3
-; O0-NEXT:  .LBB3_2:
+; O0-NEXT:    beq .LBB3_3
+; O0-NEXT:  ; %bb.2:
 ; O0-NEXT:    ldb #1
 ; O0-NEXT:  .LBB3_3:
 ; O0-NEXT:    rts
@@ -276,7 +265,6 @@ define i1 @ne_i32_zext_i16(i32 %a, i16 %b) {
 ; O2-NEXT:    cmpd #0
 ; O2-NEXT:    bne .LBB3_2
 ; O2-NEXT:  ; %bb.1:
-; O2-NEXT:    clrb
 ; O2-NEXT:    rts
 ; O2-NEXT:  .LBB3_2:
 ; O2-NEXT:    ldb #1

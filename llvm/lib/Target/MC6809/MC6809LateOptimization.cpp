@@ -31,6 +31,7 @@
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/Support/CommandLine.h"
@@ -75,6 +76,7 @@ public:
 
   bool runOnMachineFunction(MachineFunction &MF) override;
   bool elideKnownConstants(MachineFunction &MF) const;
+  bool removeEmptyBlocks(MachineFunction &MF) const;
   bool elidePullPush(MachineBasicBlock &MBB) const;
   bool elideCompareZero(MachineBasicBlock &MBB) const;
   bool fuseBytePairs(MachineBasicBlock &MBB) const;
@@ -110,7 +112,59 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
   }
   // Once more, for the constants the block passes moved.
   Changed |= elideKnownConstants(MF);
+  if (Changed)
+    removeEmptyBlocks(MF);
   return Changed;
+}
+
+// A block left with nothing in it (its one constant load was already held)
+// is still a branch target, and still jumped over:
+//     beq L1 ; clrb ; bra L2 ; L1: ; L2:
+// Whatever reaches such a block goes to the block after it instead, and the
+// block goes. A jump left pointing at the next block goes too, and so does
+// a conditional branch that has nowhere else to go:
+//     beq L2 ; clrb ; L2:
+bool MC6809LateOptimization::removeEmptyBlocks(MachineFunction &MF) const {
+  bool Changed = false;
+  auto IsEmpty = [](const MachineBasicBlock &MBB) { return all_of(MBB, [](const MachineInstr &MI) { return MI.isDebugInstr(); }); };
+  for (MachineBasicBlock &MBB : make_early_inc_range(MF)) {
+    MachineBasicBlock *Next = MBB.getNextNode();
+    if (&MBB == &MF.front() || !Next || !IsEmpty(MBB) || MBB.succ_size() != 1 || *MBB.succ_begin() != Next || MBB.isEHPad() || MBB.hasAddressTaken())
+      continue;
+    SmallVector<MachineBasicBlock *, 4> Preds(MBB.predecessors());
+    for (MachineBasicBlock *P : Preds)
+      P->ReplaceUsesOfBlockWith(&MBB, Next);
+    if (MachineJumpTableInfo *JTI = MF.getJumpTableInfo())
+      JTI->ReplaceMBBInJumpTables(&MBB, Next);
+    // What was live into the empty block is live into the next one, or
+    // could not have got there.
+    MBB.removeSuccessor(Next);
+    MBB.eraseFromParent();
+    Changed = true;
+  }
+  if (!Changed)
+    return false;
+  for (MachineBasicBlock &MBB : MF) {
+    MachineBasicBlock *Next = MBB.getNextNode();
+    if (!Next)
+      continue;
+    // Peel branches to the next block off the end: first a jump, then a
+    // conditional branch that now has the same target as falling through.
+    while (true) {
+      auto Last = MBB.getLastNonDebugInstr();
+      if (Last == MBB.end() || !Last->isBranch() || Last->isIndirectBranch())
+        break;
+      bool ToNext = false;
+      if (Last->isUnconditionalBranch())
+        ToNext = Last->getNumOperands() >= 1 && Last->getOperand(0).isMBB() && Last->getOperand(0).getMBB() == Next;
+      else if (Last->isConditionalBranch())
+        ToNext = Last->getNumOperands() >= 2 && Last->getOperand(1).isMBB() && Last->getOperand(1).getMBB() == Next;
+      if (!ToNext)
+        break;
+      Last->eraseFromParent();
+    }
+  }
+  return true;
 }
 
 // Two staged operations in a row each save the accumulator they borrow and
@@ -1644,7 +1698,9 @@ bool MC6809LateOptimization::elideDeadDPStore(MachineBasicBlock &MBB) const {
 // for the next one. A forward scan over the function, block states joined
 // at merges, knows which constants the accumulator bytes and the index
 // registers hold; a load of the constant already there goes, and a 16-bit
-// load one of whose bytes is already there loads only the other.
+// load one of whose bytes is already there loads only the other. A branch
+// on equality adds what it has just proved: where `cmpx #0 ; beq` goes, X
+// is zero, and `return NULL` there needs no load.
 
 namespace {
 
@@ -1897,6 +1953,107 @@ static void stepKnownConstants(const MachineInstr &MI, KnownConstants &K, const 
     K.Val[Piece.first] = Piece.second;
 }
 
+// What a branch on equality says about a register, on the edge taken when Z
+// is set: after `cmpx #5 ; beq`, X is 5 where the branch goes; after
+// `ldd 4,s ; bne`, D is zero where it does not. ZeroSucc is that successor
+// of MBB and Fact the register and its value there, if the block ends in
+// one conditional branch on Z whose flags come from a compare of a register
+// with a number, a test of one, or a load or store of one, and the register
+// is not written between that and the branch.
+static bool branchEqualityFact(const MachineBasicBlock &MBB, const TargetRegisterInfo &TRI, const MachineBasicBlock *&ZeroSucc, ConstantLoad &Fact) {
+  auto Term = MBB.getFirstTerminator();
+  if (Term == MBB.end() || !Term->isConditionalBranch() || Term->getNumOperands() < 2 || !Term->getOperand(0).isImm() || !Term->getOperand(1).isMBB() || MBB.succ_size() != 2)
+    return false;
+  const MachineInstr &Bcc = *Term;
+  // Nothing else but a jump to the other successor may follow it.
+  auto After = std::next(Term);
+  while (After != MBB.end() && After->isDebugInstr())
+    ++After;
+  if (After != MBB.end() && (!After->isUnconditionalBranch() || std::next(After) != MBB.end()))
+    return false;
+  const MachineBasicBlock *Taken = Bcc.getOperand(1).getMBB();
+  const MachineBasicBlock *Other = *MBB.succ_begin() == Taken ? *std::next(MBB.succ_begin()) : *MBB.succ_begin();
+  if (Other == Taken || !MBB.isSuccessor(Taken))
+    return false;
+  switch (Bcc.getOperand(0).getImm()) {
+  case MC6809CC::EQ:
+    ZeroSucc = Taken;
+    break;
+  case MC6809CC::NE:
+    ZeroSucc = Other;
+    break;
+  default:
+    return false;
+  }
+  // The instruction whose Z the branch reads.
+  const MachineInstr *Producer = nullptr;
+  for (auto It = MachineBasicBlock::const_reverse_iterator(Term); It != MBB.rend(); ++It)
+    if (It->modifiesRegister(MC6809::Z, &TRI)) {
+      Producer = &*It;
+      break;
+    }
+  if (!Producer)
+    return false;
+  Fact.Value = 0;
+  bool WithNumber = false;
+  switch (Producer->getOpcode()) {
+  case MC6809::CMPAi8:
+  case MC6809::TSTAa:
+    Fact.Reg = MC6809::AA;
+    break;
+  case MC6809::CMPBi8:
+  case MC6809::TSTBa:
+    Fact.Reg = MC6809::AB;
+    break;
+  case MC6809::CMPEi8:
+  case MC6809::TSTEa:
+    Fact.Reg = MC6809::AE;
+    break;
+  case MC6809::CMPFi8:
+  case MC6809::TSTFa:
+    Fact.Reg = MC6809::AF;
+    break;
+  case MC6809::CMPDi16:
+  case MC6809::TSTDa:
+    Fact.Reg = MC6809::AD;
+    break;
+  case MC6809::CMPWi16:
+  case MC6809::TSTWa:
+    Fact.Reg = MC6809::AW;
+    break;
+  case MC6809::CMPXi16:
+    Fact.Reg = MC6809::IX;
+    break;
+  case MC6809::CMPYi16:
+    Fact.Reg = MC6809::IY;
+    break;
+  case MC6809::CMPUi16:
+    Fact.Reg = MC6809::SU;
+    break;
+  default: {
+    auto LS = MC6809InstrInfo::getIdxLoadStore(Producer->getOpcode());
+    if (!LS)
+      LS = MC6809InstrInfo::getDirLoadStore(Producer->getOpcode());
+    if (!LS)
+      return false;
+    Fact.Reg = LS->Value;
+    break;
+  }
+  }
+  // A compare is with the number it names; a test, a load and a store set
+  // Z for zero.
+  if (Producer->getNumExplicitOperands() == 1 && Producer->getOperand(0).isImm() && Producer->isCompare())
+    WithNumber = true;
+  else if (Producer->isCompare() && Producer->getNumExplicitOperands() != 0)
+    return false;
+  if (WithNumber)
+    Fact.Value = uint32_t(Producer->getOperand(0).getImm());
+  for (auto It = std::next(Producer->getIterator()); It != Term; ++It)
+    if (It->modifiesRegister(Fact.Reg, &TRI))
+      return false;
+  return true;
+}
+
 // The load MI of followed register I is going, so the value reaches MI's
 // place from wherever it was last written, on every path. Up to those
 // writes, clear the kills and dead flags that end the register's life
@@ -1944,6 +2101,14 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
   // its back edge and gives way only if the loop changes it.
   DenseMap<const MachineBasicBlock *, KnownConstants> Out;
   ReversePostOrderTraversal<MachineFunction *> RPOT(&MF);
+  // What each block's closing branch says on one of its edges.
+  DenseMap<const MachineBasicBlock *, std::pair<const MachineBasicBlock *, ConstantLoad>> EdgeFacts;
+  for (const MachineBasicBlock &MBB : MF) {
+    const MachineBasicBlock *ZeroSucc = nullptr;
+    ConstantLoad Fact;
+    if (branchEqualityFact(MBB, TRI, ZeroSucc, Fact))
+      EdgeFacts[&MBB] = {ZeroSucc, Fact};
+  }
   auto InOf = [&](const MachineBasicBlock &MBB) {
     KnownConstants In;
     // Nothing is known where control arrives from outside.
@@ -1954,10 +2119,17 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
       auto It = Out.find(P);
       if (It == Out.end())
         continue;
+      KnownConstants FromP = It->second;
+      if (auto F = EdgeFacts.find(P); F != EdgeFacts.end() && F->second.first == &MBB) {
+        SmallVector<KnownPiece, 4> Pieces;
+        knownPiecesOf(F->second.second.Reg, F->second.second.Value, Pieces);
+        for (const KnownPiece &Piece : Pieces)
+          FromP.Val[Piece.first] = Piece.second;
+      }
       if (Any)
-        In.meet(It->second);
+        In.meet(FromP);
       else
-        In = It->second;
+        In = FromP;
       Any = true;
     }
     return In;

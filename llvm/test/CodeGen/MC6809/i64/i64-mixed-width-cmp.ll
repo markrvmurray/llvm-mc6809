@@ -66,10 +66,7 @@ define i1 @eq_i64_sext_i32(i64 %a, i32 %b) {
 ; O0-NEXT:    beq .LBB0_5
 ; O0-NEXT:  ; %bb.4:
 ; O0-NEXT:    clrb
-; O0-NEXT:    bra .LBB0_6
 ; O0-NEXT:  .LBB0_5:
-; O0-NEXT:    ldb #1
-; O0-NEXT:  .LBB0_6:
 ; O0-NEXT:    leas 21,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -121,7 +118,6 @@ define i1 @eq_i64_sext_i32(i64 %a, i32 %b) {
 ; O2-NEXT:    leas 21,s
 ; O2-NEXT:    puls u,pc
 ; O2-NEXT:  .LBB0_5:
-; O2-NEXT:    ldb #1
 ; O2-NEXT:    leas 21,s
 ; O2-NEXT:    puls u,pc
   %nn = sext i32 %b to i64

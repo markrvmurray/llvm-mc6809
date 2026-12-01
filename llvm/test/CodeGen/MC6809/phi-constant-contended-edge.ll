@@ -48,7 +48,6 @@ define i16 @has(ptr %p) {
 ; CHECK-NEXT:    ldx 1,x
 ; CHECK-NEXT:    rts
 ; CHECK-NEXT:  .LBB1_2: ; %entry
-; CHECK-NEXT:    ldx #0
 ; CHECK-NEXT:    rts
 entry:
   %tobool.not = icmp eq ptr %p, null
@@ -70,11 +69,11 @@ define i16 @is_space(i16 %c) {
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    ldd #1
 ; CHECK-NEXT:    cmpx #32
-; CHECK-NEXT:    beq .LBB2_6
+; CHECK-NEXT:    beq .LBB2_5
 ; CHECK-NEXT:  ; %bb.1: ; %lor.rhs
 ; CHECK-NEXT:    clrb
 ; CHECK-NEXT:    cmpx #8
-; CHECK-NEXT:    ble .LBB2_6
+; CHECK-NEXT:    ble .LBB2_5
 ; CHECK-NEXT:  ; %bb.2: ; %land.rhs
 ; CHECK-NEXT:    cmpx #14
 ; CHECK-NEXT:    blo .LBB2_4
@@ -82,8 +81,7 @@ define i16 @is_space(i16 %c) {
 ; CHECK-NEXT:    bra .LBB2_5
 ; CHECK-NEXT:  .LBB2_4: ; %land.rhs
 ; CHECK-NEXT:    ldb #1
-; CHECK-NEXT:  .LBB2_5: ; %land.rhs
-; CHECK-NEXT:  .LBB2_6: ; %lor.end
+; CHECK-NEXT:  .LBB2_5: ; %lor.end
 ; CHECK-NEXT:    tfr d,x
 ; CHECK-NEXT:    rts
 entry:

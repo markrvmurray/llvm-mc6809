@@ -3,7 +3,9 @@
 # MC6809LateOptimization::elideKnownConstants follows the constants in the
 # accumulator bytes and the index registers through the function, and drops
 # a load of a constant its register already holds. A 16-bit load into D one
-# of whose bytes is already right loads the other byte alone.
+# of whose bytes is already right loads the other byte alone. A branch on
+# equality counts as knowledge on the edge it proves it for. A block left
+# empty is removed.
 
 # Two words zeroed one after the other: D is still zero for the second.
 # CHECK-LABEL: name: same_block
@@ -50,16 +52,16 @@ body: |
 ...
 
 # A guarded loop: the start value is loaded for the skipped-loop result, and
-# again in the preheader. The second load goes and D is live into the
-# preheader.
+# again in the preheader. The second load goes, and with it the preheader,
+# which has nothing left in it.
 # CHECK-LABEL: name: guarded_loop
 # CHECK:      bb.0:
 # CHECK:      CLRAa
 # CHECK-NEXT: CLRBa
 # CHECK-NEXT: CMPUi16 0
-# CHECK:      bb.1:
-# CHECK:      liveins: $ix, $su, $aa, $ab
+# CHECK-NEXT: Bbc_OnlyZ 7, %bb.3
 # CHECK-NOT:  CLR
+# CHECK-NOT:  bb.1:
 # CHECK:      bb.2:
 ---
 name: guarded_loop
@@ -387,4 +389,153 @@ body: |
     LDDi_o5 4, $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
     LDWi16 5, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ae, implicit-def $af, implicit-def $aw
     RTSr implicit $aq
+...
+
+# A branch on equality proves what the register holds where it goes: X is
+# zero in bb.2, which is the only way in. X becomes live into it.
+# CHECK-LABEL: name: branch_proves_equal
+# CHECK:      bb.2:
+# CHECK-NEXT: liveins: $ix
+# CHECK-NOT:  LDXi16
+# CHECK:      RTSr implicit $ix
+---
+name: branch_proves_equal
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix
+    CMPXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+
+  bb.1:
+    liveins: $ix
+    LDXi_o5 1, $ix, implicit-def $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    RTSr implicit $ix
+
+  bb.2:
+    LDXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# `bne` proves it where the branch does not go. The load was all there was
+# in bb.1, so the block goes, and the branch round it.
+# CHECK-LABEL: name: branch_not_taken_proves_equal
+# CHECK:      bb.0:
+# CHECK:      CMPBi8 5
+# CHECK-NOT:  Bbc_OnlyZ
+# CHECK-NOT:  LDBi8
+# CHECK:      bb.2:
+---
+name: branch_not_taken_proves_equal
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab
+    CMPBi8 5, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    Bbc_OnlyZ 6, %bb.2, implicit $z
+
+  bb.1:
+    successors: %bb.2
+    LDBi8 5, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+
+# A load sets Z for zero: D is zero where `beq` goes.
+# CHECK-LABEL: name: load_proves_zero
+# CHECK:      bb.2:
+# CHECK-NOT:  CLR
+# CHECK:      RTSr implicit $ad
+---
+name: load_proves_zero
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    LDDi_o5 4, $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+
+  bb.1:
+    liveins: $ad
+    RTSr implicit $ad
+
+  bb.2:
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    RTSr implicit $ad
+...
+
+# Negative: the register is written between the compare and the branch.
+# CHECK-LABEL: name: negative_written_after_compare
+# CHECK:      bb.2:
+# CHECK:      LDXi16 0
+---
+name: negative_written_after_compare
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix, $iy
+    CMPXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    $ix = TFRp $iy
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+
+  bb.1:
+    liveins: $ix
+    RTSr implicit $ix
+
+  bb.2:
+    LDXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# Negative: the block has another way in, along which nothing is known.
+# CHECK-LABEL: name: negative_other_way_in
+# CHECK:      bb.2:
+# CHECK:      LDXi16 0
+---
+name: negative_other_way_in
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix
+    CMPXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+
+  bb.1:
+    successors: %bb.2
+    liveins: $ix
+    LDXi_o5 1, $ix, implicit-def $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+
+  bb.2:
+    LDXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# Negative: only equality says what the value is.
+# CHECK-LABEL: name: negative_not_equality
+# CHECK:      bb.2:
+# CHECK:      LDXi16 0
+---
+name: negative_not_equality
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix
+    CMPXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    Bbc_NoC 9, %bb.2, implicit $n, implicit $z, implicit $v
+
+  bb.1:
+    liveins: $ix
+    RTSr implicit $ix
+
+  bb.2:
+    LDXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
 ...
