@@ -41,12 +41,25 @@ tag with no section here is not published.
   to be pushed and pulled round each of those; on the 6309 W is stored to
   such a register directly. The 6809 C library has 316 of these push-and-
   pull pairs where 1.1.0 had 576.
+* **Constants loaded once, and where they are wanted.** A constant was
+  loaded wherever it was used, whatever the register already held: a fresh
+  `clra ; clrb` for each field zeroed, the start value of a guarded loop
+  once for the skipped-loop result and again for the loop. The compiler now
+  follows the constants in the registers through a function and drops a
+  load of what is already there; `ldd #3` after `ldd #2` is `ldb #3`. It
+  knows what a branch has just proved, too, so `if (!p) return NULL;` loads
+  nothing. A constant wanted after a branch no longer sits between a value
+  and its test (`anda #16 ; ldb #7 ; tsta ; beq` is `ldb #7 ; anda #16 ;
+  beq`), and where it wants the very register the branch is testing it is
+  loaded after the branch: `if (fd == -1) ... return 0;` was `pshs u ;
+  tfr x,u ; ldx #0 ; cmpu #-1 ; beq`, and is `cmpx #-1 ; beq` with the
+  `ldx #0` on the other side.
 
 Measured on a sample of five of the bench's levels, against 1.1.0: the 6809
-C library at `-Os` is 5.1% smaller (151,188 to 143,501 bytes of text), and
-the test suite takes 5.4-5.8% fewer cycles at `-O0`, `-O2`, `-Os` and `-Og`.
-The 6309, which leans on these registers much less, gains 1.7% in size and
-0.5% in speed. Figures for every level come with the release.
+C library at `-Os` is 6.3% smaller (151,188 to 141,713 bytes of text), and
+the test suite takes 5.8-6.0% fewer cycles at `-O0`, `-O2`, `-Os` and `-Og`.
+The 6309, which leans on the direct-page registers much less, gains 2.5% in
+size and 0.5% in speed. Figures for every level come with the release.
 
 ### Corrections to 1.1.0
 
