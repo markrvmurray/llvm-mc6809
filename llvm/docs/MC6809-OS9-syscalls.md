@@ -10,7 +10,7 @@ than only what looked useful at the time.
 | `[ ]` | not done, or wrapped but never exercised (the note says which) |
 | ✗ | not available at that level, or not a call a program can make |
 
-**On the Level 1 column**: the shims themselves are level-agnostic -- an
+**On the Level 1 column**: the native entries are level-agnostic -- an
 unticked L1 box beside a ticked L2 one means "never run there", not "not
 written".  What is ticked there comes from two suites: the runtime cases
 (24, green, three of them pinned to Level 1 -- argv[0] is only really tested
@@ -23,6 +23,12 @@ reached by a passing Level 1 test, or belongs to a test that does not fit:
 of those 224, 19 do not link, 3 are too big for the one 64K space Level 1
 shares with the system, and 17 skip by picolibc's own choice.
 
+Native entries below are selected from nitros9-c-libs assembly, not inline
+implementations in compiler-rt. `os9.h` exposes the runtime subset and includes
+`os9raw.h` for `n9_*`; additional `_os_*` declarations live in the shared
+library's compatibility `os.h`. A symbol's presence does not establish kernel
+coverage. Existing checkmarks retain their recorded toolchain test scope.
+
 Codes are the byte after `SWI2`.  The source of truth for names and numbers
 is `defs/os9.d` in the NitrOS-9 tree.
 
@@ -30,66 +36,66 @@ is `defs/os9.d` in the NitrOS-9 tree.
 
 | Code | Call | What it is | L1 | L2 | Notes |
 |------|------|-----------|:--:|:--:|-------|
-| $00 | F$Link | link to a module already in memory | [x] | [x] | `__os9_link`; verified with the module already in memory -- on a fresh boot this fails and F$Load does the work |
-| $01 | F$Load | load a module from a file and link it | [x] | [x] | `__os9_load` |
-| $02 | F$UnLink | drop a link to a module | [x] | [x] | `__os9_unlink`; `_exit` gives back FPO9, checked with `mdir` at both levels |
-| $03 | F$Fork | start a new process | [ ] | [ ] | wanted for `system()`, `popen()` |
-| $04 | F$Wait | wait for a child to die | [ ] | [ ] | with F$Fork |
-| $05 | F$Chain | replace this process with another module | [ ] | [ ] | the shape of `execve()` |
-| $06 | F$Exit | terminate, with a status | [x] | [x] | `_exit` |
-| $07 | F$Mem | change the data area size | [x] | [x] | the heap claim at start-up, and `sbrk` growing it (`heap-grow` cases) |
-| $08 | F$Send | send a signal to a process | [ ] | [ ] | half of `kill()` |
-| $09 | F$Icpt | install a signal handler | [ ] | [ ] | half of `signal()` |
-| $0A | F$Sleep | suspend for a time | [ ] | [ ] | shim in `os9.h`, never exercised |
-| $0B | F$SSpd | suspend a process | [ ] | [ ] | |
-| $0C | F$ID | this process's ID, user number and priority | [ ] | [x] | `getpid()` |
-| $0D | F$SPrior | set a process's priority | [ ] | [ ] | |
-| $0E | F$SSWI | set a software-interrupt vector | [ ] | [ ] | |
-| $0F | F$PErr | print an error message | [ ] | [ ] | the kernel's `perror()` |
-| $10 | F$PrsNam | parse a path name | [ ] | [ ] | |
-| $11 | F$CmpNam | compare two names, OS-9 rules | [ ] | [ ] | `__os9_name_eq` does this in C today |
-| $12 | F$SchBit | search an allocation bitmap | [ ] | [ ] | |
-| $13 | F$AllBit | allocate in a bitmap | [ ] | [ ] | |
-| $14 | F$DelBit | deallocate in a bitmap | [ ] | [ ] | |
-| $15 | F$Time | the current date and time | [x] | [x] | `gettimeofday()` |
-| $16 | F$STime | set the date and time | [ ] | [ ] | |
-| $17 | F$CRC | compute an OS-9 CRC | [ ] | [ ] | |
-| $18 | F$GPrDsc | copy a process descriptor | ✗ | [ ] | Level 2 only |
-| $19 | F$GBlkMp | copy the system block map | ✗ | [ ] | Level 2 only |
-| $1A | F$GModDr | copy the module directory | ✗ | [ ] | Level 2 only |
-| $1B | F$CpyMem | copy memory from another task | ✗ | [ ] | Level 2 only |
-| $1C | F$SUser | set the user ID | ✗ | [ ] | Level 2 only |
-| $1D | F$UnLoad | unlink a module by name | ✗ | [ ] | Level 2 only |
-| $1E | F$Alarm | set an alarm | ✗ | [ ] | Level 2 only |
-| $21 | F$NMLink | link without mapping | ✗ | [ ] | Level 2 only |
-| $22 | F$NMLoad | load without mapping | ✗ | [ ] | Level 2 only |
-| $23 | F$Debug | drop into the system debugger | [ ] | [ ] | nothing a library should call |
-| $25 | F$TPS | ticks per second | ✗ | [ ] | shim in `os9.h`, never exercised |
-| $26 | F$TimAlm | per-process alarm | ✗ | [ ] | Level 2 only |
-| $56 | F$XTime | time including fractions of a second | ✗ | [ ] | shim exists; wanted for `clock()`, `times()` -- but see the note below on whether a program may call it |
+| $00 | F$Link | link to a module already in memory | [x] | [x] | `n9_link` / `__os9_link`; `__os9_link`; verified with the module already in memory -- on a fresh boot this fails and F$Load does the work |
+| $01 | F$Load | load a module from a file and link it | [x] | [x] | `n9_load` / `__os9_load`; `__os9_load` |
+| $02 | F$UnLink | drop a link to a module | [x] | [x] | `n9_unlink` / `__os9_unlink`; `__os9_unlink`; `_exit` gives back FPO9, checked with `mdir` at both levels |
+| $03 | F$Fork | start a new process | [ ] | [ ] | `_os_fork`; wanted for `system()`, `popen()` |
+| $04 | F$Wait | wait for a child to die | [ ] | [ ] | `_os_wait`; with F$Fork |
+| $05 | F$Chain | replace this process with another module | [ ] | [ ] | `_os_chain`; the shape of `execve()` |
+| $06 | F$Exit | terminate, with a status | [x] | [x] | `n9_exit`; `_exit` adds runtime cleanup; `_exit` |
+| $07 | F$Mem | change the data area size | [x] | [x] | `n9_mem` / `_os_mem`; the heap claim at start-up, and `sbrk` growing it (`heap-grow` cases) |
+| $08 | F$Send | send a signal to a process | [ ] | [ ] | `_os_send`; half of `kill()` |
+| $09 | F$Icpt | install a signal handler | [ ] | [ ] | `n9_icpt`; half of `signal()` |
+| $0A | F$Sleep | suspend for a time | [ ] | [ ] | `n9_sleep` / `_os_sleep`; native entry; prior toolchain table had no dedicated runtime case |
+| $0B | F$SSpd | suspend a process | [ ] | [ ] | no dedicated native entry |
+| $0C | F$ID | this process's ID, user number and priority | [ ] | [x] | `n9_id` / `_os_id`; `getpid()` |
+| $0D | F$SPrior | set a process's priority | [ ] | [ ] | `_os_setpr`;  |
+| $0E | F$SSWI | set a software-interrupt vector | [ ] | [ ] | no dedicated native entry |
+| $0F | F$PErr | print an error message | [ ] | [ ] | `n9_prerr`; the kernel's `perror()` |
+| $10 | F$PrsNam | parse a path name | [ ] | [ ] | no dedicated native entry |
+| $11 | F$CmpNam | compare two names, OS-9 rules | [ ] | [ ] | no dedicated native entry; `__os9_name_eq` does this in C today |
+| $12 | F$SchBit | search an allocation bitmap | [ ] | [ ] | no dedicated native entry |
+| $13 | F$AllBit | allocate in a bitmap | [ ] | [ ] | no dedicated native entry |
+| $14 | F$DelBit | deallocate in a bitmap | [ ] | [ ] | no dedicated native entry |
+| $15 | F$Time | the current date and time | [x] | [x] | `_os_getime` / `_os_time`; `gettimeofday()` |
+| $16 | F$STime | set the date and time | [ ] | [ ] | `_os_setime`;  |
+| $17 | F$CRC | compute an OS-9 CRC | [ ] | [ ] | no dedicated native entry |
+| $18 | F$GPrDsc | copy a process descriptor | ✗ | [ ] | no dedicated native entry; Level 2 only |
+| $19 | F$GBlkMp | copy the system block map | ✗ | [ ] | no dedicated native entry; Level 2 only |
+| $1A | F$GModDr | copy the module directory | ✗ | [ ] | no dedicated native entry; Level 2 only |
+| $1B | F$CpyMem | copy memory from another task | ✗ | [ ] | no dedicated native entry; Level 2 only |
+| $1C | F$SUser | set the user ID | ✗ | [ ] | `_os_setuid` / `_os_asetuid`; Level 2 only |
+| $1D | F$UnLoad | unlink a module by name | ✗ | [ ] | no dedicated native entry; Level 2 only |
+| $1E | F$Alarm | set an alarm | ✗ | [ ] | no dedicated native entry; Level 2 only |
+| $21 | F$NMLink | link without mapping | ✗ | [ ] | no dedicated native entry; Level 2 only |
+| $22 | F$NMLoad | load without mapping | ✗ | [ ] | no dedicated native entry; Level 2 only |
+| $23 | F$Debug | drop into the system debugger | [ ] | [ ] | no dedicated native entry; nothing a library should call |
+| $25 | F$TPS | ticks per second | ✗ | [ ] | no C entry in either header; `OS9_F_TPS` is only a code constant |
+| $26 | F$TimAlm | per-process alarm | ✗ | [ ] | no dedicated native entry; Level 2 only |
+| $56 | F$XTime | time including fractions of a second | ✗ | [ ] | no C entry in either header; `OS9_F_XTIME` is only a code constant; see system-state note below |
 
 ## I/O
 
 | Code | Call | What it is | L1 | L2 | Notes |
 |------|------|-----------|:--:|:--:|-------|
-| $80 | I$Attach | attach a device | [ ] | [ ] | |
-| $81 | I$Detach | detach a device | [ ] | [ ] | |
-| $82 | I$Dup | duplicate a path number | [ ] | [ ] | `dup()`; shim exists, never exercised |
-| $83 | I$Create | create a file | [x] | [x] | `open()` with O_CREAT |
-| $84 | I$Open | open a file or directory | [x] | [x] | `open()`, `opendir()`, `access()`; L1 via the runtime suite |
-| $85 | I$MakDir | make a directory | [x] | [x] | `mkdir()`; the runtime case makes one at both levels and writes a file in it, and `test-rmdir` makes one from C |
-| $86 | I$ChgDir | change the working or execution directory | [x] | [x] | `chdir()`; proved by a relative name -- the file is only reachable from the parent as `subdir/f.txt` if the change took |
-| $87 | I$Delete | delete a file or directory | [x] | [x] | `unlink()` and `rmdir()`; a directory has to lose its directory attribute first, which `rmdir()` does through SS.FD |
-| $88 | I$Seek | set the file position (X:U) | [x] | [x] | `lseek()`; asm stub, U is the data base |
-| $89 | I$Read | read bytes | [x] | [x] | `read()` |
-| $8A | I$Write | write bytes | [x] | [x] | `write()`; every runtime case prints through it |
-| $8B | I$ReadLn | read a line, with editing | [ ] | [ ] | shim exists, never exercised |
-| $8C | I$WritLn | write a line, with editing | [ ] | [ ] | shim exists, never exercised |
-| $8D | I$GetStt | get path status | [x] | [x] | `fstat()`, `isatty()`, `statvfs()`, `getcwd()` |
-| $8E | I$SetStt | set path status | [x] | [x] | `ftruncate()` via SS.Size; `rmdir()` via SS.FD, which is what runs at L1 |
-| $8F | I$Close | close a path | [x] | [x] | `close()`; L1 via the runtime suite |
-| $90 | I$DeletX | delete from the execution directory | [ ] | [ ] | |
-| $91 | I$ModDsc | modify a device descriptor in memory | [ ] | [ ] | |
+| $80 | I$Attach | attach a device | [ ] | [ ] | no dedicated native entry |
+| $81 | I$Detach | detach a device | [ ] | [ ] | no dedicated native entry |
+| $82 | I$Dup | duplicate a path number | [ ] | [ ] | `n9_dup` / `_os_dup`; native entry; prior toolchain table had no dedicated runtime case |
+| $83 | I$Create | create a file | [x] | [x] | `n9_create` / `_os_create`; `open()` with O_CREAT |
+| $84 | I$Open | open a file or directory | [x] | [x] | `_os_open`; `open()`, `opendir()`, `access()`; L1 via the runtime suite |
+| $85 | I$MakDir | make a directory | [x] | [x] | `_os_makdir`; `mkdir()`; the runtime case makes one at both levels and writes a file in it, and `test-rmdir` makes one from C |
+| $86 | I$ChgDir | change the working or execution directory | [x] | [x] | `n9_chgdir` / `_os_chgdir`; `chdir()`; proved by a relative name -- the file is only reachable from the parent as `subdir/f.txt` if the change took |
+| $87 | I$Delete | delete a file or directory | [x] | [x] | `n9_delete` / `_os_delete`; `unlink()` and `rmdir()`; a directory has to lose its directory attribute first, which `rmdir()` does through SS.FD |
+| $88 | I$Seek | set the file position (X:U) | [x] | [x] | `n9_seek` / `__os9_seek`; `_os_seek`; `lseek()`; asm stub, U is the data base |
+| $89 | I$Read | read bytes | [x] | [x] | `_os_read`; `read()` |
+| $8A | I$Write | write bytes | [x] | [x] | `_os_write`; `write()`; every runtime case prints through it |
+| $8B | I$ReadLn | read a line, with editing | [ ] | [ ] | `_os_readln`; native entry; prior toolchain table had no dedicated runtime case |
+| $8C | I$WritLn | write a line, with editing | [ ] | [ ] | `_os_writeln`; native entry; prior toolchain table had no dedicated runtime case |
+| $8D | I$GetStt | get path status | [x] | [x] | `n9_getstt`, `n9_getstt_buf`, `n9_getstt_xu`; `_os_getstat`; `fstat()`, `isatty()`, `statvfs()`, `getcwd()` |
+| $8E | I$SetStt | set path status | [x] | [x] | `n9_setstt_buf`, `n9_setstt_xu`; `_os_setstat`; `ftruncate()` via SS.Size; `rmdir()` via SS.FD, which is what runs at L1 |
+| $8F | I$Close | close a path | [x] | [x] | `_os_close`; `close()`; L1 via the runtime suite |
+| $90 | I$DeletX | delete from the execution directory | [ ] | [ ] | no dedicated native entry |
+| $91 | I$ModDsc | modify a device descriptor in memory | [ ] | [ ] | no dedicated native entry |
 
 **What NitrOS-9 up to v3.3.0 will not do**: two paths open on one file may
 not see each other.  At Level 1 a reader opened after a write, while the
@@ -189,6 +195,6 @@ note there about whether a program may call it at all.
 
 Tick a box only when something would fail if the call broke -- a test in
 `compiler-rt/test/mc6809-os9-runtime/`, or a picolibc test that reaches it
-through the C function named in the notes.  A wrapper in `<os9.h>` with
+through the C function named in the notes.  A declared native entry with
 nothing calling it is not a tick; several of those are here already, and
 they are marked as such.

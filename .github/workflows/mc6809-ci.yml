@@ -77,18 +77,8 @@ jobs:
               ninja-build ccache clang lld
           cmake --version && ninja --version && ccache --version | head -1
 
-      # The OS-9 runtime assembles the canonical nitros9-c-libs sources.
-      # Pin the assembler release and verify it before building LLVM.
-      - name: Install LWTOOLS
-        run: |
-          curl --fail --location --retry 3 \
-              https://www.lwtools.ca/releases/lwtools/lwtools-4.24.tar.gz \
-              --output "$RUNNER_TEMP/lwtools-4.24.tar.gz"
-          echo "b38a2baad15c017bb7cd8144218e7af61abccf21fd25f7b1a35e6529acd7b3dd  $RUNNER_TEMP/lwtools-4.24.tar.gz" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/lwtools-4.24.tar.gz" -C "$RUNNER_TEMP"
-          make -C "$RUNNER_TEMP/lwtools-4.24" -j "$(nproc)" lwasm
-          sudo install -m 755 "$RUNNER_TEMP/lwtools-4.24/lwasm/lwasm" /usr/local/bin/lwasm
-          lwasm --version
+      - name: Install pinned lwasm
+        uses: ./.github/actions/setup-lwasm
 
       # Keyed on the commit so it always writes a fresh entry; the prefix
       # restores the nearest previous one, which is what makes the second
@@ -131,6 +121,11 @@ jobs:
           # look like backend bugs.
           cmake --build build-ci --target all
           ccache --show-stats | head -8
+
+      - name: Standalone OS-9 adapter host contracts
+        run: |
+          HOST_CC=clang bash compiler-rt/lib/builtins/mc6809-os9/tests/run-errno-bindings.sh \
+              build-ci/runtimes/builtins-mc6809-unknown-os9-bins/_deps/nitros9_c_libs-src
 
       # Every MC6809 lit test that needs no simulator; the script holds the
       # list and the gate (no failures, and a floor on passes so the suite

@@ -30,7 +30,7 @@ Three triples are built:
 | triple | what it is | library |
 |---|---|---|
 | `mc6809-unknown-unknown` | bare metal, on a simulator or hardware | picolibc + `libsemihost` |
-| `mc6809-unknown-os9` | an OS-9 / NitrOS-9 program module | picolibc + `libos9` |
+| `mc6809-unknown-os9` | an OS-9 / NitrOS-9 program module | picolibc `libos/os9` + `libclang_rt.os9.a` |
 | `mc6809-unknown-decb` | a CoCo Disk Extended Color BASIC binary | picolibc + `libdecb` |
 
 **Nothing is baked in.** The driver works out where its sysroot, resource
@@ -41,6 +41,49 @@ script that execs a clang from somewhere else sends the driver looking for a
 sysroot beside *that* clang.
 
 ## Prerequisites
+
+Building the OS-9 runtime requires **Python 3, CMake, Ninja and lwasm** in
+addition to the host C/C++ compiler. CI and every release host install the
+same LWTOOLS 4.24 source archive, verified against SHA-256
+`b38a2baad15c017bb7cd8144218e7af61abccf21fd25f7b1a35e6529acd7b3dd`:
+
+```sh
+python3 scripts/setup-lwasm.py --prefix "$HOME/.local/mc6809-lwtools"
+export PATH="$HOME/.local/mc6809-lwtools/bin:$PATH"
+```
+
+On Windows, run `python scripts/setup-lwasm.py --prefix C:/mc6809-lwtools`
+from an MSVC developer PowerShell with Ninja available, then add
+`C:/mc6809-lwtools/bin` to PATH. The installer builds native lwasm with MSVC;
+it needs no MinGW, MSYS compiler or separately downloaded Windows executable.
+`--archive /path/to/lwtools-4.24.tar.gz` permits an offline install and still
+checks the hash. `NITROS9_LWASM` selects an existing assembler for CMake.
+
+**Network access is needed at configure time** for CMake FetchContent to
+clone the commit in
+`compiler-rt/lib/builtins/mc6809-os9/nitros9-c-libs.revision`. To configure
+offline, prepare a checkout of that revision and pass it through the runtime
+cache, for example alongside the release cache options below:
+
+```sh
+cmake -C clang/cmake/caches/MC6809-Release.cmake \
+  -DBUILTINS_mc6809-unknown-os9_NITROS9_C_LIBS_SOURCE_DIR=/path/to/nitros9-c-libs \
+  -G Ninja -S llvm -B build-release
+```
+
+When configuring the runtime subdirectory directly, use
+`-DNITROS9_C_LIBS_SOURCE_DIR=/path/to/nitros9-c-libs` instead. The outer
+`BUILTINS_mc6809-unknown-os9_` prefix forwards the setting to LLVM's nested
+runtime build. Use that prefix for `NITROS9_LWASM` overrides too.
+`nitros9-os-calls.json` records the requested revision and actual source
+hashes, including a development override. The bundle's VERSION records the
+requested revision and the manifest hash. The inherited assembly's licensing
+status is described in [Third-party code](MC6809-Third-Party.md).
+
+`roll-toolchain.sh` stages a completed LLVM build; it does not compile the
+runtime or require lwasm merely to package it. It rejects a runtime missing
+the archive, provenance manifest or scoped notices and asks for a rebuild.
+
 
 * An LLVM build of this tree.  **Use a Release build for anything anyone else
   will run**: the development Debug tree produces a bundle several times the

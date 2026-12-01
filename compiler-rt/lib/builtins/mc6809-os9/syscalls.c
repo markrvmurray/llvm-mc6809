@@ -16,11 +16,7 @@
 
 // The C library's when one is linked (picolibc's is a plain int too); this
 // definition serves programs without one.
-#ifdef OS9_HOST_ADAPTER_TEST
-#include <errno.h>
-#else
 __attribute__((weak)) int errno;
-#endif
 
 // The floating-point module crt1 linked, if this program has one.
 extern void *__os9_fp_module;
@@ -54,10 +50,7 @@ int _read(int fd, void *buf, int n) {
   return n;
 }
 
-// The same functions under their OS-9 names. Darwin host tests cannot emit ELF aliases.
-#ifndef OS9_HOST_ADAPTER_TEST
+// The same functions under their OS-9 names (ELF aliases).
 __attribute__((noreturn, alias("_exit"))) void F$Exit(int status);
 __attribute__((alias("_write"))) int I$Write(int fd, const void *buf, int n);
 __attribute__((alias("_read"))) int I$Read(int fd, void *buf, int n);
-
-#endif

@@ -1,6 +1,8 @@
 /* Test the real standalone runtime adapters against errno-free native calls. */
 #include <assert.h>
-#include <errno.h>
+#undef errno
+extern int os9_test_errno;
+#define errno os9_test_errno
 #include <stdlib.h>
 int _read(int, void *, int);
 int _write(int, const void *, int);

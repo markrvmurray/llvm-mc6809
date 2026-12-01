@@ -5,9 +5,11 @@
 # Artifacts produced into <resourcedir>/lib/mc6809-unknown-os9/:
 #   - libclang_rt.os9.a   (startup, POSIX support and canonical native calls)
 #   - mc6809-os9.lds      (the program-module linker script)
+#   - FPO9                (the floating-point module)
+#   - nitros9-os-calls.json / .NOTICE (source provenance and known notices)
 #
 # And into <resourcedir>/include/:
-#   - os9.h               (canonical OS-call API)
+#   - os9.h / os9raw.h     (canonical OS-call API)
 #
 # `cmake --build . --target all` triggers `mc6809-os9-runtime` via
 # its `ALL` attribute, so a normal full build deposits these files.
@@ -17,7 +19,10 @@
 # OS calls are owned by nitros9-c-libs, not duplicated in compiler-rt.
 include(FetchContent)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-find_program(NITROS9_LWASM NAMES lwasm REQUIRED)
+find_program(NITROS9_LWASM NAMES lwasm)
+if(NOT NITROS9_LWASM)
+  message(FATAL_ERROR "OS-9 runtime needs lwasm. Run scripts/setup-lwasm.py --prefix <tools>, add <tools>/bin to PATH, or set NITROS9_LWASM. See llvm/docs/MC6809-Toolchain-Build.md.")
+endif()
 set(NITROS9_C_LIBS_SOURCE_DIR "" CACHE PATH "Existing nitros9-c-libs checkout (development override)")
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/nitros9-c-libs.revision" _OS9_N9_REV LIMIT_COUNT 1)
 if(NOT NITROS9_C_LIBS_SOURCE_DIR)
@@ -38,7 +43,7 @@ set(_OS9_BUILD_LIB_DIR
 set(_OS9_BUILD_INC_DIR
     "${COMPILER_RT_OUTPUT_DIR}/include")
 
-# Common flags for the standalone .S compiles.  -fdollars-in-identifiers
+# Common flags for the runtime C and assembly compiles.  -fdollars-in-identifiers
 # is auto-passed by the driver, but spelling it here too is defensive.
 set(_OS9_FLAGS
     --target=${_OS9_TRIPLE}
@@ -49,6 +54,7 @@ set(_OS9_FLAGS
 
 set(_OS9_LIB_OUT "${_OS9_BUILD_LIB_DIR}/libclang_rt.os9.a")
 set(_OS9_SOURCE_MANIFEST "${_OS9_BUILD_LIB_DIR}/nitros9-os-calls.json")
+set(_OS9_SOURCE_NOTICE "${_OS9_BUILD_LIB_DIR}/nitros9-os-calls.NOTICE")
 set(_OS9_CRT0_OUT "${_OS9_BUILD_LIB_DIR}/crt0.o")
 set(_OS9_SYSCALLS_OUT "${_OS9_BUILD_LIB_DIR}/syscalls.o")
 set(_OS9_CRT1_OUT "${_OS9_BUILD_LIB_DIR}/crt1.o")
@@ -75,13 +81,12 @@ add_custom_command(
     VERBATIM
 )
 
-# syscalls.o -- errno and the POSIX-style entry points, C over the inline
+# syscalls.o -- errno and the POSIX-style entry points, C over the
 # native calls declared by the canonical os9.h.
 add_custom_command(
     OUTPUT  "${_OS9_SYSCALLS_OUT}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_OS9_BUILD_LIB_DIR}"
     COMMAND ${CMAKE_C_COMPILER} ${_OS9_FLAGS} -Os
-            -I "${CMAKE_CURRENT_SOURCE_DIR}/include"
             -c "${CMAKE_CURRENT_SOURCE_DIR}/syscalls.c"
             -o "${_OS9_SYSCALLS_OUT}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/syscalls.c"
@@ -96,7 +101,6 @@ add_custom_command(
     OUTPUT  "${_OS9_CRT1_OUT}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_OS9_BUILD_LIB_DIR}"
     COMMAND ${CMAKE_C_COMPILER} ${_OS9_FLAGS} -Os
-            -I "${CMAKE_CURRENT_SOURCE_DIR}/include"
             -c "${CMAKE_CURRENT_SOURCE_DIR}/crt1.c"
             -o "${_OS9_CRT1_OUT}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/crt1.c"
@@ -110,7 +114,7 @@ add_custom_command(
 # selector adapts each body at build time; no ABI wrapper objects are emitted.
 add_custom_command(
     OUTPUT "${_OS9_LIB_OUT}" "${_OS9_SOURCE_MANIFEST}"
-    COMMAND ${Python3_EXECUTABLE} "${_OS9_N9}/os9/build.py"
+    COMMAND ${CMAKE_COMMAND} -E env PYTHONUTF8=1 ${Python3_EXECUTABLE} "${_OS9_N9}/os9/build.py"
       --clang "${CMAKE_C_COMPILER}" --ar "${CMAKE_AR}"
       --lwasm "${NITROS9_LWASM}"
       --out "${_OS9_BUILD_LIB_DIR}/shared-os9"
@@ -121,7 +125,7 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "${_OS9_BUILD_LIB_DIR}/shared-os9/sources.json" "${_OS9_SOURCE_MANIFEST}"
     DEPENDS "${_OS9_CRT0_OUT}" "${_OS9_CRT1_OUT}" "${_OS9_SYSCALLS_OUT}"
-      ${_OS9_N9_DEPS}
+      ${_OS9_N9_DEPS} "${_OS9_N9}/os9/NOTICE"
     COMMENT "[OS-9] Building canonical native OS calls"
     VERBATIM
 )
@@ -160,10 +164,19 @@ add_custom_command(
     COMMENT "[OS-9] Staging os9.h"
 )
 
+add_custom_command(
+    OUTPUT "${_OS9_SOURCE_NOTICE}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${_OS9_BUILD_LIB_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_OS9_N9}/os9/NOTICE" "${_OS9_SOURCE_NOTICE}"
+    DEPENDS "${_OS9_N9}/os9/NOTICE"
+    COMMENT "[OS-9] Staging source notices"
+)
+
 add_custom_target(mc6809-os9-runtime ALL
     DEPENDS
         "${_OS9_LIB_OUT}"
         "${_OS9_SOURCE_MANIFEST}"
+        "${_OS9_SOURCE_NOTICE}"
         "${_OS9_LDS_OUT}"
         "${_OS9_HDR_OUT}"
         "${_OS9_RAW_HDR_OUT}"
@@ -173,9 +186,9 @@ add_dependencies(builtins mc6809-os9-runtime)
 
 # Install rules — match the resourcedir layout so the in-tree paths
 # and the installed paths are byte-identical relative to the prefix.
-install(FILES "${_OS9_LIB_OUT}" "${_OS9_SOURCE_MANIFEST}" "${_OS9_LDS_OUT}" "${_OS9_FP_OUT}"
+install(FILES "${_OS9_LIB_OUT}" "${_OS9_SOURCE_MANIFEST}" "${_OS9_SOURCE_NOTICE}" "${_OS9_LDS_OUT}" "${_OS9_FP_OUT}"
         DESTINATION "${COMPILER_RT_INSTALL_LIBRARY_DIR}/${_OS9_TRIPLE}"
         COMPONENT mc6809-os9-runtime)
-install(FILES "${_OS9_HDR_OUT}" "${_OS9_BUILD_INC_DIR}/os9raw.h"
+install(FILES "${_OS9_HDR_OUT}" "${_OS9_RAW_HDR_OUT}"
         DESTINATION "${COMPILER_RT_INSTALL_INCLUDE_DIR}"
         COMPONENT mc6809-os9-runtime)

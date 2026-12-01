@@ -123,7 +123,7 @@ void MC6809ToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
     SmallString<128> Dir(getDriver().ResourceDir);
     llvm::sys::path::append(Dir, "include");
     addSystemInclude(DriverArgs, CC1Args, Dir.str());
-    // The resourcedir's `include/` already holds os9.h (staged by the
+    // The resourcedir's `include/` already holds os9.h and os9raw.h (staged by the
     // mc6809-os9-runtime target), so `#include <os9.h>` resolves from
     // there without another path.
   }
