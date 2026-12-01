@@ -17,10 +17,8 @@ define i32 @neg_i32(i32 %x) {
 ; O0:       ; %bb.0:
 ; O0-NEXT:    leas -3,s
 ; O0-NEXT:    ldd #0
-; O0-NEXT:    std <__rs0
 ; O0-NEXT:    stb 2,s ; 1-byte Folded Spill
 ; O0-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb 2,s ; 1-byte Folded Reload
 ; O0-NEXT:    subb 8,s
@@ -110,11 +108,8 @@ define i32 @double_neg(i32 %x) {
 ; O0:       ; %bb.0:
 ; O0-NEXT:    leas -7,s
 ; O0-NEXT:    ldd #0
-; O0-NEXT:    std <__rs0
 ; O0-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O0-NEXT:    lda <__rs0lo
 ; O0-NEXT:    stb 5,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb 4,s ; 1-byte Folded Reload
 ; O0-NEXT:    subb 12,s
@@ -127,10 +122,10 @@ define i32 @double_neg(i32 %x) {
 ; O0-NEXT:    ldb 5,s ; 1-byte Folded Reload
 ; O0-NEXT:    sbcb 9,s
 ; O0-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O0-NEXT:    ldd <__rs0
+; O0-NEXT:    clrb
 ; O0-NEXT:    stb 3,s ; 1-byte Folded Spill
+; O0-NEXT:    clra
 ; O0-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb 3,s ; 1-byte Folded Reload
 ; O0-NEXT:    subb 4,s

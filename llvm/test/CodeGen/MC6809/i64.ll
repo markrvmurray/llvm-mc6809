@@ -1027,14 +1027,11 @@ define i64 @zext_i32_to_i64(i32 %v) {
 ; O0-NEXT:    puls d
 ; O0-NEXT:    clr <__rs1hi
 ; O0-NEXT:    clr <__rs1lo
-; O0-NEXT:    clr <__rs2hi
-; O0-NEXT:    clr <__rs2lo
 ; O0-NEXT:    std 6,x
 ; O0-NEXT:    ldd <__rs0
 ; O0-NEXT:    std 4,x
 ; O0-NEXT:    ldd <__rs1
 ; O0-NEXT:    std 2,x
-; O0-NEXT:    ldd <__rs2
 ; O0-NEXT:    std ,x
 ; O0-NEXT:    rts
 ;
@@ -1390,24 +1387,18 @@ define void @i16_then_i64(i16 %a, i64 %b) {
 ; O0:       ; %bb.0:
 ; O0-NEXT:    leas -8,s
 ; O0-NEXT:    ldd #0
-; O0-NEXT:    std <__rs0
 ; O0-NEXT:    tfr x,d
 ; O0-NEXT:    stb 7,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb 7,s ; 1-byte Folded Reload
 ; O0-NEXT:    addd 16,s
 ; O0-NEXT:    stb 7,s ; 1-byte Folded Spill
 ; O0-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
+; O0-NEXT:    ldb #0
 ; O0-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb ,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb 6,s ; 1-byte Folded Reload
 ; O0-NEXT:    adcb 15,s

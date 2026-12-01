@@ -399,13 +399,12 @@ define dso_local i16 @sub_s_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; O0:       ; %bb.0: ; %entry
 ; O0-NEXT:    leas -2,s
 ; O0-NEXT:    ldd #3149
-; O0-NEXT:    std <__rs0
 ; O0-NEXT:    stx <__rs1
 ; O0-NEXT:    ldb <__rs1lo
 ; O0-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb <__rs1hi
 ; O0-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O0-NEXT:    ldd <__rs0
+; O0-NEXT:    ldb #77
 ; O0-NEXT:    subb ,s
 ; O0-NEXT:    sbca 1,s
 ; O0-NEXT:    subd 4,s
@@ -612,13 +611,12 @@ define dso_local i16 @sub_u_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; O0:       ; %bb.0: ; %entry
 ; O0-NEXT:    leas -2,s
 ; O0-NEXT:    ldd #8447
-; O0-NEXT:    std <__rs0
 ; O0-NEXT:    stx <__rs1
 ; O0-NEXT:    ldb <__rs1lo
 ; O0-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb <__rs1hi
 ; O0-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O0-NEXT:    ldd <__rs0
+; O0-NEXT:    ldb #255
 ; O0-NEXT:    subb ,s
 ; O0-NEXT:    sbca 1,s
 ; O0-NEXT:    subd 4,s
@@ -1088,14 +1086,12 @@ define dso_local i32 @sub_s_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O0:       ; %bb.0: ; %entry
 ; O0-NEXT:    leas -3,s
 ; O0-NEXT:    ldd #-21923
-; O0-NEXT:    std <__rs1
 ; O0-NEXT:    ldd #8
-; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldd <__rs1
+; O0-NEXT:    ldd #-21923
 ; O0-NEXT:    subd 7,s
 ; O0-NEXT:    stb 2,s ; 1-byte Folded Spill
 ; O0-NEXT:    sta ,s ; 1-byte Folded Spill
-; O0-NEXT:    ldd <__rs0
+; O0-NEXT:    ldd #8
 ; O0-NEXT:    sbcb 6,s
 ; O0-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O0-NEXT:    sbca 5,s
@@ -1756,14 +1752,12 @@ define dso_local i32 @sub_u_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O0:       ; %bb.0: ; %entry
 ; O0-NEXT:    leas -3,s
 ; O0-NEXT:    ldd #-2081
-; O0-NEXT:    std <__rs1
 ; O0-NEXT:    ldd #126
-; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldd <__rs1
+; O0-NEXT:    ldd #-2081
 ; O0-NEXT:    subd 7,s
 ; O0-NEXT:    stb 2,s ; 1-byte Folded Spill
 ; O0-NEXT:    sta ,s ; 1-byte Folded Spill
-; O0-NEXT:    ldd <__rs0
+; O0-NEXT:    ldd #126
 ; O0-NEXT:    sbcb 6,s
 ; O0-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O0-NEXT:    sbca 5,s

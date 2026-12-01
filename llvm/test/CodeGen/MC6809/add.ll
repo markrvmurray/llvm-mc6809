@@ -1558,14 +1558,12 @@ define dso_local i32 @add_u_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O0:       ; %bb.0: ; %entry
 ; O0-NEXT:    leas -3,s
 ; O0-NEXT:    ldd #-2081
-; O0-NEXT:    std <__rs1
 ; O0-NEXT:    ldd #126
-; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldd <__rs1
+; O0-NEXT:    ldd #-2081
 ; O0-NEXT:    addd 7,s
 ; O0-NEXT:    stb 2,s ; 1-byte Folded Spill
 ; O0-NEXT:    sta ,s ; 1-byte Folded Spill
-; O0-NEXT:    ldd <__rs0
+; O0-NEXT:    ldd #126
 ; O0-NEXT:    adcb 6,s
 ; O0-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O0-NEXT:    adca 5,s

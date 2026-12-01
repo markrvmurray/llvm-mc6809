@@ -56,6 +56,8 @@ STATISTIC(NumWalkingCompensation, "Compensating lea inserted on the taken path o
 STATISTIC(NumDiamondHoist, "Diamond false-arm loads hoisted");
 STATISTIC(NumConstantsHoisted, "Constant loads moved ahead of a flag producer to free its flags");
 STATISTIC(NumConstantReloadsElided, "Loads of a constant the register already holds removed");
+STATISTIC(NumDirectPageLoadsOfConstants, "Loads from a direct-page register of known bytes turned into loads of a number");
+STATISTIC(NumConstantStoresElided, "Direct-page clears, stores and loads of a constant already in place removed");
 STATISTIC(NumConstantTransfersFolded, "ldd #k; tfr d,r folded to a load of r");
 STATISTIC(NumConstantLoadsNarrowed, "16-bit constant loads narrowed to the byte that differs");
 
@@ -1650,7 +1652,7 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
 // and only the last store is read. A direct-page register is private memory
 // that only an instruction naming it reaches, so its liveness is exact: the
 // walk is bottom-up with the block's live-outs. The store's N, Z and V must
-// be dead as well.
+// be dead as well. A clear of one of its bytes goes the same way.
 bool MC6809LateOptimization::elideDeadDPStore(MachineBasicBlock &MBB) const {
   MachineFunction &MF = *MBB.getParent();
   const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
@@ -1669,14 +1671,17 @@ bool MC6809LateOptimization::elideDeadDPStore(MachineBasicBlock &MBB) const {
   for (MachineInstr &MI : llvm::make_early_inc_range(llvm::reverse(MBB))) {
     if (MI.isDebugInstr())
       continue;
-    if (dpStoreValueReg(MI.getOpcode()) && MI.getOperand(0).isReg() && MI.getOperand(0).getReg().isPhysical()) {
+    // A store, or a clear, which writes the register as a store does and
+    // resets the carry as well.
+    bool IsClear = MI.getOpcode() == MC6809::CLRd;
+    if ((IsClear || dpStoreValueReg(MI.getOpcode())) && MI.getNumExplicitOperands() == 1 && MI.getOperand(0).isReg() && MI.getOperand(0).getReg().isPhysical()) {
       Register Slot = MI.getOperand(0).getReg();
       // A direct-page register, or one byte of a 16-bit one (the bytes are
       // in no register class of their own).
       bool Imaginary = MC6809::Imag8RegClass.contains(Slot) || MC6809::Imag16RegClass.contains(Slot);
       for (MCSuperRegIterator SI(Slot, &TRI); SI.isValid() && !Imaginary; ++SI)
         Imaginary = MC6809::Imag16RegClass.contains(*SI);
-      if (Imaginary && !AnyLive(Slot) && !AnyLive(MC6809::N) && !AnyLive(MC6809::Z) && !AnyLive(MC6809::V)) {
+      if (Imaginary && !AnyLive(Slot) && !AnyLive(MC6809::N) && !AnyLive(MC6809::Z) && !AnyLive(MC6809::V) && !(IsClear && AnyLive(MC6809::C))) {
         MI.eraseFromParent();
         ++NumDeadDPStores;
         Changed = true;
@@ -1702,21 +1707,34 @@ bool MC6809LateOptimization::elideDeadDPStore(MachineBasicBlock &MBB) const {
 // load one of whose bytes is already there loads only the other. A branch
 // on equality adds what it has just proved: where `cmpx #0 ; beq` goes, X
 // is zero, and `return NULL` there needs no load.
+//
+// The bytes of the direct-page imaginary registers are followed in the same
+// way. Only an instruction that names such a register reaches it, so a
+// byte is known after it is cleared or a known register is stored to it,
+// and a second clear or store of the same number goes like a second load.
 
 namespace {
 
-// The registers followed: the accumulator bytes and the index registers.
-// D, W and Q are made of the bytes.
-enum : unsigned { KA, KB, KE, KF, KX, KY, KU, NumKnown };
-const MCPhysReg KnownRegs[NumKnown] = {MC6809::AA, MC6809::AB, MC6809::AE, MC6809::AF, MC6809::IX, MC6809::IY, MC6809::SU};
+// The registers followed: the accumulator bytes and the index registers
+// (D, W and Q are made of the bytes), then every byte of the direct-page
+// imaginary registers.
+enum : unsigned { KA, KB, KE, KF, KX, KY, KU, NumRealKnown };
+constexpr unsigned MaxKnown = 48;
+constexpr unsigned MaxFollowedImag8 = 16;
+
+struct KnownRegTable {
+  SmallVector<MCPhysReg, MaxKnown> Regs;
+  // An imaginary register's bytes, high first, as places in Regs.
+  DenseMap<MCPhysReg, SmallVector<unsigned, 2>> ImaginaryBytes;
+};
 
 struct KnownConstants {
-  std::array<std::optional<uint16_t>, NumKnown> Val;
+  std::array<std::optional<uint16_t>, MaxKnown> Val;
   bool operator==(const KnownConstants &O) const { return Val == O.Val; }
   bool operator!=(const KnownConstants &O) const { return !(*this == O); }
   // Keep what both agree on.
   void meet(const KnownConstants &O) {
-    for (unsigned I = 0; I < NumKnown; ++I)
+    for (unsigned I = 0; I < MaxKnown; ++I)
       if (Val[I] != O.Val[I])
         Val[I].reset();
   }
@@ -1732,8 +1750,38 @@ struct ConstantLoad {
 
 } // namespace
 
-// The followed registers that make up R, high byte first, with the part of
-// V each one gets. None for a register that is not followed.
+static const KnownRegTable &knownRegTable(const TargetRegisterInfo &TRI) {
+  static const KnownRegTable Table = [&TRI] {
+    KnownRegTable T;
+    T.Regs.assign({MC6809::AA, MC6809::AB, MC6809::AE, MC6809::AF, MC6809::IX, MC6809::IY, MC6809::SU});
+    auto Place = [&T](MCPhysReg Byte) {
+      auto [It, New] = T.ImaginaryBytes.try_emplace(Byte);
+      if (New) {
+        It->second.push_back(T.Regs.size());
+        T.Regs.push_back(Byte);
+      }
+      return It->second.front();
+    };
+    // The class has room for 256 byte registers; the first few are the
+    // ones in use, and one that is not followed is simply never known.
+    for (MCPhysReg R : make_range(MC6809::Imag8RegClass.begin(), MC6809::Imag8RegClass.begin() + std::min(MC6809::Imag8RegClass.getNumRegs(), MaxFollowedImag8)))
+      Place(R);
+    for (MCPhysReg R : MC6809::Imag16RegClass) {
+      MCPhysReg HiReg = TRI.getSubReg(R, MC6809::sub_hi_byte), LoReg = TRI.getSubReg(R, MC6809::sub_lo_byte);
+      if (!HiReg || !LoReg || T.Regs.size() + 2 > MaxKnown)
+        continue;
+      unsigned Hi = Place(HiReg);
+      unsigned Lo = Place(LoReg);
+      T.ImaginaryBytes[R] = {Hi, Lo};
+    }
+    assert(T.Regs.size() <= MaxKnown && "more registers to follow than there is room for");
+    return T;
+  }();
+  return Table;
+}
+
+// The real followed registers that make up R, high byte first, with the
+// part of V each one gets. None for a register that is not followed.
 static void knownPiecesOf(Register R, uint32_t V, SmallVectorImpl<KnownPiece> &P) {
   switch (R.id()) {
   case MC6809::AA:
@@ -1875,7 +1923,8 @@ static Register constantLoadReg(const MachineInstr &MI) {
 // by what its description defines -- bytes and no pair, or Q with no part
 // of W -- and of the bytes it leaves alone it writes only what one of its
 // own operands names.
-static unsigned knownRegsWritten(const MachineInstr &MI, const TargetRegisterInfo &TRI) {
+static uint64_t knownRegsWritten(const MachineInstr &MI, const TargetRegisterInfo &TRI) {
+  const KnownRegTable &Table = knownRegTable(TRI);
   bool Bytes = false, Pair = false, Q = false, PartOfW = false;
   for (MCPhysReg D : MI.getDesc().implicit_defs()) {
     switch (D) {
@@ -1902,25 +1951,83 @@ static unsigned knownRegsWritten(const MachineInstr &MI, const TargetRegisterInf
   }
   bool ByteOp = Bytes && !Pair && !Q;
   bool LeavesW = Q && !PartOfW;
-  unsigned Mask = 0;
-  for (unsigned I = 0; I < NumKnown; ++I) {
-    MCPhysReg R = KnownRegs[I];
+  uint64_t Mask = 0;
+  for (unsigned I = 0; I < NumRealKnown; ++I) {
+    MCPhysReg R = Table.Regs[I];
     bool Exact = I < KX && (ByteOp || (LeavesW && (I == KE || I == KF)));
     if (!Exact) {
       if (MI.modifiesRegister(R, &TRI))
-        Mask |= 1u << I;
+        Mask |= uint64_t(1) << I;
       continue;
     }
     for (const MachineOperand &MO : MI.operands()) {
       if (MO.isRegMask() && MO.clobbersPhysReg(R))
-        Mask |= 1u << I;
+        Mask |= uint64_t(1) << I;
       if (!MO.isReg() || !MO.isDef() || !MO.getReg().isPhysical())
         continue;
       if (MO.getReg() == R || (!MO.isImplicit() && TRI.regsOverlap(MO.getReg(), R)))
-        Mask |= 1u << I;
+        Mask |= uint64_t(1) << I;
     }
   }
+  // A direct-page byte is written by whatever defines it or the register it
+  // is half of.
+  for (const MachineOperand &MO : MI.operands()) {
+    if (MO.isRegMask()) {
+      for (unsigned I = NumRealKnown; I < Table.Regs.size(); ++I)
+        if (MO.clobbersPhysReg(Table.Regs[I]))
+          Mask |= uint64_t(1) << I;
+      continue;
+    }
+    if (!MO.isReg() || !MO.isDef() || !MO.getReg().isPhysical())
+      continue;
+    if (auto It = Table.ImaginaryBytes.find(MO.getReg()); It != Table.ImaginaryBytes.end())
+      for (unsigned I : It->second)
+        Mask |= uint64_t(1) << I;
+  }
   return Mask;
+}
+
+namespace {
+enum class DirectPageEffect { None, Clear, Store, Load };
+} // namespace
+
+// MI as something that leaves known numbers behind by way of a direct-page
+// register: a clear of one of its bytes, a store to it of a register whose
+// value is known, or a load from it when its bytes are known. P gets the
+// followed registers written and their values -- the direct-page bytes for
+// a clear or a store, the loaded register's parts for a load.
+static DirectPageEffect directPageEffect(const MachineInstr &MI, const KnownConstants &K, const TargetRegisterInfo &TRI, SmallVectorImpl<KnownPiece> &P) {
+  const KnownRegTable &Table = knownRegTable(TRI);
+  if (MI.getNumExplicitOperands() != 1 || !MI.getOperand(0).isReg())
+    return DirectPageEffect::None;
+  auto Bytes = Table.ImaginaryBytes.find(MI.getOperand(0).getReg());
+  if (Bytes == Table.ImaginaryBytes.end())
+    return DirectPageEffect::None;
+  if (MI.getOpcode() == MC6809::CLRd) {
+    if (Bytes->second.size() != 1)
+      return DirectPageEffect::None;
+    P.push_back({Bytes->second.front(), 0});
+    return DirectPageEffect::Clear;
+  }
+  auto LS = MC6809InstrInfo::getDirLoadStore(MI.getOpcode());
+  if (!LS || knownRegBits(LS->Value) != 8 * Bytes->second.size())
+    return DirectPageEffect::None;
+  if (LS->IsStore) {
+    auto V = knownValueOf(LS->Value, K);
+    if (!V)
+      return DirectPageEffect::None;
+    for (unsigned N = 0; N < Bytes->second.size(); ++N)
+      P.push_back({Bytes->second[N], (*V >> (8 * (Bytes->second.size() - 1 - N))) & 0xff});
+    return DirectPageEffect::Store;
+  }
+  uint32_t V = 0;
+  for (unsigned I : Bytes->second) {
+    if (!K.Val[I])
+      return DirectPageEffect::None;
+    V = (V << 8) | *K.Val[I];
+  }
+  knownPiecesOf(LS->Value, V, P);
+  return DirectPageEffect::Load;
 }
 
 // What is known after MI, from what was known before it.
@@ -1941,15 +2048,19 @@ static void stepKnownConstants(const MachineInstr &MI, KnownConstants &K, const 
       Moved = knownValueOf(Src, K);
     }
   }
-  unsigned Written = knownRegsWritten(MI, TRI);
-  for (unsigned I = 0; I < NumKnown; ++I)
-    if (Written & (1u << I))
-      K.Val[I].reset();
+  // What a store or a load leaves is worked out from what is known before
+  // it, and put in after what it writes has been forgotten.
   SmallVector<KnownPiece, 4> P;
   if (auto L = constantLoadOf(MI))
     knownPiecesOf(L->Reg, L->Value, P);
   else if (Moved)
     knownPiecesOf(MovedTo, *Moved, P);
+  else
+    directPageEffect(MI, K, TRI, P);
+  uint64_t Written = knownRegsWritten(MI, TRI);
+  for (unsigned I = 0; I < MaxKnown; ++I)
+    if (Written & (uint64_t(1) << I))
+      K.Val[I].reset();
   for (const KnownPiece &Piece : P)
     K.Val[Piece.first] = Piece.second;
 }
@@ -2060,7 +2171,7 @@ static bool branchEqualityFact(const MachineBasicBlock &MBB, const TargetRegiste
 // writes, clear the kills and dead flags that end the register's life
 // early, and make it live into each block it now crosses.
 static void extendKnownRegLiveness(MachineInstr &MI, unsigned I, const TargetRegisterInfo &TRI) {
-  MCPhysReg R = KnownRegs[I];
+  MCPhysReg R = knownRegTable(TRI).Regs[I];
   SmallPtrSet<MachineBasicBlock *, 8> Seen;
   SmallVector<std::pair<MachineBasicBlock *, MachineBasicBlock::reverse_iterator>, 8> Work;
   Work.push_back({MI.getParent(), std::next(MI.getReverseIterator())});
@@ -2076,7 +2187,7 @@ static void extendKnownRegLiveness(MachineInstr &MI, unsigned I, const TargetReg
         else
           MO.setIsDead(false);
       }
-      Written = knownRegsWritten(*It, TRI) & (1u << I);
+      Written = knownRegsWritten(*It, TRI) & (uint64_t(1) << I);
     }
     if (Written)
       continue;
@@ -2103,9 +2214,9 @@ static bool accumulatorDeadAfter(const MachineBasicBlock &MBB, MachineBasicBlock
       continue;
     if ((NeedA && It->readsRegister(MC6809::AA, &TRI)) || (NeedB && It->readsRegister(MC6809::AB, &TRI)))
       return false;
-    unsigned Written = knownRegsWritten(*It, TRI);
-    NeedA &= !(Written & (1u << KA));
-    NeedB &= !(Written & (1u << KB));
+    uint64_t Written = knownRegsWritten(*It, TRI);
+    NeedA &= !(Written & (uint64_t(1) << KA));
+    NeedB &= !(Written & (uint64_t(1) << KB));
     if ((!NeedA && !NeedB) || It->isReturn())
       return true;
   }
@@ -2117,6 +2228,7 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
     return false;
   const auto &TRI = *MF.getSubtarget().getRegisterInfo();
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  const KnownRegTable &Table = knownRegTable(TRI);
 
   // What is known at the end of each block reached so far. A block not yet
   // reached constrains nothing, so a loop's start value is tried against
@@ -2170,94 +2282,147 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
     }
   }
 
+  // Loads first, over the whole function, and then the clears and stores:
+  // a store that leaves a register as it was is worth removing only if
+  // something still reads the register after it, and a load that became a
+  // load of a number no longer does.
   bool Changed = false;
-  for (MachineBasicBlock *MBB : RPOT) {
-    KnownConstants K = InOf(*MBB);
-    // The flags MI sets are not read: N, Z and V, and C when MI or its
-    // replacement changes it.
-    auto FlagsDead = [&](MachineInstr &MI, bool AndC) {
-      for (Register F : {MC6809::N, MC6809::Z, MC6809::V, MC6809::C})
-        if ((F != MC6809::C || AndC) && !flagDeadAfter(*MBB, MI, F, TRI))
-          return false;
-      return true;
-    };
-    for (MachineInstr &MI : make_early_inc_range(*MBB)) {
-      auto L = constantLoadOf(MI);
-      if (!L) {
-        // `ldd #k ; tfr d,x` with D wanted for nothing else is `ldx #k`
-        // (a result worked out in D whose constant case is loaded there
-        // and moved). The flags are the same: both loads set N and Z from
-        // the 16-bit number, clear V and leave C.
-        MachineBasicBlock::iterator At(MI);
-        if (MI.getOpcode() == MC6809::TFRp && MI.getOperand(1).getReg() == MC6809::AD && At != MBB->begin()) {
-          unsigned Opc = 0;
-          switch (MI.getOperand(0).getReg().id()) {
-          case MC6809::IX:
-            Opc = MC6809::LDXi16;
-            break;
-          case MC6809::IY:
-            Opc = MC6809::LDYi16;
-            break;
-          case MC6809::SU:
-            Opc = MC6809::LDUi16;
-            break;
-          default:
-            break;
+  for (bool StoresTurn : {false, true}) {
+    for (MachineBasicBlock *MBB : RPOT) {
+      KnownConstants K = InOf(*MBB);
+      // The flags MI sets are not read: N, Z and V, and C when MI or its
+      // replacement changes it.
+      auto FlagsDead = [&](MachineInstr &MI, bool AndC) {
+        for (Register F : {MC6809::N, MC6809::Z, MC6809::V, MC6809::C})
+          if ((F != MC6809::C || AndC) && !flagDeadAfter(*MBB, MI, F, TRI))
+            return false;
+        return true;
+      };
+      // Put Byte into A or B ahead of MI, which goes: by a clear where the
+      // carry may be reset, a byte shorter than a load of zero, else by a
+      // load. As other byte operations do, it says the pair is whole after.
+      auto LoadByteInstead = [&](MachineInstr &MI, bool IntoB, uint16_t Byte, bool MayClear) {
+        bool Clear = Byte == 0 && MayClear;
+        unsigned Opc = Clear ? (IntoB ? MC6809::CLRBa : MC6809::CLRAa) : (IntoB ? MC6809::LDBi8 : MC6809::LDAi8);
+        auto New = BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(Opc));
+        if (!Clear)
+          New.addImm(Byte);
+        New.addReg(MC6809::AD, RegState::ImplicitDefine);
+        stepKnownConstants(MI, K, TRI);
+        MI.eraseFromParent();
+        Changed = true;
+      };
+      for (MachineInstr &MI : make_early_inc_range(*MBB)) {
+        // A clear or a store that leaves a direct-page register as it is, or
+        // a load from one of what the register already holds.
+        SmallVector<KnownPiece, 4> DP;
+        DirectPageEffect Effect = directPageEffect(MI, K, TRI, DP);
+        unsigned DPHeld = count_if(DP, [&](const KnownPiece &Piece) { return K.Val[Piece.first] == Piece.second; });
+        bool IsLoad = Effect == DirectPageEffect::Load;
+        if (Effect != DirectPageEffect::None && IsLoad != StoresTurn && DPHeld == DP.size() && FlagsDead(MI, MI.modifiesRegister(MC6809::C, &TRI)) &&
+            // An unread store is left to the dead-store pass, which removes
+            // it without calling the register live back to the last write.
+            (IsLoad || any_of(DP, [&](const KnownPiece &Piece) { return !flagDeadAfter(*MBB, MI, Table.Regs[Piece.first], TRI); }))) {
+          for (const KnownPiece &Piece : DP)
+            extendKnownRegLiveness(MI, Piece.first, TRI);
+          MI.eraseFromParent();
+          ++NumConstantStoresElided;
+          Changed = true;
+          continue;
+        }
+        if (StoresTurn) {
+          stepKnownConstants(MI, K, TRI);
+          continue;
+        }
+        // A load from a direct-page register whose bytes are known is a load
+        // of a number: of the byte, for A or B, which sets the flags as the
+        // load from memory did; of the byte that is not already there, for
+        // D, whose flags must then be unread. (A 16-bit load of a number is a
+        // byte longer than one from the direct page, so the rest are left.)
+        if (Effect == DirectPageEffect::Load) {
+          Register Into = MC6809InstrInfo::getDirLoadStore(MI.getOpcode())->Value;
+          bool CDead = flagDeadAfter(*MBB, MI, MC6809::C, TRI);
+          if (Into == MC6809::AA || Into == MC6809::AB) {
+            LoadByteInstead(MI, Into == MC6809::AB, DP[0].second, CDead);
+            ++NumDirectPageLoadsOfConstants;
+            continue;
           }
-          auto Prev = prev_nodbg(At, MBB->begin());
-          auto PL = constantLoadOf(*Prev);
-          if (Opc && PL && Prev->getOpcode() == MC6809::LDDi16 && accumulatorDeadAfter(*MBB, At, TRI)) {
-            BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(Opc)).addImm(PL->Value & 0xffff);
-            stepKnownConstants(MI, K, TRI);
-            K.Val[KA].reset();
-            K.Val[KB].reset();
-            Prev->eraseFromParent();
-            MI.eraseFromParent();
-            ++NumConstantTransfersFolded;
-            Changed = true;
+          if (Into == MC6809::AD && DPHeld == 1 && FlagsDead(MI, false)) {
+            bool HaveA = K.Val[KA] == DP[0].second;
+            extendKnownRegLiveness(MI, HaveA ? KA : KB, TRI);
+            LoadByteInstead(MI, HaveA, HaveA ? DP[1].second : DP[0].second, CDead);
+            ++NumDirectPageLoadsOfConstants;
+            continue;
+          }
+        }
+        auto L = constantLoadOf(MI);
+        if (!L) {
+          // `ldd #k ; tfr d,x` with D wanted for nothing else is `ldx #k`
+          // (a result worked out in D whose constant case is loaded there
+          // and moved). The flags are the same: both loads set N and Z from
+          // the 16-bit number, clear V and leave C.
+          MachineBasicBlock::iterator At(MI);
+          if (MI.getOpcode() == MC6809::TFRp && MI.getOperand(1).getReg() == MC6809::AD && At != MBB->begin()) {
+            unsigned Opc = 0;
+            switch (MI.getOperand(0).getReg().id()) {
+            case MC6809::IX:
+              Opc = MC6809::LDXi16;
+              break;
+            case MC6809::IY:
+              Opc = MC6809::LDYi16;
+              break;
+            case MC6809::SU:
+              Opc = MC6809::LDUi16;
+              break;
+            default:
+              break;
+            }
+            auto Prev = prev_nodbg(At, MBB->begin());
+            auto PL = constantLoadOf(*Prev);
+            if (Opc && PL && Prev->getOpcode() == MC6809::LDDi16 && accumulatorDeadAfter(*MBB, At, TRI)) {
+              BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(Opc)).addImm(PL->Value & 0xffff);
+              stepKnownConstants(MI, K, TRI);
+              K.Val[KA].reset();
+              K.Val[KB].reset();
+              Prev->eraseFromParent();
+              MI.eraseFromParent();
+              ++NumConstantTransfersFolded;
+              Changed = true;
+              continue;
+            }
+          }
+          stepKnownConstants(MI, K, TRI);
+          continue;
+        }
+        SmallVector<KnownPiece, 4> P;
+        knownPiecesOf(L->Reg, L->Value, P);
+        unsigned Held = 0;
+        for (const KnownPiece &Piece : P)
+          Held += K.Val[Piece.first] == Piece.second;
+        bool SetsC = MI.modifiesRegister(MC6809::C, &TRI);
+        if (Held == P.size() && FlagsDead(MI, SetsC)) {
+          for (const KnownPiece &Piece : P)
+            extendKnownRegLiveness(MI, Piece.first, TRI);
+          MI.eraseFromParent();
+          ++NumConstantReloadsElided;
+          Changed = true;
+          continue;
+        }
+        // D with one byte already right: load the other.
+        if (L->Reg == MC6809::AD && Held == 1) {
+          bool HaveA = K.Val[KA] == P[0].second;
+          uint16_t Byte = HaveA ? P[1].second : P[0].second;
+          bool MayClear = SetsC || flagDeadAfter(*MBB, MI, MC6809::C, TRI);
+          // `clrd` is no longer than a byte load.
+          if (((Byte == 0 && MayClear) || MI.getOpcode() == MC6809::LDDi16) && FlagsDead(MI, SetsC)) {
+            extendKnownRegLiveness(MI, HaveA ? KA : KB, TRI);
+            LoadByteInstead(MI, HaveA, Byte, MayClear);
+            ++NumConstantLoadsNarrowed;
             continue;
           }
         }
         stepKnownConstants(MI, K, TRI);
-        continue;
       }
-      SmallVector<KnownPiece, 4> P;
-      knownPiecesOf(L->Reg, L->Value, P);
-      unsigned Held = 0;
-      for (const KnownPiece &Piece : P)
-        Held += K.Val[Piece.first] == Piece.second;
-      bool SetsC = MI.modifiesRegister(MC6809::C, &TRI);
-      if (Held == P.size() && FlagsDead(MI, SetsC)) {
-        for (const KnownPiece &Piece : P)
-          extendKnownRegLiveness(MI, Piece.first, TRI);
-        MI.eraseFromParent();
-        ++NumConstantReloadsElided;
-        Changed = true;
-        continue;
-      }
-      // D with one byte already right: load the other. A clear is a byte
-      // shorter than a load of zero, and clears C.
-      if (L->Reg == MC6809::AD && Held == 1) {
-        bool HaveA = K.Val[KA] == P[0].second;
-        uint16_t Byte = HaveA ? P[1].second : P[0].second;
-        bool CanClear = Byte == 0 && (SetsC || flagDeadAfter(*MBB, MI, MC6809::C, TRI));
-        // `clrd` is no longer than a byte load.
-        if ((CanClear || MI.getOpcode() == MC6809::LDDi16) && FlagsDead(MI, SetsC)) {
-          extendKnownRegLiveness(MI, HaveA ? KA : KB, TRI);
-          unsigned Opc = CanClear ? (HaveA ? MC6809::CLRBa : MC6809::CLRAa) : (HaveA ? MC6809::LDBi8 : MC6809::LDAi8);
-          auto New = BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(Opc));
-          if (!CanClear)
-            New.addImm(Byte);
-          // As other byte operations do, say that the pair is whole after.
-          New.addReg(MC6809::AD, RegState::ImplicitDefine);
-          stepKnownConstants(MI, K, TRI);
-          MI.eraseFromParent();
-          ++NumConstantLoadsNarrowed;
-          Changed = true;
-          continue;
-        }
-      }
-      stepKnownConstants(MI, K, TRI);
     }
   }
   return Changed;

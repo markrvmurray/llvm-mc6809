@@ -610,3 +610,166 @@ body: |
     liveins: $ix, $ad
     RTSr implicit $ix, implicit $ad
 ...
+
+# The bytes of a direct-page register are followed too. A guarded loop whose
+# sum lives in one clears it for the skipped-loop result and again for the
+# loop.
+# CHECK-LABEL: name: direct_page_cleared_twice
+# CHECK:      bb.0:
+# CHECK:      CLRd undef $rs0hi
+# CHECK-NEXT: CLRd undef $rs0lo
+# CHECK-NEXT: TSTBa
+# CHECK-NOT:  CLRd
+# CHECK:      LDXd $rs0
+---
+name: direct_page_cleared_twice
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ab
+    CLRd undef $rs0hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0hi
+    CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+
+  bb.1:
+    successors: %bb.2
+    CLRd undef $rs0hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0hi
+    CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
+
+  bb.2:
+    liveins: $rs0
+    LDXd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# A store of a number the register already holds. (The register is read in
+# another block, so that the stores are not simply dead.)
+# CHECK-LABEL: name: direct_page_stored_twice
+# CHECK:      STDd undef $rs0
+# CHECK-NEXT: STDi_o0 $ix
+# CHECK-NOT:  STDd
+# CHECK:      bb.1:
+---
+name: direct_page_stored_twice
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $ix
+    LDDi16 1234, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    STDi_o0 $ix, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+
+  bb.1:
+    liveins: $rs0
+    LDXd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# X is 5, so the high byte stored is zero and the clear of it does nothing.
+# The low byte is not zero, and its clear stays.
+# CHECK-LABEL: name: direct_page_byte_already_zero
+# CHECK:      STXd undef $rs0
+# CHECK-NEXT: CLRd undef $rs0lo
+# CHECK-NEXT: LDXd $rs0
+---
+name: direct_page_byte_already_zero
+tracksRegLiveness: true
+body: |
+  bb.0:
+    LDXi16 5, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ix, implicit-def $rs0
+    CLRd undef $rs0hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0hi
+    CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
+    LDXd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# A byte loaded from a register whose bytes are known is a load of the
+# number, which sets the flags as the load from memory did. Nothing then
+# reads the register, and the store to it goes.
+# CHECK-LABEL: name: direct_page_byte_loaded
+# CHECK:      LDXi16 261
+# CHECK-NEXT: LDBi8 5,
+# CHECK-NEXT: RTSr
+---
+name: direct_page_byte_loaded
+tracksRegLiveness: true
+body: |
+  bb.0:
+    LDXi16 261, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ix, implicit-def $rs0
+    LDBd $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    RTSr implicit $ab, implicit $ix
+...
+
+# D from a register that is zero, with A already zero: B is cleared. The
+# clears of the register are then unread, and go.
+# CHECK-LABEL: name: direct_page_pair_loaded
+# CHECK:      bb.0:
+# CHECK-NEXT: liveins:
+# CHECK-NEXT: {{ $}}
+# CHECK-NEXT: CLRAa
+# CHECK-NEXT: STDi_o0 $ix
+# CHECK-NEXT: CLRBa
+# CHECK-NEXT: RTSr
+---
+name: direct_page_pair_loaded
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $ab
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CLRd undef $rs0hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0hi
+    CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
+    STDi_o0 $ix, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    LDDd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    RTSr implicit $ad
+...
+
+# Negative: the low byte is stored to in between, from a register whose
+# value is not known.
+# CHECK-LABEL: name: negative_direct_page_written_between
+# CHECK:      STBd undef $rs0lo
+# CHECK-NEXT: LDYd $rs0
+# CHECK-NEXT: CLRd undef $rs0lo
+---
+name: negative_direct_page_written_between
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ab
+    CLRd undef $rs0hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0hi
+    CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
+    STBd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab, implicit-def $rs0lo
+    LDYd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $iy
+    CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
+    LDXd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix, implicit $iy
+...
+
+# Negative: a call may write the register.
+# CHECK-LABEL: name: negative_direct_page_called
+# CHECK:      LongBranchSubroutine
+# CHECK-NEXT: LDDi16 7
+# CHECK-NEXT: STDd undef $rs0
+---
+name: negative_direct_page_called
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    LDDi16 7, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    LongBranchSubroutine @same_block, mc6809_csr, implicit $rs0, implicit-def $ix
+    LDDi16 7, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+
+  bb.1:
+    liveins: $rs0
+    LDXd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...

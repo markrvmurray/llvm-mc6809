@@ -121,3 +121,34 @@ body: |
     liveins: $ad
     RTSr implicit $ad
 ...
+
+# A clear of a byte nothing reads goes like a store.
+# CHECK-LABEL: name: dead_clear
+# CHECK:      bb.0:
+# CHECK-NOT:  CLRd
+# CHECK:      STDd undef $rs0
+---
+name: dead_clear
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad
+    CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    RTSr implicit $rs0
+...
+
+# Negative: a clear resets the carry, which the rotate reads.
+# CHECK-LABEL: name: clear_carry_read
+# CHECK:      CLRd undef $rs0lo
+---
+name: clear_carry_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $ix
+    CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
+    ROLi_o0 $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $c
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    RTSr implicit $rs0
+...

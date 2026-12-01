@@ -17,21 +17,13 @@ define i64 @neg_i64(i64 %x) {
 ; O0:       ; %bb.0:
 ; O0-NEXT:    leas -8,s
 ; O0-NEXT:    ldd #0
-; O0-NEXT:    std <__rs0
 ; O0-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb ,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb 7,s ; 1-byte Folded Reload
 ; O0-NEXT:    subb 17,s
@@ -185,19 +177,12 @@ define i64 @double_neg(i64 %x) {
 ; O0:       ; %bb.0:
 ; O0-NEXT:    leas -16,s
 ; O0-NEXT:    ldd #0
-; O0-NEXT:    std <__rs0
 ; O0-NEXT:    stb 9,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 10,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 11,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 12,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 13,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 15,s ; 1-byte Folded Spill
-; O0-NEXT:    lda <__rs0lo
 ; O0-NEXT:    stb 14,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb 9,s ; 1-byte Folded Reload
 ; O0-NEXT:    subb 25,s
@@ -222,21 +207,14 @@ define i64 @double_neg(i64 %x) {
 ; O0-NEXT:    ldb 14,s ; 1-byte Folded Reload
 ; O0-NEXT:    sbcb 18,s
 ; O0-NEXT:    stb 14,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
+; O0-NEXT:    clrb
 ; O0-NEXT:    stb 8,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb ,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb 8,s ; 1-byte Folded Reload
 ; O0-NEXT:    subb 9,s

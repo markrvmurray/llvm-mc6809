@@ -70,7 +70,6 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O0-NEXT:    clra
 ; MC6809-O0-NEXT:    std <__rs1
 ; MC6809-O0-NEXT:    clrb
-; MC6809-O0-NEXT:    std <__rs0
 ; MC6809-O0-NEXT:    bra .LBB0_2
 ; MC6809-O0-NEXT:  .LBB0_2: ; %for.body
 ; MC6809-O0-NEXT:    ; =>This Inner Loop Header: Depth=1
@@ -106,8 +105,6 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O1-NEXT:    ble .LBB0_3
 ; MC6809-O1-NEXT:  ; %bb.1: ; %for.body.preheader
 ; MC6809-O1-NEXT:    clra
-; MC6809-O1-NEXT:    clr <__rs0hi
-; MC6809-O1-NEXT:    clr <__rs0lo
 ; MC6809-O1-NEXT:  .LBB0_2: ; %for.body
 ; MC6809-O1-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; MC6809-O1-NEXT:    pshs d
@@ -132,8 +129,6 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O2-NEXT:    ble .LBB0_3
 ; MC6809-O2-NEXT:  ; %bb.1: ; %for.body.preheader
 ; MC6809-O2-NEXT:    clra
-; MC6809-O2-NEXT:    clr <__rs0hi
-; MC6809-O2-NEXT:    clr <__rs0lo
 ; MC6809-O2-NEXT:  .LBB0_2: ; %for.body
 ; MC6809-O2-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; MC6809-O2-NEXT:    pshs d
@@ -158,8 +153,6 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O3-NEXT:    ble .LBB0_3
 ; MC6809-O3-NEXT:  ; %bb.1: ; %for.body.preheader
 ; MC6809-O3-NEXT:    clra
-; MC6809-O3-NEXT:    clr <__rs0hi
-; MC6809-O3-NEXT:    clr <__rs0lo
 ; MC6809-O3-NEXT:  .LBB0_2: ; %for.body
 ; MC6809-O3-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; MC6809-O3-NEXT:    pshs d
