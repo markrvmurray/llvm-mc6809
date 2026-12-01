@@ -79,5 +79,5 @@ int use_direct(void) {
 // RUN: ld.lld -T %S/../../../compiler-rt/lib/builtins/mc6809-os9/mc6809-os9.lds \
 // RUN:   --oformat=binary --defsym=_start=use_posix \
 // RUN:   %t.o %t.syscalls.o %t.stub.o \
-// RUN:   "$(%clang -print-resource-dir)/lib/mc6809-unknown-os9/libclang_rt.os9.a" -o %t.body
+// RUN:   "%clang-resource-dir/lib/mc6809-unknown-os9/libclang_rt.os9.a" -o %t.body
 // RUN: test -s %t.body
