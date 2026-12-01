@@ -56,6 +56,7 @@ STATISTIC(NumWalkingCompensation, "Compensating lea inserted on the taken path o
 STATISTIC(NumDiamondHoist, "Diamond false-arm loads hoisted");
 STATISTIC(NumConstantsHoisted, "Constant loads moved ahead of a flag producer to free its flags");
 STATISTIC(NumConstantReloadsElided, "Loads of a constant the register already holds removed");
+STATISTIC(NumConstantTransfersFolded, "ldd #k; tfr d,r folded to a load of r");
 STATISTIC(NumConstantLoadsNarrowed, "16-bit constant loads narrowed to the byte that differs");
 
 using namespace llvm;
@@ -2090,6 +2091,27 @@ static void extendKnownRegLiveness(MachineInstr &MI, unsigned I, const TargetReg
   }
 }
 
+// Neither byte of D is read after From before it is written again, or
+// before the function returns. Reads are taken from the operands, which
+// name every register read; writes from knownRegsWritten, which does not
+// take a pair's definition on a byte operation for a write of the other
+// byte. The end of a block that goes on is taken as a read.
+static bool accumulatorDeadAfter(const MachineBasicBlock &MBB, MachineBasicBlock::const_iterator From, const TargetRegisterInfo &TRI) {
+  bool NeedA = true, NeedB = true;
+  for (auto It = std::next(From); It != MBB.end(); ++It) {
+    if (It->isDebugInstr())
+      continue;
+    if ((NeedA && It->readsRegister(MC6809::AA, &TRI)) || (NeedB && It->readsRegister(MC6809::AB, &TRI)))
+      return false;
+    unsigned Written = knownRegsWritten(*It, TRI);
+    NeedA &= !(Written & (1u << KA));
+    NeedB &= !(Written & (1u << KB));
+    if ((!NeedA && !NeedB) || It->isReturn())
+      return true;
+  }
+  return MBB.succ_empty();
+}
+
 bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
   if (!EnableKnownConstants)
     return false;
@@ -2162,6 +2184,40 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
     for (MachineInstr &MI : make_early_inc_range(*MBB)) {
       auto L = constantLoadOf(MI);
       if (!L) {
+        // `ldd #k ; tfr d,x` with D wanted for nothing else is `ldx #k`
+        // (a result worked out in D whose constant case is loaded there
+        // and moved). The flags are the same: both loads set N and Z from
+        // the 16-bit number, clear V and leave C.
+        MachineBasicBlock::iterator At(MI);
+        if (MI.getOpcode() == MC6809::TFRp && MI.getOperand(1).getReg() == MC6809::AD && At != MBB->begin()) {
+          unsigned Opc = 0;
+          switch (MI.getOperand(0).getReg().id()) {
+          case MC6809::IX:
+            Opc = MC6809::LDXi16;
+            break;
+          case MC6809::IY:
+            Opc = MC6809::LDYi16;
+            break;
+          case MC6809::SU:
+            Opc = MC6809::LDUi16;
+            break;
+          default:
+            break;
+          }
+          auto Prev = prev_nodbg(At, MBB->begin());
+          auto PL = constantLoadOf(*Prev);
+          if (Opc && PL && Prev->getOpcode() == MC6809::LDDi16 && accumulatorDeadAfter(*MBB, At, TRI)) {
+            BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(Opc)).addImm(PL->Value & 0xffff);
+            stepKnownConstants(MI, K, TRI);
+            K.Val[KA].reset();
+            K.Val[KB].reset();
+            Prev->eraseFromParent();
+            MI.eraseFromParent();
+            ++NumConstantTransfersFolded;
+            Changed = true;
+            continue;
+          }
+        }
         stepKnownConstants(MI, K, TRI);
         continue;
       }
