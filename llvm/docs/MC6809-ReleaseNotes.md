@@ -10,6 +10,26 @@ tag with no section here is not published.
      version, which is what the release workflow looks for, and delete this
      comment. -->
 
+### Faster and smaller
+
+* **A byte multiply stays in the accumulator.** `a * 5` on a byte was
+  `lda #5 ; std <__rs0 ; mul ; std <__rs0 ; ldx <__rs0`: the product could
+  never be given D, so every MUL went by way of a direct-page register. It
+  is now `lda #5 ; mul ; tfr d,x`.
+* **Less traffic through the direct-page registers.** A value kept in one of
+  the compiler's direct-page registers was stored there after every step of
+  a computation and read back, a byte at a time, though D still held it.
+  Stores that nothing reads are now deleted, reloads of what a register
+  still holds are dropped, and a value moved between D and an index register
+  through such a register is transferred (`tfr x,d`).
+
+Measured on a sample of five of the bench's levels, against 1.1.0: the 6809
+C library at `-Os` is 2.4% smaller (151,188 to 147,590 bytes of text), and
+the test suite takes 0.8-1.2% fewer cycles at `-O2`, `-Os` and `-Og` and 4.3%
+fewer at `-O0`. The 6309, which leans on these registers much less, gains
+0.7% in size and nothing to speak of in speed. Figures for every level
+come with the release.
+
 ### Corrections to 1.1.0
 
 * 1.1.0 shipped without its Windows bundle, though its notes describe one.
