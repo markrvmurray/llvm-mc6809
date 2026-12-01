@@ -2961,6 +2961,15 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
     unsigned Opcode = MI.getOpcode();
     bool IsLo = (Opcode == MC6809::EXTRACT_LO_word_i32 || Opcode == MC6809::Extract16_i32_lo);
     Register OrigDst = DstReg;
+    // Into a 16-bit direct-page register the wanted word is stored from
+    // where it is (`stw`, or `std` for the high word): no staging through
+    // D, which for the low word meant `tfr w,d ; std` with D pushed and
+    // pulled round it.
+    if (MC6809::Imag16RegClass.contains(DstReg)) {
+      copyPhysReg(*MI.getParent(), MI, MI.getDebugLoc(), DstReg, IsLo ? MC6809::AW : MC6809::AD, /*KillSrc=*/false);
+      MI.eraseFromParent();
+      return true;
+    }
     // Pure def: never materialize-load the old destination value (it may
     // be undefined). Stage via the corresponding real register, preserved
     // around the window.

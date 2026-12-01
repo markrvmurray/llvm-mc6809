@@ -1,0 +1,54 @@
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=mc6809-expand-pseudos -verify-machineinstrs -o - %s | FileCheck %s
+
+# The low word of a 32-bit value in Q, taken into a direct-page register, is
+# W stored there. It was once staged through D (`tfr w,d ; std`), which made
+# the expansion ask whether D was read afterwards and save it if so; it
+# borrows nothing now, so D is neither written nor saved whether it is dead
+# after the extract or live.
+
+# CHECK-LABEL: name: extract_lo_d_dead_after
+# CHECK-NOT:   PSHSs
+# CHECK-NOT:   TFRp
+# CHECK:       STWd undef $rs0
+# CHECK-NEXT:  LDDi16 5
+# CHECK-NOT:   PULSs
+---
+name: extract_lo_d_dead_after
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aq
+    renamable $rs0 = Extract16_i32_lo killed renamable $aq, implicit-def dead $nz, implicit-def dead $v
+    LDDi16 5, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    RTSr implicit $ad, implicit $rs0
+...
+
+# CHECK-LABEL: name: extract_lo_d_live_after
+# CHECK-NOT:   PSHSs
+# CHECK-NOT:   TFRp
+# CHECK:       STWd undef $rs0
+# CHECK-NEXT:  RTSr implicit $ad
+---
+name: extract_lo_d_live_after
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aq
+    renamable $rs0 = Extract16_i32_lo renamable $aq, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad, implicit $rs0
+...
+
+# The high word is D itself: one store.
+# CHECK-LABEL: name: extract_hi
+# CHECK-NOT:   PSHSs
+# CHECK:       STDd undef $rs1
+# CHECK-NEXT:  RTSr
+---
+name: extract_hi
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aq
+    renamable $rs1 = Extract16_i32_hi renamable $aq, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $aq, implicit $rs1
+...
