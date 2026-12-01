@@ -773,3 +773,39 @@ body: |
     LDXd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
     RTSr implicit $ix
 ...
+
+# Negative: a pull of W writes it, though no operand of the pull says so.
+# CHECK-LABEL: name: negative_w_pulled
+# CHECK:      PULSWx
+# CHECK-NEXT: LDWi16 9
+---
+name: negative_w_pulled
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aw
+    PSHSWx implicit-def $ss, implicit $ss, implicit $aw
+    LDWi16 9, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ae, implicit-def $af, implicit-def $aw
+    STWi_o5 4, $ss, implicit $aw, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    PULSWx implicit-def $ss, implicit $ss
+    LDWi16 9, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ae, implicit-def $af, implicit-def $aw
+    RTSr implicit $aw
+...
+
+# Negative: an instruction that names a direct-page byte and may store
+# writes it, whether or not it lists the byte as defined.
+# CHECK-LABEL: name: negative_direct_page_modified_in_place
+# CHECK:      INCd $rs0lo
+# CHECK-NEXT: CLRd undef $rs0lo
+---
+name: negative_direct_page_modified_in_place
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rs0
+    CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
+    INCd $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
+    LDXd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...

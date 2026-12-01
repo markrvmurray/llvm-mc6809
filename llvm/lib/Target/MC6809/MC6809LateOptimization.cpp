@@ -1970,7 +1970,8 @@ static uint64_t knownRegsWritten(const MachineInstr &MI, const TargetRegisterInf
     }
   }
   // A direct-page byte is written by whatever defines it or the register it
-  // is half of.
+  // is half of -- and, in case one does not say so, by anything that names
+  // it and may store.
   for (const MachineOperand &MO : MI.operands()) {
     if (MO.isRegMask()) {
       for (unsigned I = NumRealKnown; I < Table.Regs.size(); ++I)
@@ -1978,12 +1979,39 @@ static uint64_t knownRegsWritten(const MachineInstr &MI, const TargetRegisterInf
           Mask |= uint64_t(1) << I;
       continue;
     }
-    if (!MO.isReg() || !MO.isDef() || !MO.getReg().isPhysical())
+    if (!MO.isReg() || !MO.getReg().isPhysical() || !(MO.isDef() || MI.mayStore()))
       continue;
     if (auto It = Table.ImaginaryBytes.find(MO.getReg()); It != Table.ImaginaryBytes.end())
       for (unsigned I : It->second)
         Mask |= uint64_t(1) << I;
   }
+  // The few instructions that change a register none of their operands is
+  // sure to name: a pull of W, `abx`, an access that steps its index
+  // register, and whatever hands control to something else.
+  switch (MI.getOpcode()) {
+  case MC6809::PULSWx:
+  case MC6809::PULUWx:
+    Mask |= uint64_t(1) << KE | uint64_t(1) << KF;
+    break;
+  case MC6809::ABXx:
+    Mask |= uint64_t(1) << KX;
+    break;
+  case MC6809::SWIx:
+  case MC6809::SWI2x:
+  case MC6809::SWI3x:
+  case MC6809::OS9x:
+  case MC6809::CWAIi8:
+  case MC6809::SYNCx:
+  case MC6809::RTIr:
+    return ~uint64_t(0);
+  default:
+    break;
+  }
+  if (MC6809::stepsIndexRegister(MI.getDesc().TSFlags))
+    for (const MachineOperand &MO : MI.explicit_operands())
+      for (unsigned I = KX; I <= KU; ++I)
+        if (MO.isReg() && MO.getReg() == Table.Regs[I])
+          Mask |= uint64_t(1) << I;
   return Mask;
 }
 
@@ -2213,6 +2241,10 @@ static bool accumulatorDeadAfter(const MachineBasicBlock &MBB, MachineBasicBlock
     if (It->isDebugInstr())
       continue;
     if ((NeedA && It->readsRegister(MC6809::AA, &TRI)) || (NeedB && It->readsRegister(MC6809::AB, &TRI)))
+      return false;
+    // `abx` reads B without an operand to say so, and what an inline
+    // sequence or a trap reads is not known.
+    if (It->getOpcode() == MC6809::ABXx || It->isInlineAsm() || It->getOpcode() == MC6809::SWIx || It->getOpcode() == MC6809::SWI2x || It->getOpcode() == MC6809::SWI3x || It->getOpcode() == MC6809::OS9x)
       return false;
     uint64_t Written = knownRegsWritten(*It, TRI);
     NeedA &= !(Written & (uint64_t(1) << KA));
