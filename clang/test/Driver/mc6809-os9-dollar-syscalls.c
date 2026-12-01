@@ -4,8 +4,8 @@
 // -fdollars-in-identifiers (so a #include <os9.h> consumer can use
 // F$Exit / I$Read / I$Write verbatim without per-file flags), that the
 // runtime defines those names at the same addresses as the POSIX-style
-// ones, and that the direct shims in os9.h are inline `os9` instructions
-// rather than calls.
+// ones, and that direct OS calls reference the canonical native library
+// without referencing errno in the caller.
 //
 // REQUIRES: mc6809-registered-target
 
@@ -35,36 +35,28 @@ int use_direct(void) {
 
 // 1. Driver passes -fdollars-in-identifiers to cc1 for the OS-9 triple.
 // RUN: %clang -### -target mc6809-unknown-os9 -c %s \
-// RUN:   -I %S/../../../compiler-rt/lib/builtins/mc6809-os9/include 2>&1 \
+// RUN:   2>&1 \
 // RUN:   | FileCheck %s --check-prefix=CC1
 // CC1: "-fdollars-in-identifiers"
 
-// 2. The compile: both name flavours are external references; the direct
-//    shims are not -- they are the system-call instructions themselves.
-// RUN: %clang -target mc6809-unknown-os9 -Os \
-// RUN:   -I %S/../../../compiler-rt/lib/builtins/mc6809-os9/include \
-// RUN:   -c %s -o %t.o
-// RUN: llvm-readelf -s %t.o | FileCheck %s --check-prefix=REFS
+// 2. Both name flavours and the canonical native calls are external
+//    references. Native calls return errors without changing errno.
+// RUN: %clang -target mc6809-unknown-os9 -Os -c %s -o %t.o
+// RUN: llvm-readelf -s %t.o | FileCheck %s --check-prefix=REFS --implicit-check-not=errno
 // REFS-DAG: UND _exit
 // REFS-DAG: UND _write
 // REFS-DAG: UND F$Exit
 // REFS-DAG: UND I$Write
-// REFS-DAG: UND errno
-// REFS-NOT: _os_
-// RUN: llvm-objdump -d --triple=mc6809-unknown-os9 %t.o \
-// RUN:   | FileCheck %s --check-prefix=SHIMS
-// SHIMS-LABEL: <use_direct>:
-// SHIMS-DAG: os9 $8a
-// SHIMS-DAG: os9 $8c
-// SHIMS-DAG: os9 $89
-// SHIMS-DAG: os9 $8b
-// SHIMS-DAG: os9 $84
-// SHIMS-DAG: os9 $8f
+// REFS-DAG: UND _os_write
+// REFS-DAG: UND _os_writeln
+// REFS-DAG: UND _os_read
+// REFS-DAG: UND _os_readln
+// REFS-DAG: UND _os_open
+// REFS-DAG: UND _os_close
 
 // 3. The runtime object defines both name flavours at the same addresses
 //    (the alias attribute in syscalls.c) and errno.
 // RUN: %clang -target mc6809-unknown-os9 -Os \
-// RUN:   -I %S/../../../compiler-rt/lib/builtins/mc6809-os9/include \
 // RUN:   -c %S/../../../compiler-rt/lib/builtins/mc6809-os9/syscalls.c \
 // RUN:   -o %t.syscalls.o
 // RUN: llvm-readelf -s %t.syscalls.o | FileCheck %s --check-prefix=DEFS
@@ -76,19 +68,16 @@ int use_direct(void) {
 // DEFS-DAG: FUNC{{.+}}I$Read
 // DEFS-DAG: OBJECT{{.+}}errno
 
-// 4. Linking pulls in syscalls.o cleanly -- both call sites resolve.
-//    Override the script's OS-9 default with --oformat=binary; this
-//    test is checking symbol resolution, not the module wrapper.
-//    _exit gives the floating-point module back when there is one, which
-//    reaches crt1's module pointer and the F$UnLink stub.  Neither is in
-//    this link, deliberately -- it is the shims' own symbols being checked.
-//    The module pointer is a real word in .data because the writer will not
-//    take a data-area relocation against anything else; nothing here runs.
+// 4. Link the canonical runtime archive so both name flavours and all
+//    native calls resolve. Override the OS-9 module writer: this checks
+//    symbol resolution, not the module wrapper. Supply crt1's module
+//    pointer without pulling startup into this link.
 // RUN: echo '.data'                     > %t.stub.s
 // RUN: echo '.globl __os9_fp_module'   >> %t.stub.s
 // RUN: echo '__os9_fp_module: .word 0' >> %t.stub.s
 // RUN: llvm-mc -triple=mc6809-unknown-os9 -filetype=obj %t.stub.s -o %t.stub.o
 // RUN: ld.lld -T %S/../../../compiler-rt/lib/builtins/mc6809-os9/mc6809-os9.lds \
-// RUN:   --oformat=binary --defsym=_start=use_posix --defsym=__os9_unlink=0 \
-// RUN:   %t.o %t.syscalls.o %t.stub.o -o %t.body
+// RUN:   --oformat=binary --defsym=_start=use_posix \
+// RUN:   %t.o %t.syscalls.o %t.stub.o \
+// RUN:   "$(%clang -print-resource-dir)/lib/mc6809-unknown-os9/libclang_rt.os9.a" -o %t.body
 // RUN: test -s %t.body
