@@ -344,7 +344,6 @@ define i1 @ne_i64_zext_i8(i64 %a, i8 %b) {
 ; O0-NEXT:    ldx 24,s
 ; O0-NEXT:    stx <__rs3
 ; O0-NEXT:    clra
-; O0-NEXT:    tfr d,d
 ; O0-NEXT:    ldx <__rs0
 ; O0-NEXT:    stx 6,s
 ; O0-NEXT:    ldx <__rs1

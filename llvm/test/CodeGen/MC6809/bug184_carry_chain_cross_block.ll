@@ -48,7 +48,6 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:  .LBB0_3: ; %entry
 ; CHECK-NEXT:    clr 19,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    clra
-; CHECK-NEXT:    tfr d,d
 ; CHECK-NEXT:    ldb d,x
 ; CHECK-NEXT:    ldx #0
 ; CHECK-NEXT:    stx <__rs0
