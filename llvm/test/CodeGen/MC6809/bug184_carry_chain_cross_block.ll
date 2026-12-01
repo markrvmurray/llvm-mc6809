@@ -74,7 +74,7 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:    std ,s
 ; CHECK-NEXT:    ldd #10
 ; CHECK-NEXT:    std 6,s
-; CHECK-NEXT:    ldd #0
+; CHECK-NEXT:    clrb
 ; CHECK-NEXT:    std 4,s
 ; CHECK-NEXT:    tfr y,x
 ; CHECK-NEXT:    lbsr __mulsi3

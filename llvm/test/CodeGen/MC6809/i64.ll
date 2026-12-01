@@ -1173,7 +1173,7 @@ define i64 @return_const() {
 ; O0:       ; %bb.0:
 ; O0-NEXT:    ldd #42
 ; O0-NEXT:    std 6,x
-; O0-NEXT:    ldd #0
+; O0-NEXT:    clrb
 ; O0-NEXT:    std 4,x
 ; O0-NEXT:    std 2,x
 ; O0-NEXT:    std ,x
@@ -1183,7 +1183,7 @@ define i64 @return_const() {
 ; O1:       ; %bb.0:
 ; O1-NEXT:    ldd #42
 ; O1-NEXT:    std 6,x
-; O1-NEXT:    ldd #0
+; O1-NEXT:    clrb
 ; O1-NEXT:    std 4,x
 ; O1-NEXT:    std 2,x
 ; O1-NEXT:    std ,x
@@ -1193,7 +1193,7 @@ define i64 @return_const() {
 ; O2:       ; %bb.0:
 ; O2-NEXT:    ldd #42
 ; O2-NEXT:    std 6,x
-; O2-NEXT:    ldd #0
+; O2-NEXT:    clrb
 ; O2-NEXT:    std 4,x
 ; O2-NEXT:    std 2,x
 ; O2-NEXT:    std ,x
@@ -1203,7 +1203,7 @@ define i64 @return_const() {
 ; O3:       ; %bb.0:
 ; O3-NEXT:    ldd #42
 ; O3-NEXT:    std 6,x
-; O3-NEXT:    ldd #0
+; O3-NEXT:    clrb
 ; O3-NEXT:    std 4,x
 ; O3-NEXT:    std 2,x
 ; O3-NEXT:    std ,x

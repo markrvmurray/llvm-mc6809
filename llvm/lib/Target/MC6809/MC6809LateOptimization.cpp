@@ -23,6 +23,8 @@
 #include "MC6809ValueTracker.h"
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 
+#include "llvm/ADT/PostOrderIterator.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/GlobalISel/MachineIRBuilder.h"
@@ -32,6 +34,9 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/Support/CommandLine.h"
+
+#include <array>
+#include <optional>
 
 #define DEBUG_TYPE "mc6809-late-opt"
 
@@ -48,12 +53,16 @@ STATISTIC(NumPostIncLeaAfter, "op ,r; lea r k,r folded to op ,r+");
 STATISTIC(NumWalkingCompare, "Successor pointer steps folded into a walking compare");
 STATISTIC(NumWalkingCompensation, "Compensating lea inserted on the taken path of a walking compare");
 STATISTIC(NumDiamondHoist, "Diamond false-arm loads hoisted");
+STATISTIC(NumConstantReloadsElided, "Loads of a constant the register already holds removed");
+STATISTIC(NumConstantLoadsNarrowed, "16-bit constant loads narrowed to the byte that differs");
 
 using namespace llvm;
 
 static cl::opt<bool> EnablePullPush("mc6809-enable-late-pullpush", cl::init(true), cl::Hidden, cl::desc("Remove a puls r; pshs r pair when r is loaded whole next"));
 
 static cl::opt<bool> EnableDiamondFalseLoad("mc6809-enable-diamond-false-load", cl::init(true), cl::Hidden, cl::desc("Load a compare result's false value ahead of the compare"));
+
+static cl::opt<bool> EnableKnownConstants("mc6809-enable-known-constants", cl::init(true), cl::Hidden, cl::desc("Remove a load of a constant the register already holds"));
 
 namespace {
 
@@ -64,6 +73,7 @@ public:
   MC6809LateOptimization() : MachineFunctionPass(ID) { llvm::initializeMC6809LateOptimizationPass(*PassRegistry::getPassRegistry()); }
 
   bool runOnMachineFunction(MachineFunction &MF) override;
+  bool elideKnownConstants(MachineFunction &MF) const;
   bool elidePullPush(MachineBasicBlock &MBB) const;
   bool elideCompareZero(MachineBasicBlock &MBB) const;
   bool fuseBytePairs(MachineBasicBlock &MBB) const;
@@ -78,7 +88,9 @@ public:
 } // namespace
 
 bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
-  bool Changed = false;
+  // A constant gone from between a value and its test leaves the test next
+  // to what set the flags, so this goes first.
+  bool Changed = elideKnownConstants(MF);
   for (MachineBasicBlock &MBB : MF) {
     Changed |= elidePullPush(MBB);
     Changed |= elideCompareZero(MBB);
@@ -95,6 +107,8 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
     Changed |= hoistDiamondFalseLoad(MBB);
     Changed |= foldMemoryRMW(MBB);
   }
+  // Once more, for the constants the block passes moved.
+  Changed |= elideKnownConstants(MF);
   return Changed;
 }
 
@@ -1564,6 +1578,403 @@ bool MC6809LateOptimization::elideDeadDPStore(MachineBasicBlock &MBB) const {
       }
     }
     Live.stepBackward(MI);
+  }
+  return Changed;
+}
+
+//===----------------------------------------------------------------------===//
+// Constants a register already holds
+//===----------------------------------------------------------------------===//
+//
+// A constant is loaded wherever it is wanted, whatever the register holds:
+// the start value of a guarded loop is loaded for the skipped-loop result
+// and again for the loop, a second field is zeroed with a fresh
+// `clra ; clrb`, the high byte of a zero-extended value is cleared again
+// for the next one. A forward scan over the function, block states joined
+// at merges, knows which constants the accumulator bytes and the index
+// registers hold; a load of the constant already there goes, and a 16-bit
+// load one of whose bytes is already there loads only the other.
+
+namespace {
+
+// The registers followed: the accumulator bytes and the index registers.
+// D, W and Q are made of the bytes.
+enum : unsigned { KA, KB, KE, KF, KX, KY, KU, NumKnown };
+const MCPhysReg KnownRegs[NumKnown] = {MC6809::AA, MC6809::AB, MC6809::AE, MC6809::AF, MC6809::IX, MC6809::IY, MC6809::SU};
+
+struct KnownConstants {
+  std::array<std::optional<uint16_t>, NumKnown> Val;
+  bool operator==(const KnownConstants &O) const { return Val == O.Val; }
+  bool operator!=(const KnownConstants &O) const { return !(*this == O); }
+  // Keep what both agree on.
+  void meet(const KnownConstants &O) {
+    for (unsigned I = 0; I < NumKnown; ++I)
+      if (Val[I] != O.Val[I])
+        Val[I].reset();
+  }
+};
+
+// A followed register and the value it is given.
+using KnownPiece = std::pair<unsigned, uint16_t>;
+
+struct ConstantLoad {
+  Register Reg;
+  uint32_t Value;
+};
+
+} // namespace
+
+// The followed registers that make up R, high byte first, with the part of
+// V each one gets. None for a register that is not followed.
+static void knownPiecesOf(Register R, uint32_t V, SmallVectorImpl<KnownPiece> &P) {
+  switch (R.id()) {
+  case MC6809::AA:
+    P.push_back({KA, V & 0xff});
+    break;
+  case MC6809::AB:
+    P.push_back({KB, V & 0xff});
+    break;
+  case MC6809::AE:
+    P.push_back({KE, V & 0xff});
+    break;
+  case MC6809::AF:
+    P.push_back({KF, V & 0xff});
+    break;
+  case MC6809::AD:
+    P.push_back({KA, (V >> 8) & 0xff});
+    P.push_back({KB, V & 0xff});
+    break;
+  case MC6809::AW:
+    P.push_back({KE, (V >> 8) & 0xff});
+    P.push_back({KF, V & 0xff});
+    break;
+  case MC6809::AQ:
+    P.push_back({KA, (V >> 24) & 0xff});
+    P.push_back({KB, (V >> 16) & 0xff});
+    P.push_back({KE, (V >> 8) & 0xff});
+    P.push_back({KF, V & 0xff});
+    break;
+  case MC6809::IX:
+    P.push_back({KX, V & 0xffff});
+    break;
+  case MC6809::IY:
+    P.push_back({KY, V & 0xffff});
+    break;
+  case MC6809::SU:
+    P.push_back({KU, V & 0xffff});
+    break;
+  default:
+    break;
+  }
+}
+
+// The constant in R, if every part of it is known.
+static std::optional<uint32_t> knownValueOf(Register R, const KnownConstants &K) {
+  SmallVector<KnownPiece, 4> P;
+  knownPiecesOf(R, 0, P);
+  if (P.empty())
+    return std::nullopt;
+  uint32_t V = 0;
+  for (const KnownPiece &Piece : P) {
+    if (!K.Val[Piece.first])
+      return std::nullopt;
+    V = (V << (Piece.first >= KX ? 16 : 8)) | *K.Val[Piece.first];
+  }
+  return V;
+}
+
+// The width in bits of a register a transfer can carry a constant between.
+static unsigned knownRegBits(Register R) {
+  switch (R.id()) {
+  case MC6809::AA:
+  case MC6809::AB:
+  case MC6809::AE:
+  case MC6809::AF:
+    return 8;
+  case MC6809::AD:
+  case MC6809::AW:
+  case MC6809::IX:
+  case MC6809::IY:
+  case MC6809::SU:
+    return 16;
+  default:
+    return 0;
+  }
+}
+
+// MI as a load of a plain number into a register (not of an address).
+static std::optional<ConstantLoad> constantLoadOf(const MachineInstr &MI) {
+  Register R;
+  switch (MI.getOpcode()) {
+  case MC6809::CLRAa:
+    return ConstantLoad{MC6809::AA, 0};
+  case MC6809::CLRBa:
+    return ConstantLoad{MC6809::AB, 0};
+  case MC6809::CLREa:
+    return ConstantLoad{MC6809::AE, 0};
+  case MC6809::CLRFa:
+    return ConstantLoad{MC6809::AF, 0};
+  case MC6809::CLRDa:
+    return ConstantLoad{MC6809::AD, 0};
+  case MC6809::CLRWa:
+    return ConstantLoad{MC6809::AW, 0};
+  case MC6809::LDAi8:
+    R = MC6809::AA;
+    break;
+  case MC6809::LDBi8:
+    R = MC6809::AB;
+    break;
+  case MC6809::LDEi8:
+    R = MC6809::AE;
+    break;
+  case MC6809::LDFi8:
+    R = MC6809::AF;
+    break;
+  case MC6809::LDDi16:
+    R = MC6809::AD;
+    break;
+  case MC6809::LDWi16:
+    R = MC6809::AW;
+    break;
+  case MC6809::LDXi16:
+    R = MC6809::IX;
+    break;
+  case MC6809::LDYi16:
+    R = MC6809::IY;
+    break;
+  case MC6809::LDUi16:
+    R = MC6809::SU;
+    break;
+  default:
+    return std::nullopt;
+  }
+  if (MI.getNumExplicitOperands() != 1 || !MI.getOperand(0).isImm())
+    return std::nullopt;
+  return ConstantLoad{R, uint32_t(MI.getOperand(0).getImm())};
+}
+
+// The followed registers MI writes, as a mask. An index register is written
+// by anything that defines it. An accumulator byte needs more care, because
+// an instruction often carries a definition of a wider register than it
+// writes, so that the wider one is seen to be live after it: an operation
+// on one byte (`ldb`, `adda`) names the pair, or Q, and a load of D names
+// Q. The other byte, and W, are as they were. Such an instruction is known
+// by what its description defines -- bytes and no pair, or Q with no part
+// of W -- and of the bytes it leaves alone it writes only what one of its
+// own operands names.
+static unsigned knownRegsWritten(const MachineInstr &MI, const TargetRegisterInfo &TRI) {
+  bool Bytes = false, Pair = false, Q = false, PartOfW = false;
+  for (MCPhysReg D : MI.getDesc().implicit_defs()) {
+    switch (D) {
+    case MC6809::AE:
+    case MC6809::AF:
+      PartOfW = true;
+      [[fallthrough]];
+    case MC6809::AA:
+    case MC6809::AB:
+      Bytes = true;
+      break;
+    case MC6809::AW:
+      PartOfW = true;
+      [[fallthrough]];
+    case MC6809::AD:
+      Pair = true;
+      break;
+    case MC6809::AQ:
+      Q = true;
+      break;
+    default:
+      break;
+    }
+  }
+  bool ByteOp = Bytes && !Pair && !Q;
+  bool LeavesW = Q && !PartOfW;
+  unsigned Mask = 0;
+  for (unsigned I = 0; I < NumKnown; ++I) {
+    MCPhysReg R = KnownRegs[I];
+    bool Exact = I < KX && (ByteOp || (LeavesW && (I == KE || I == KF)));
+    if (!Exact) {
+      if (MI.modifiesRegister(R, &TRI))
+        Mask |= 1u << I;
+      continue;
+    }
+    for (const MachineOperand &MO : MI.operands()) {
+      if (MO.isRegMask() && MO.clobbersPhysReg(R))
+        Mask |= 1u << I;
+      if (!MO.isReg() || !MO.isDef() || !MO.getReg().isPhysical())
+        continue;
+      if (MO.getReg() == R || (!MO.isImplicit() && TRI.regsOverlap(MO.getReg(), R)))
+        Mask |= 1u << I;
+    }
+  }
+  return Mask;
+}
+
+// What is known after MI, from what was known before it.
+static void stepKnownConstants(const MachineInstr &MI, KnownConstants &K, const TargetRegisterInfo &TRI) {
+  if (MI.isDebugInstr())
+    return;
+  if (MI.isCall() || MI.isInlineAsm()) {
+    K = KnownConstants();
+    return;
+  }
+  // A transfer between registers of one width carries the constant along.
+  Register MovedTo;
+  std::optional<uint32_t> Moved;
+  if (MI.getOpcode() == MC6809::TFRp && MI.getOperand(0).isReg() && MI.getOperand(1).isReg()) {
+    Register Dst = MI.getOperand(0).getReg(), Src = MI.getOperand(1).getReg();
+    if (knownRegBits(Dst) && knownRegBits(Dst) == knownRegBits(Src)) {
+      MovedTo = Dst;
+      Moved = knownValueOf(Src, K);
+    }
+  }
+  unsigned Written = knownRegsWritten(MI, TRI);
+  for (unsigned I = 0; I < NumKnown; ++I)
+    if (Written & (1u << I))
+      K.Val[I].reset();
+  SmallVector<KnownPiece, 4> P;
+  if (auto L = constantLoadOf(MI))
+    knownPiecesOf(L->Reg, L->Value, P);
+  else if (Moved)
+    knownPiecesOf(MovedTo, *Moved, P);
+  for (const KnownPiece &Piece : P)
+    K.Val[Piece.first] = Piece.second;
+}
+
+// The load MI of followed register I is going, so the value reaches MI's
+// place from wherever it was last written, on every path. Up to those
+// writes, clear the kills and dead flags that end the register's life
+// early, and make it live into each block it now crosses.
+static void extendKnownRegLiveness(MachineInstr &MI, unsigned I, const TargetRegisterInfo &TRI) {
+  MCPhysReg R = KnownRegs[I];
+  SmallPtrSet<MachineBasicBlock *, 8> Seen;
+  SmallVector<std::pair<MachineBasicBlock *, MachineBasicBlock::reverse_iterator>, 8> Work;
+  Work.push_back({MI.getParent(), std::next(MI.getReverseIterator())});
+  while (!Work.empty()) {
+    auto [MBB, It] = Work.pop_back_val();
+    bool Written = false;
+    for (; It != MBB->rend() && !Written; ++It) {
+      for (MachineOperand &MO : It->operands()) {
+        if (!MO.isReg() || !MO.getReg().isPhysical() || !TRI.regsOverlap(MO.getReg(), R))
+          continue;
+        if (MO.isUse())
+          MO.setIsKill(false);
+        else
+          MO.setIsDead(false);
+      }
+      Written = knownRegsWritten(*It, TRI) & (1u << I);
+    }
+    if (Written)
+      continue;
+    bool LiveIn = false;
+    for (MCSuperRegIterator SR(R, &TRI, /*IncludeSelf=*/true); SR.isValid(); ++SR)
+      LiveIn |= MBB->isLiveIn(*SR);
+    if (!LiveIn)
+      MBB->addLiveIn(R);
+    for (MachineBasicBlock *P : MBB->predecessors())
+      if (Seen.insert(P).second)
+        Work.push_back({P, P->rbegin()});
+  }
+}
+
+bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
+  if (!EnableKnownConstants)
+    return false;
+  const auto &TRI = *MF.getSubtarget().getRegisterInfo();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+
+  // What is known at the end of each block reached so far. A block not yet
+  // reached constrains nothing, so a loop's start value is tried against
+  // its back edge and gives way only if the loop changes it.
+  DenseMap<const MachineBasicBlock *, KnownConstants> Out;
+  ReversePostOrderTraversal<MachineFunction *> RPOT(&MF);
+  auto InOf = [&](const MachineBasicBlock &MBB) {
+    KnownConstants In;
+    // Nothing is known where control arrives from outside.
+    if (&MBB == &MF.front() || MBB.isEHPad() || MBB.hasAddressTaken())
+      return In;
+    bool Any = false;
+    for (const MachineBasicBlock *P : MBB.predecessors()) {
+      auto It = Out.find(P);
+      if (It == Out.end())
+        continue;
+      if (Any)
+        In.meet(It->second);
+      else
+        In = It->second;
+      Any = true;
+    }
+    return In;
+  };
+  for (bool Again = true; Again;) {
+    Again = false;
+    for (MachineBasicBlock *MBB : RPOT) {
+      KnownConstants K = InOf(*MBB);
+      for (const MachineInstr &MI : *MBB)
+        stepKnownConstants(MI, K, TRI);
+      auto [It, New] = Out.try_emplace(MBB, K);
+      if (New || It->second != K) {
+        It->second = K;
+        Again = true;
+      }
+    }
+  }
+
+  bool Changed = false;
+  for (MachineBasicBlock *MBB : RPOT) {
+    KnownConstants K = InOf(*MBB);
+    // The flags MI sets are not read: N, Z and V, and C when MI or its
+    // replacement changes it.
+    auto FlagsDead = [&](MachineInstr &MI, bool AndC) {
+      for (Register F : {MC6809::N, MC6809::Z, MC6809::V, MC6809::C})
+        if ((F != MC6809::C || AndC) && !flagDeadAfter(*MBB, MI, F, TRI))
+          return false;
+      return true;
+    };
+    for (MachineInstr &MI : make_early_inc_range(*MBB)) {
+      auto L = constantLoadOf(MI);
+      if (!L) {
+        stepKnownConstants(MI, K, TRI);
+        continue;
+      }
+      SmallVector<KnownPiece, 4> P;
+      knownPiecesOf(L->Reg, L->Value, P);
+      unsigned Held = 0;
+      for (const KnownPiece &Piece : P)
+        Held += K.Val[Piece.first] == Piece.second;
+      bool SetsC = MI.modifiesRegister(MC6809::C, &TRI);
+      if (Held == P.size() && FlagsDead(MI, SetsC)) {
+        for (const KnownPiece &Piece : P)
+          extendKnownRegLiveness(MI, Piece.first, TRI);
+        MI.eraseFromParent();
+        ++NumConstantReloadsElided;
+        Changed = true;
+        continue;
+      }
+      // D with one byte already right: load the other. A clear is a byte
+      // shorter than a load of zero, and clears C.
+      if (L->Reg == MC6809::AD && Held == 1) {
+        bool HaveA = K.Val[KA] == P[0].second;
+        uint16_t Byte = HaveA ? P[1].second : P[0].second;
+        bool CanClear = Byte == 0 && (SetsC || flagDeadAfter(*MBB, MI, MC6809::C, TRI));
+        // `clrd` is no longer than a byte load.
+        if ((CanClear || MI.getOpcode() == MC6809::LDDi16) && FlagsDead(MI, SetsC)) {
+          extendKnownRegLiveness(MI, HaveA ? KA : KB, TRI);
+          unsigned Opc = CanClear ? (HaveA ? MC6809::CLRBa : MC6809::CLRAa) : (HaveA ? MC6809::LDBi8 : MC6809::LDAi8);
+          auto New = BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(Opc));
+          if (!CanClear)
+            New.addImm(Byte);
+          // As other byte operations do, say that the pair is whole after.
+          New.addReg(MC6809::AD, RegState::ImplicitDefine);
+          stepKnownConstants(MI, K, TRI);
+          MI.eraseFromParent();
+          ++NumConstantLoadsNarrowed;
+          Changed = true;
+          continue;
+        }
+      }
+      stepKnownConstants(MI, K, TRI);
+    }
   }
   return Changed;
 }

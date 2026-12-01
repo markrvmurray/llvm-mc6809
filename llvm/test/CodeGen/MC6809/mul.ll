@@ -2119,7 +2119,7 @@ define dso_local i64 @mul_s_i64_consts(i64 %a, i64 %b) {
 ; O0-NEXT:    std 12,s
 ; O0-NEXT:    std 10,s
 ; O0-NEXT:    std 8,s
-; O0-NEXT:    ldd #7
+; O0-NEXT:    ldb #7
 ; O0-NEXT:    std 14,s
 ; O0-NEXT:    leay 16,s
 ; O0-NEXT:    tfr y,x
@@ -2184,7 +2184,7 @@ define dso_local i64 @mul_s_i64_consts(i64 %a, i64 %b) {
 ; O1-NEXT:    std ,s
 ; O1-NEXT:    ldd #7
 ; O1-NEXT:    std 14,s
-; O1-NEXT:    ldd #0
+; O1-NEXT:    clrb
 ; O1-NEXT:    std 12,s
 ; O1-NEXT:    std 10,s
 ; O1-NEXT:    std 8,s
@@ -2251,7 +2251,7 @@ define dso_local i64 @mul_s_i64_consts(i64 %a, i64 %b) {
 ; O2-NEXT:    std ,s
 ; O2-NEXT:    ldd #7
 ; O2-NEXT:    std 14,s
-; O2-NEXT:    ldd #0
+; O2-NEXT:    clrb
 ; O2-NEXT:    std 12,s
 ; O2-NEXT:    std 10,s
 ; O2-NEXT:    std 8,s
@@ -2318,7 +2318,7 @@ define dso_local i64 @mul_s_i64_consts(i64 %a, i64 %b) {
 ; O3-NEXT:    std ,s
 ; O3-NEXT:    ldd #7
 ; O3-NEXT:    std 14,s
-; O3-NEXT:    ldd #0
+; O3-NEXT:    clrb
 ; O3-NEXT:    std 12,s
 ; O3-NEXT:    std 10,s
 ; O3-NEXT:    std 8,s
@@ -2586,7 +2586,7 @@ define dso_local i64 @mul_u_i64_consts(i64 %a, i64 %b) {
 ; O0-NEXT:    std 12,s
 ; O0-NEXT:    std 10,s
 ; O0-NEXT:    std 8,s
-; O0-NEXT:    ldd #13
+; O0-NEXT:    ldb #13
 ; O0-NEXT:    std 14,s
 ; O0-NEXT:    leay 16,s
 ; O0-NEXT:    tfr y,x
@@ -2651,7 +2651,7 @@ define dso_local i64 @mul_u_i64_consts(i64 %a, i64 %b) {
 ; O1-NEXT:    std ,s
 ; O1-NEXT:    ldd #13
 ; O1-NEXT:    std 14,s
-; O1-NEXT:    ldd #0
+; O1-NEXT:    clrb
 ; O1-NEXT:    std 12,s
 ; O1-NEXT:    std 10,s
 ; O1-NEXT:    std 8,s
@@ -2718,7 +2718,7 @@ define dso_local i64 @mul_u_i64_consts(i64 %a, i64 %b) {
 ; O2-NEXT:    std ,s
 ; O2-NEXT:    ldd #13
 ; O2-NEXT:    std 14,s
-; O2-NEXT:    ldd #0
+; O2-NEXT:    clrb
 ; O2-NEXT:    std 12,s
 ; O2-NEXT:    std 10,s
 ; O2-NEXT:    std 8,s
@@ -2785,7 +2785,7 @@ define dso_local i64 @mul_u_i64_consts(i64 %a, i64 %b) {
 ; O3-NEXT:    std ,s
 ; O3-NEXT:    ldd #13
 ; O3-NEXT:    std 14,s
-; O3-NEXT:    ldd #0
+; O3-NEXT:    clrb
 ; O3-NEXT:    std 12,s
 ; O3-NEXT:    std 10,s
 ; O3-NEXT:    std 8,s

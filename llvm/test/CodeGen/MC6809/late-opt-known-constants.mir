@@ -1,0 +1,390 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# MC6809LateOptimization::elideKnownConstants follows the constants in the
+# accumulator bytes and the index registers through the function, and drops
+# a load of a constant its register already holds. A 16-bit load into D one
+# of whose bytes is already right loads the other byte alone.
+
+# Two words zeroed one after the other: D is still zero for the second.
+# CHECK-LABEL: name: same_block
+# CHECK:      CLRAa
+# CHECK-NEXT: CLRBa
+# CHECK-NEXT: STDi_o0 $ix
+# CHECK-NEXT: STDi_o0 $su
+# CHECK-NEXT: RTSr
+---
+name: same_block
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $su
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    STDi_o0 $ix, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    STDi_o0 $su, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    RTSr
+...
+
+# A byte loaded into B leaves A alone, although the load names D for the
+# pair's liveness: the second zero extension needs no clear.
+# CHECK-LABEL: name: byte_load_keeps_high_half
+# CHECK:      CLRAa
+# CHECK-NEXT: STDi_o0 $ix
+# CHECK-NEXT: LDBi_o5 4, $ss
+# CHECK-NEXT: STDi_o0 $su
+# CHECK-NEXT: RTSr
+---
+name: byte_load_keeps_high_half
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $su, $ab
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    STDi_o0 $ix, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    LDBi_o5 4, $ss, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ad
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    STDi_o0 $su, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    RTSr
+...
+
+# A guarded loop: the start value is loaded for the skipped-loop result, and
+# again in the preheader. The second load goes and D is live into the
+# preheader.
+# CHECK-LABEL: name: guarded_loop
+# CHECK:      bb.0:
+# CHECK:      CLRAa
+# CHECK-NEXT: CLRBa
+# CHECK-NEXT: CMPUi16 0
+# CHECK:      bb.1:
+# CHECK:      liveins: $ix, $su, $aa, $ab
+# CHECK-NOT:  CLR
+# CHECK:      bb.2:
+---
+name: guarded_loop
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.3, %bb.1
+    liveins: $ix, $su
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CMPUi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $su
+    Bbc_OnlyZ 7, %bb.3, implicit $z
+
+  bb.1:
+    successors: %bb.2
+    liveins: $ix, $su
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+
+  bb.2:
+    successors: %bb.3, %bb.2
+    liveins: $ad, $ix, $su
+    LEAUi_o5 -1, killed $su, implicit-def $su
+    ADDDi_Inc2 killed $ix, implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit $ad, implicit-def $ix
+    CMPUi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $su
+    Bbc_OnlyZ 6, %bb.2, implicit $z
+
+  bb.3:
+    liveins: $ad
+    RTSr implicit $ad
+...
+
+# Both arms leave A zero: the clear after the join goes.
+# CHECK-LABEL: name: join_agrees
+# CHECK:      bb.3:
+# CHECK-NOT:  CLRAa
+# CHECK:      RTSr
+---
+name: join_agrees
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $su
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CMPUi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $su
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+
+  bb.1:
+    successors: %bb.3
+    LDBi8 1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    BRAb %bb.3
+
+  bb.2:
+    successors: %bb.3
+    liveins: $aa
+    LDBi8 2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+
+  bb.3:
+    liveins: $ab
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    RTSr implicit $ad
+...
+
+# Negative: the arms leave different values in B.
+# CHECK-LABEL: name: join_disagrees
+# CHECK:      bb.3:
+# CHECK:      LDBi8 1
+# CHECK:      RTSr
+---
+name: join_disagrees
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $su
+    CMPUi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $su
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+
+  bb.1:
+    successors: %bb.3
+    LDBi8 1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    BRAb %bb.3
+
+  bb.2:
+    successors: %bb.3
+    LDBi8 2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+
+  bb.3:
+    LDBi8 1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    RTSr implicit $ab
+...
+
+# A loop that leaves X alone: the constant loaded before it is still there
+# after it, and X is live through the loop.
+# CHECK-LABEL: name: loop_keeps
+# CHECK:      bb.1:
+# CHECK:      liveins: $su, $ix
+# CHECK:      bb.2:
+# CHECK-NOT:  LDXi16
+# CHECK:      RTSr
+---
+name: loop_keeps
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $su
+    LDXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+
+  bb.1:
+    successors: %bb.1, %bb.2
+    liveins: $su
+    LEAUi_o5 -1, killed $su, implicit-def $su
+    CMPUi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $su
+    Bbc_OnlyZ 6, %bb.1, implicit $z
+
+  bb.2:
+    LDXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# Negative: the loop steps X, so nothing is known at its head or after it.
+# CHECK-LABEL: name: loop_changes
+# CHECK:      bb.1:
+# CHECK:      LDXi16 0
+# CHECK:      bb.2:
+# CHECK:      LDXi16 0
+# CHECK:      RTSr
+---
+name: loop_changes
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $su
+    LDXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+
+  bb.1:
+    successors: %bb.1, %bb.2
+    liveins: $su, $ix
+    STXi_o0 $su, implicit $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    LDXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXi_o0 $su, implicit $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    LEAXi_o5 1, killed $ix, implicit-def $ix, implicit-def $z
+    LEAUi_o5 -1, killed $su, implicit-def $su
+    CMPUi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $su
+    Bbc_OnlyZ 6, %bb.1, implicit $z
+
+  bb.2:
+    LDXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# Negative: the branch reads the flags the second clear sets.
+# CHECK-LABEL: name: flags_read
+# CHECK:      CLRAa
+# CHECK-NEXT: STDi_o0 $ix
+# CHECK-NEXT: CLRAa
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: flags_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix, $ab
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    STDi_o0 $ix, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+
+  bb.1:
+    successors: %bb.2
+
+  bb.2:
+    RTSr
+...
+
+# Negative: a pull writes the register.
+# CHECK-LABEL: name: pulled
+# CHECK:      CLRAa
+# CHECK:      PULSs
+# CHECK-NEXT: CLRAa
+---
+name: pulled
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    STDi_o0 $ix, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    $ad = PULSs implicit-def $ss, implicit $ss
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    RTSr implicit $ad
+...
+
+# D is 0x0100 and 0x0107 is wanted: only B is loaded.
+# CHECK-LABEL: name: narrow_low
+# CHECK:      LDDi16 256
+# CHECK-NEXT: STDi_o0 $ix
+# CHECK-NEXT: LDBi8 7,
+# CHECK-NEXT: STDi_o0 $su
+---
+name: narrow_low
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $su
+    LDDi16 256, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    STDi_o0 $ix, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    LDDi16 263, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    STDi_o0 $su, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    RTSr
+...
+
+# D is 7 and 0x0107 is wanted: only A is loaded.
+# CHECK-LABEL: name: narrow_high
+# CHECK:      LDDi16 7
+# CHECK-NEXT: STDi_o0 $ix
+# CHECK-NEXT: LDAi8 1,
+# CHECK-NEXT: STDi_o0 $su
+---
+name: narrow_high
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $su
+    LDDi16 7, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    STDi_o0 $ix, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    LDDi16 263, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    STDi_o0 $su, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    RTSr
+...
+
+# The byte wanted is zero and C is not read: a clear.
+# CHECK-LABEL: name: narrow_to_clear
+# CHECK:      LDDi16 7
+# CHECK-NEXT: STDi_o0 $ix
+# CHECK-NEXT: CLRBa
+# CHECK-NEXT: STDi_o0 $su
+---
+name: narrow_to_clear
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $su
+    LDDi16 7, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    STDi_o0 $ix, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    LDDi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    STDi_o0 $su, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    RTSr
+...
+
+# With C read after it (the rotate) the byte is loaded, which leaves C alone
+# as the 16-bit load did.
+# CHECK-LABEL: name: narrow_keeps_carry
+# CHECK:      LDDi16 7
+# CHECK-NEXT: STDi_o0 $ix
+# CHECK-NEXT: LDBi8 0,
+# CHECK-NEXT: ROLi_o0 $ix
+---
+name: narrow_keeps_carry
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $c
+    LDDi16 7, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    STDi_o0 $ix, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    LDDi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    ROLi_o0 $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $c
+    RTSr implicit $ad
+...
+
+# A transfer carries the constant: X is zero after `tfr d,x`.
+# CHECK-LABEL: name: transfer_carries
+# CHECK:      $ix = TFRp $ad
+# CHECK-NEXT: STXi_o0 $su
+# CHECK-NEXT: RTSr
+---
+name: transfer_carries
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $su
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    $ix = TFRp $ad
+    LDXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXi_o0 $su, implicit $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    RTSr
+...
+
+# Negative: nothing is known after a call.
+# CHECK-LABEL: name: called
+# CHECK:      LDXi16 5
+# CHECK:      LongBranchSubroutine
+# CHECK-NEXT: LDXi16 5
+---
+name: called
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $su
+    LDXi16 5, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXi_o0 $su, implicit $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    LongBranchSubroutine @same_block, mc6809_csr, implicit-def $ix
+    LDXi16 5, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# The 6309's W is untouched by a load of D, which names Q only for its
+# liveness.
+# CHECK-LABEL: name: w_survives_d
+# CHECK:      LDWi16 5
+# CHECK-NEXT: LDDi_o5 4, $ss
+# CHECK-NEXT: RTSr
+---
+name: w_survives_d
+tracksRegLiveness: true
+body: |
+  bb.0:
+    LDWi16 5, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ae, implicit-def $af, implicit-def $aw
+    LDDi_o5 4, $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    LDWi16 5, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ae, implicit-def $af, implicit-def $aw
+    RTSr implicit $aq
+...

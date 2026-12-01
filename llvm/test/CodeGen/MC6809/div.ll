@@ -85,7 +85,6 @@ define dso_local zeroext i8 @div_u_i8(i8 zeroext %a, i8 zeroext %b) {
 ; O0-NEXT:    clra
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldb 4,s
-; O0-NEXT:    clra
 ; O0-NEXT:    std ,s
 ; O0-NEXT:    ldx <__rs0
 ; O0-NEXT:    lbsr __udivhi3
@@ -99,7 +98,6 @@ define dso_local zeroext i8 @div_u_i8(i8 zeroext %a, i8 zeroext %b) {
 ; O1-NEXT:    clra
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    ldb 4,s
-; O1-NEXT:    clra
 ; O1-NEXT:    std ,s
 ; O1-NEXT:    ldx <__rs0
 ; O1-NEXT:    lbsr __udivhi3
@@ -113,7 +111,6 @@ define dso_local zeroext i8 @div_u_i8(i8 zeroext %a, i8 zeroext %b) {
 ; O2-NEXT:    clra
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldb 4,s
-; O2-NEXT:    clra
 ; O2-NEXT:    std ,s
 ; O2-NEXT:    ldx <__rs0
 ; O2-NEXT:    lbsr __udivhi3
@@ -127,7 +124,6 @@ define dso_local zeroext i8 @div_u_i8(i8 zeroext %a, i8 zeroext %b) {
 ; O3-NEXT:    clra
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    ldb 4,s
-; O3-NEXT:    clra
 ; O3-NEXT:    std ,s
 ; O3-NEXT:    ldx <__rs0
 ; O3-NEXT:    lbsr __udivhi3
@@ -219,7 +215,6 @@ define dso_local zeroext i8 @mod_u_i8(i8 zeroext %a, i8 zeroext %b) {
 ; O0-NEXT:    clra
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldb 4,s
-; O0-NEXT:    clra
 ; O0-NEXT:    std ,s
 ; O0-NEXT:    ldx <__rs0
 ; O0-NEXT:    lbsr __umodhi3
@@ -233,7 +228,6 @@ define dso_local zeroext i8 @mod_u_i8(i8 zeroext %a, i8 zeroext %b) {
 ; O1-NEXT:    clra
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    ldb 4,s
-; O1-NEXT:    clra
 ; O1-NEXT:    std ,s
 ; O1-NEXT:    ldx <__rs0
 ; O1-NEXT:    lbsr __umodhi3
@@ -247,7 +241,6 @@ define dso_local zeroext i8 @mod_u_i8(i8 zeroext %a, i8 zeroext %b) {
 ; O2-NEXT:    clra
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldb 4,s
-; O2-NEXT:    clra
 ; O2-NEXT:    std ,s
 ; O2-NEXT:    ldx <__rs0
 ; O2-NEXT:    lbsr __umodhi3
@@ -261,7 +254,6 @@ define dso_local zeroext i8 @mod_u_i8(i8 zeroext %a, i8 zeroext %b) {
 ; O3-NEXT:    clra
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    ldb 4,s
-; O3-NEXT:    clra
 ; O3-NEXT:    std ,s
 ; O3-NEXT:    ldx <__rs0
 ; O3-NEXT:    lbsr __umodhi3

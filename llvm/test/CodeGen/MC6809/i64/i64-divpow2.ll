@@ -33,7 +33,7 @@ define i64 @sdiv_i64_2(i64 %x) {
 ; O0-NEXT:    std ,s
 ; O0-NEXT:    ldd #2
 ; O0-NEXT:    std 14,s
-; O0-NEXT:    ldd #0
+; O0-NEXT:    clrb
 ; O0-NEXT:    std 12,s
 ; O0-NEXT:    std 10,s
 ; O0-NEXT:    std 8,s
@@ -170,7 +170,7 @@ define i64 @udiv_i64_4(i64 %x) {
 ; O0-NEXT:    std ,s
 ; O0-NEXT:    ldd #4
 ; O0-NEXT:    std 14,s
-; O0-NEXT:    ldd #0
+; O0-NEXT:    clrb
 ; O0-NEXT:    std 12,s
 ; O0-NEXT:    std 10,s
 ; O0-NEXT:    std 8,s
@@ -251,7 +251,6 @@ define i64 @ashr_i64_1(i64 %x) {
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    ldd #1
 ; O0-NEXT:    andb #255
-; O0-NEXT:    clra
 ; O0-NEXT:    ldx <__rs3
 ; O0-NEXT:    stx 6,s
 ; O0-NEXT:    ldx <__rs0
@@ -338,7 +337,6 @@ define i64 @lshr_i64_2(i64 %x) {
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    ldd #2
 ; O0-NEXT:    andb #255
-; O0-NEXT:    clra
 ; O0-NEXT:    ldx <__rs3
 ; O0-NEXT:    stx 6,s
 ; O0-NEXT:    ldx <__rs0
@@ -425,7 +423,6 @@ define i64 @shl_i64_3(i64 %x) {
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    ldd #3
 ; O0-NEXT:    andb #255
-; O0-NEXT:    clra
 ; O0-NEXT:    ldx <__rs3
 ; O0-NEXT:    stx 6,s
 ; O0-NEXT:    ldx <__rs0

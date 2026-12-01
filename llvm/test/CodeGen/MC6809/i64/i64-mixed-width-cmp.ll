@@ -351,7 +351,7 @@ define i1 @ne_i64_zext_i8(i64 %a, i8 %b) {
 ; O0-NEXT:    ldx <__rs3
 ; O0-NEXT:    stx ,s
 ; O0-NEXT:    std 14,s
-; O0-NEXT:    ldd #0
+; O0-NEXT:    clrb
 ; O0-NEXT:    std 12,s
 ; O0-NEXT:    std 10,s
 ; O0-NEXT:    std 8,s
@@ -392,7 +392,7 @@ define i1 @ne_i64_zext_i8(i64 %a, i8 %b) {
 ; O2-NEXT:    ldx <__rs3
 ; O2-NEXT:    stx ,s
 ; O2-NEXT:    std 14,s
-; O2-NEXT:    ldd #0
+; O2-NEXT:    clrb
 ; O2-NEXT:    std 12,s
 ; O2-NEXT:    std 10,s
 ; O2-NEXT:    std 8,s

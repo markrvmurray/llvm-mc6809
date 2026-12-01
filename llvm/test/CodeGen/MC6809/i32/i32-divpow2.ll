@@ -26,7 +26,7 @@ define i32 @sdiv_i32_2(i32 %x) {
 ; O0-NEXT:    std ,s
 ; O0-NEXT:    ldd #2
 ; O0-NEXT:    std 6,s
-; O0-NEXT:    ldd #0
+; O0-NEXT:    clrb
 ; O0-NEXT:    std 4,s
 ; O0-NEXT:    leay 8,s
 ; O0-NEXT:    tfr y,x
@@ -103,7 +103,7 @@ define i32 @udiv_i32_4(i32 %x) {
 ; O0-NEXT:    std ,s
 ; O0-NEXT:    ldd #0
 ; O0-NEXT:    std 4,s
-; O0-NEXT:    ldd #4
+; O0-NEXT:    ldb #4
 ; O0-NEXT:    std 6,s
 ; O0-NEXT:    leay 8,s
 ; O0-NEXT:    tfr y,x
@@ -154,7 +154,6 @@ define i32 @ashr_i32_1(i32 %x) {
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldd #1
 ; O0-NEXT:    andb #255
-; O0-NEXT:    clra
 ; O0-NEXT:    ldx <__rs1
 ; O0-NEXT:    stx 2,s
 ; O0-NEXT:    ldx <__rs0
@@ -209,7 +208,6 @@ define i32 @lshr_i32_2(i32 %x) {
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldd #2
 ; O0-NEXT:    andb #255
-; O0-NEXT:    clra
 ; O0-NEXT:    ldx <__rs1
 ; O0-NEXT:    stx 2,s
 ; O0-NEXT:    ldx <__rs0
@@ -264,7 +262,6 @@ define i32 @shl_i32_3(i32 %x) {
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldd #3
 ; O0-NEXT:    andb #255
-; O0-NEXT:    clra
 ; O0-NEXT:    ldx <__rs1
 ; O0-NEXT:    stx 2,s
 ; O0-NEXT:    ldx <__rs0

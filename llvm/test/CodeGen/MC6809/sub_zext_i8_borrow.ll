@@ -46,7 +46,6 @@ define i16 @sub_zext_i8(i8 %a, i8 %b) {
 ; O0-NEXT:    clra
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldb 4,s
-; O0-NEXT:    clra
 ; O0-NEXT:    std <__rs1
 ; O0-NEXT:    ldd <__rs0
 ; O0-NEXT:    ldb <__rs1lo
@@ -103,7 +102,6 @@ define i16 @add_zext_i8(i8 %a, i8 %b) {
 ; O0-NEXT:    clra
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldb 4,s
-; O0-NEXT:    clra
 ; O0-NEXT:    std <__rs1
 ; O0-NEXT:    ldd <__rs0
 ; O0-NEXT:    ldb <__rs1lo
