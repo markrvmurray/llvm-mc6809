@@ -4873,7 +4873,58 @@ void MC6809InstrInfo::expandLEAPtrAdd(MachineIRBuilder &Builder, MachineInstr &M
   }
 }
 
+static cl::opt<bool> EnableAddImmThroughIndex("mc6809-add-imm-through-index", cl::init(true), cl::Hidden, cl::desc("Add a constant into a direct-page register through a free index register when D is live"));
+
+/// A constant added into a 16-bit direct-page register while D is live:
+///     pshs d ; ldd <__rs0 ; addd #1 ; std <__rs0 ; puls d
+/// An index register does the same with `lea` and nothing saved, when the
+/// add's flags are dead (LEA sets Z at most):
+///     ldx <__rs0 ; leax 1,x ; stx <__rs0
+/// Returns false, with nothing emitted, where this does not apply.
+static bool addImmThroughIndex(MachineIRBuilder &Builder, MachineInstr &MI) {
+  if (!EnableAddImmThroughIndex || MI.getOpcode() != MC6809::Add_i16_Imm || MI.getNumExplicitOperands() < 3)
+    return false;
+  Register Dest = MI.getOperand(0).getReg();
+  const MachineOperand &SrcOp = MI.getOperand(1);
+  const MachineOperand &ValOp = MI.getOperand(MI.getNumExplicitOperands() - 1);
+  if (!MC6809::Imag16RegClass.contains(Dest) || !SrcOp.isReg() || SrcOp.getReg() != Dest || !(ValOp.isImm() || ValOp.isCImm()))
+    return false;
+  int64_t Val = static_cast<int16_t>(ValOp.isImm() ? ValOp.getImm() : ValOp.getCImm()->getSExtValue());
+  MachineBasicBlock &MBB = *MI.getParent();
+  const MachineFunction &MF = *MBB.getParent();
+  const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
+  if (!MF.getRegInfo().tracksLiveness())
+    return false;
+  // Nothing reads the add's flags. (An add whose carry or overflow is
+  // wanted is a different pseudo; this one's flag defs are seldom marked
+  // dead, so the code after it is what says.)
+  MachineBasicBlock::iterator After = std::next(MachineBasicBlock::iterator(MI));
+  for (Register Flag : {MC6809::N, MC6809::Z, MC6809::V, MC6809::C})
+    if (MBB.computeRegisterLiveness(&TRI, Flag, After, /*Neighborhood=*/16) != MachineBasicBlock::LQR_Dead)
+      return false;
+  // With D free the accumulator route saves nothing either.
+  if (!stagingRegLiveAcross(MBB, After, MC6809::AD, TRI))
+    return false;
+  Register Transit = freeTransitIndex(MI, Register());
+  if (!Transit)
+    return false;
+  unsigned Family = Transit == MC6809::IX ? MC6809::LEAXi_o16 : Transit == MC6809::IY ? MC6809::LEAYi_o16 : MC6809::LEAUi_o16;
+  unsigned LeaOpc = MC6809InstrInfo::getIdxFormForOffset(Family, Val);
+  if (!LeaOpc)
+    return false;
+  Builder.buildInstr(transitLoadDP(Transit)).addDef(Transit, RegState::Implicit).addReg(Dest);
+  auto Lea = Builder.buildInstr(LeaOpc);
+  if (*MC6809InstrInfo::getIdxForm(LeaOpc) != MC6809::IdxForm::O0)
+    Lea.addImm(Val);
+  Lea.addReg(Transit);
+  Builder.buildInstr(transitStoreDP(Transit)).addReg(Dest, RegState::Undef).addReg(Dest, RegState::ImplicitDefine);
+  MI.eraseFromParent();
+  return true;
+}
+
 void MC6809InstrInfo::expandImm(ContextImmediate Context, MachineIRBuilder &Builder, MachineInstr &MI) const {
+  if (addImmThroughIndex(Builder, MI))
+    return;
   auto OperandCount = MI.getNumExplicitOperands();
   auto DestReg = MI.getOperand(0).getReg();
   Register OrigDest = DestReg;

@@ -1,0 +1,81 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-expand-pseudos -verify-machineinstrs -o - %s | FileCheck %s
+
+# A constant added into a 16-bit direct-page register while D is live. D
+# would have to be pushed and pulled round `ldd ; addd ; std`; a free index
+# register does it with LEA and nothing saved.
+# CHECK-LABEL: name: add_into_direct_page
+# CHECK-NOT:  PSHSs
+# CHECK:      LDXd $rs0
+# CHECK-NEXT: LEAXi_o5 1, $ix
+# CHECK-NEXT: STXd undef $rs0
+# CHECK-NEXT: RTSr
+---
+name: add_into_direct_page
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $rs0
+    $rs0 = Add_i16_Imm $rs0, 1, implicit-def $nz, implicit-def $v, implicit-def $c
+    RTSr implicit $ad, implicit $rs0
+...
+
+# The offset form is the smallest that holds the constant.
+# CHECK-LABEL: name: add_large_constant
+# CHECK:      LDXd $rs0
+# CHECK-NEXT: LEAXi_o16 -1000, $ix
+# CHECK-NEXT: STXd undef $rs0
+---
+name: add_large_constant
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $rs0
+    $rs0 = Add_i16_Imm $rs0, -1000, implicit-def $nz, implicit-def $v, implicit-def $c
+    RTSr implicit $ad, implicit $rs0
+...
+
+# Negative: the add's flags are read, and LEA does not set them.
+# CHECK-LABEL: name: flags_read
+# CHECK:      PSHSs
+# CHECK:      ADDDi16 1
+# CHECK:      $ad = PULSs
+---
+name: flags_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $rs0
+    $rs0 = Add_i16_Imm $rs0, 1, implicit-def $nz, implicit-def $v, implicit-def $c
+    RTSr implicit $ad, implicit $rs0, implicit $nz
+...
+
+# Negative: D is free, so the accumulator does it with nothing saved.
+# CHECK-LABEL: name: d_free
+# CHECK-NOT:  PSHSs
+# CHECK:      LDDd $rs0
+# CHECK-NEXT: ADDDi16 1
+# CHECK-NEXT: STDd undef $rs0
+---
+name: d_free
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rs0
+    $rs0 = Add_i16_Imm $rs0, 1, implicit-def $nz, implicit-def $v, implicit-def $c
+    RTSr implicit $rs0
+...
+
+# Negative: no index register is free either.
+# CHECK-LABEL: name: nothing_free
+# CHECK:      PSHSs
+# CHECK:      ADDDi16 1
+# CHECK:      $ad = PULSs
+---
+name: nothing_free
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $ix, $iy, $su, $rs0
+    $rs0 = Add_i16_Imm $rs0, 1, implicit-def $nz, implicit-def $v, implicit-def $c
+    RTSr implicit $ad, implicit $rs0, implicit $ix, implicit $iy, implicit $su
+...
