@@ -14,9 +14,15 @@
 // copy per iteration and unfuses the step. Those outside uses are rewritten
 // to read the stepped pointer minus the step, computed once where they are.
 //
+// Before that, a phi's constant input is given a block of its own on the
+// edge it comes along, where loading it at the end of the block it comes
+// from would cost something: every iteration of a loop the phi is outside,
+// or a register that the block's branch is still reading.
+//
 //===----------------------------------------------------------------------===//
 
 #include "MC6809.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/CodeGen/GlobalISel/MachineIRBuilder.h"
 #include "llvm/CodeGen/GlobalISel/Utils.h"
 #include "llvm/CodeGen/MachineDominators.h"
@@ -95,43 +101,264 @@ static MachineBasicBlock *splitEdge(MachineBasicBlock &MBB, MachineBasicBlock &S
   return Split;
 }
 
+// Something that is loaded where it is wanted, at no cost to anything else.
+static bool isConstantLike(const MachineInstr *Def) {
+  if (!Def)
+    return false;
+  switch (Def->getOpcode()) {
+  case TargetOpcode::G_CONSTANT:
+  case TargetOpcode::G_FCONSTANT:
+  case TargetOpcode::G_GLOBAL_VALUE:
+  case TargetOpcode::G_FRAME_INDEX:
+    return true;
+  default:
+    return false;
+  }
+}
+
 static cl::opt<bool> EnableSinkExitPhiConstants("mc6809-enable-sink-exit-phi-constants", cl::init(true), cl::Hidden,
                                                 cl::desc("Materialise a constant that only feeds a phi across a loop's "
                                                          "exit edge on that edge instead of inside the loop"));
 
-// A phi in a loop's exit block whose input from inside the loop is a
-// constant (`return NULL` after a search loop, say) is fed by a copy at the
-// end of the exiting block -- inside the loop, every iteration, in a
-// register the loop could use (an index register for a pointer result,
-// which is exactly what a search loop's counter would want). Give the
-// constant its own block on the exit edge, where it is executed once.
-static bool sinkConstantExitPhiInputs(MachineFunction &MF, const MachineLoopInfo &MLI) {
-  if (!EnableSinkExitPhiConstants)
+static cl::opt<bool> EnableSinkContendedPhiConstants("mc6809-enable-sink-contended-phi-constants", cl::init(true), cl::Hidden,
+                                                     cl::desc("Materialise a constant that feeds a phi on the edge it comes "
+                                                              "along when it wants the register the branch's compare reads"));
+
+// The physical register V was copied from, looking through conversions that
+// keep it in the same register (an argument, or a call's result).
+static Register copiedFromPhysReg(Register V, const MachineRegisterInfo &MRI) {
+  for (unsigned Depth = 0; Depth < 6; ++Depth) {
+    const MachineInstr *Def = MRI.getVRegDef(V);
+    if (!Def)
+      return Register();
+    switch (Def->getOpcode()) {
+    case TargetOpcode::COPY:
+    case TargetOpcode::G_FREEZE:
+    case TargetOpcode::G_TRUNC:
+    case TargetOpcode::G_ZEXT:
+    case TargetOpcode::G_SEXT:
+    case TargetOpcode::G_ANYEXT:
+    case TargetOpcode::G_ASSERT_ZEXT:
+    case TargetOpcode::G_ASSERT_SEXT:
+    case TargetOpcode::G_ASSERT_ALIGN:
+    case TargetOpcode::G_PTRTOINT:
+    case TargetOpcode::G_INTTOPTR:
+    case TargetOpcode::G_BITCAST:
+      V = Def->getOperand(1).getReg();
+      if (V.isPhysical())
+        return V;
+      break;
+    default:
+      return Register();
+    }
+  }
+  return Register();
+}
+
+// The physical registers V is copied to, directly or through a phi or a
+// conversion (a return value, a call's argument).
+static void copiedToPhysRegs(Register V, const MachineRegisterInfo &MRI, SmallVectorImpl<Register> &Out, unsigned Depth = 0) {
+  for (const MachineInstr &U : MRI.use_nodbg_instructions(V)) {
+    switch (U.getOpcode()) {
+    case TargetOpcode::COPY:
+    case TargetOpcode::G_PHI:
+    case TargetOpcode::PHI:
+    case TargetOpcode::G_TRUNC:
+    case TargetOpcode::G_ZEXT:
+    case TargetOpcode::G_SEXT:
+    case TargetOpcode::G_ANYEXT:
+    case TargetOpcode::G_PTRTOINT:
+    case TargetOpcode::G_INTTOPTR:
+    case TargetOpcode::G_BITCAST: {
+      Register D = U.getOperand(0).getReg();
+      if (D.isPhysical())
+        Out.push_back(D);
+      else if (Depth < 3)
+        copiedToPhysRegs(D, MRI, Out, Depth + 1);
+      break;
+    }
+    default:
+      break;
+    }
+  }
+}
+
+// V is wanted after a call that follows its definition: there is a call on
+// a path from the definition to one of its uses. Such a value cannot stay
+// in a register a call clobbers, wherever its constant rivals are put.
+static bool liveAcrossCall(Register V, const MachineRegisterInfo &MRI) {
+  const MachineInstr *Def = MRI.getVRegDef(V);
+  if (!Def)
+    return true;
+  const MachineBasicBlock *DefB = Def->getParent();
+  auto CallIn = [](MachineBasicBlock::const_iterator I, MachineBasicBlock::const_iterator E) {
+    for (; I != E; ++I)
+      if (I->isCall())
+        return true;
+    return false;
+  };
+  for (const MachineOperand &UseMO : MRI.use_nodbg_operands(V)) {
+    const MachineInstr &U = *UseMO.getParent();
+    // A phi reads its input at the end of the block it comes from.
+    const MachineBasicBlock *UB = U.getParent();
+    MachineBasicBlock::const_iterator UEnd = U.getIterator();
+    if (U.isPHI()) {
+      UB = U.getOperand(UseMO.getOperandNo() + 1).getMBB();
+      UEnd = UB->end();
+    }
+    if (UB == DefB) {
+      if (CallIn(std::next(Def->getIterator()), UEnd))
+        return true;
+      continue;
+    }
+    if (CallIn(UB->begin(), UEnd) || CallIn(std::next(Def->getIterator()), DefB->end()))
+      return true;
+    SmallPtrSet<const MachineBasicBlock *, 16> Seen;
+    SmallVector<const MachineBasicBlock *, 16> Work(UB->pred_begin(), UB->pred_end());
+    while (!Work.empty()) {
+      const MachineBasicBlock *B = Work.pop_back_val();
+      if (B == DefB || B == UB || !Seen.insert(B).second)
+        continue;
+      if (CallIn(B->begin(), B->end()))
+        return true;
+      Work.append(B->pred_begin(), B->pred_end());
+    }
+  }
+  return false;
+}
+
+// V can be computed in an index register: a constant, something loaded,
+// something that arrived in one of the registers To, a pointer stepped by a
+// constant, or a phi of such. Anything else -- an extension, a logical
+// operation, an add of two values -- is made in the accumulator, and takes
+// a phi it feeds there with it.
+static bool madeInIndexRegister(Register V, ArrayRef<Register> To, const MachineRegisterInfo &MRI, unsigned Depth = 0) {
+  const TargetRegisterInfo &TRI = *MRI.getTargetRegisterInfo();
+  const MachineInstr *Def = MRI.getVRegDef(V);
+  if (!Def || Depth > 4)
+    return false;
+  switch (Def->getOpcode()) {
+  case TargetOpcode::G_CONSTANT:
+  case TargetOpcode::G_GLOBAL_VALUE:
+  case TargetOpcode::G_FRAME_INDEX:
+  case TargetOpcode::G_LOAD:
+    return true;
+  case TargetOpcode::COPY:
+  case TargetOpcode::G_FREEZE:
+  case TargetOpcode::G_PTRTOINT:
+  case TargetOpcode::G_INTTOPTR:
+  case TargetOpcode::G_ASSERT_ALIGN: {
+    Register S = Def->getOperand(1).getReg();
+    if (S.isPhysical())
+      return any_of(To, [&](Register R) { return TRI.regsOverlap(S, R); });
+    return madeInIndexRegister(S, To, MRI, Depth + 1);
+  }
+  case TargetOpcode::G_PTR_ADD:
+  case TargetOpcode::G_ADD: {
+    const MachineInstr *Off = MRI.getVRegDef(Def->getOperand(2).getReg());
+    return Off && Off->getOpcode() == TargetOpcode::G_CONSTANT && madeInIndexRegister(Def->getOperand(1).getReg(), To, MRI, Depth + 1);
+  }
+  case TargetOpcode::G_PHI:
+  case TargetOpcode::PHI:
+    for (unsigned I = 1; I < Def->getNumOperands(); I += 2)
+      if (Def->getOperand(I).getReg() != Def->getOperand(0).getReg() && !madeInIndexRegister(Def->getOperand(I).getReg(), To, MRI, Depth + 1))
+        return false;
+    return true;
+  default:
+    return false;
+  }
+}
+
+// The tested value, or what it was converted from, is live across a call:
+// it has to leave the register it arrived in whatever else happens.
+static bool testedValueOutlivesCall(Register V, const MachineRegisterInfo &MRI) {
+  while (V.isVirtual()) {
+    if (liveAcrossCall(V, MRI))
+      return true;
+    const MachineInstr *Def = MRI.getVRegDef(V);
+    if (!Def || Def->getNumOperands() < 2 || !Def->getOperand(1).isReg())
+      break;
+    V = Def->getOperand(1).getReg();
+  }
+  return false;
+}
+
+// The branch that ends PB compares a value that arrived in a physical
+// register which the phi's value is on its way to, and will be in from the
+// start: `if (p == NULL) return 0;` tests the argument in the register the
+// result goes back in, and so does a test of a call's result ahead of a
+// constant return. Only for a 16-bit value all of whose inputs an index
+// register can take: one that is put together in the accumulator and
+// transferred at the end does not meet the compare's register at all.
+static bool phiConstantContendsWithCompare(const MachineInstr &Phi, const MachineBasicBlock &PB, const MachineRegisterInfo &MRI) {
+  const TargetRegisterInfo &TRI = *MRI.getTargetRegisterInfo();
+  if (MRI.getType(Phi.getOperand(0).getReg()).getSizeInBits() != 16)
+    return false;
+  SmallVector<Register, 4> To;
+  copiedToPhysRegs(Phi.getOperand(0).getReg(), MRI, To);
+  if (To.empty() || !madeInIndexRegister(Phi.getOperand(0).getReg(), To, MRI))
+    return false;
+  for (const MachineInstr &Term : PB.terminators()) {
+    if (Term.getOpcode() != TargetOpcode::G_BRCOND)
+      continue;
+    const MachineInstr *Cmp = MRI.getVRegDef(Term.getOperand(0).getReg());
+    while (Cmp && (Cmp->getOpcode() == TargetOpcode::G_TRUNC || Cmp->getOpcode() == TargetOpcode::COPY) && Cmp->getOperand(1).getReg().isVirtual())
+      Cmp = MRI.getVRegDef(Cmp->getOperand(1).getReg());
+    if (!Cmp || Cmp->getOpcode() != TargetOpcode::G_ICMP)
+      continue;
+    for (unsigned I : {2u, 3u}) {
+      Register Tested = Cmp->getOperand(I).getReg();
+      Register From = copiedFromPhysReg(Tested, MRI);
+      if (From && any_of(To, [&](Register R) { return TRI.regsOverlap(From, R); }) && !testedValueOutlivesCall(Tested, MRI))
+        return true;
+    }
+  }
+  return false;
+}
+
+// A phi's constant input is fed by a copy at the end of the block it comes
+// from. Two cases where that is the wrong place, and the constant gets a
+// block of its own on the edge instead:
+//
+//  - The block is inside a loop and the phi outside it (`return NULL` after
+//    a search loop, say). The copy would run every iteration, in a register
+//    the loop could use (an index register for a pointer result, which is
+//    exactly what a search loop's counter would want).
+//
+//  - The block ends in a branch on a value that sits in the register the
+//    constant is headed for: `if (fd == -1) return 0;`, or a test of what a
+//    call returned ahead of `return NULL`. The copy comes before the
+//    compare, so one of the two has to move -- the tested value to another
+//    register, often a callee-saved one that then has to be saved. On the
+//    edge the constant is loaded after the compare has read the value.
+static bool sinkConstantPhiInputs(MachineFunction &MF, const MachineLoopInfo &MLI) {
+  if (!EnableSinkExitPhiConstants && !EnableSinkContendedPhiConstants)
     return false;
   MachineRegisterInfo &MRI = MF.getRegInfo();
   bool Changed = false;
   for (MachineBasicBlock &MBB : MF) {
     for (MachineInstr &Phi : make_early_inc_range(MBB.phis())) {
+      // One contended input is enough to keep the phi out of the register
+      // it wants, so if there is one, every constant that comes from a
+      // branching block goes onto its edge.
+      bool Contended = false;
+      if (EnableSinkContendedPhiConstants)
+        for (unsigned I = 1; I < Phi.getNumOperands() && !Contended; I += 2)
+          Contended = isConstantLike(MRI.getVRegDef(Phi.getOperand(I).getReg())) && Phi.getOperand(I + 1).getMBB()->succ_size() >= 2 && phiConstantContendsWithCompare(Phi, *Phi.getOperand(I + 1).getMBB(), MRI);
       for (unsigned I = 1; I < Phi.getNumOperands(); I += 2) {
         Register V = Phi.getOperand(I).getReg();
         MachineBasicBlock *PB = Phi.getOperand(I + 1).getMBB();
-        MachineLoop *L = MLI.getLoopFor(PB);
-        if (!L || L->contains(&MBB) || PB->succ_size() < 2)
+        if (PB->succ_size() < 2)
           continue;
         // Wherever the constant is defined now, the localizer will bring it
-        // next to its use -- the end of the exiting block, inside the loop.
+        // next to its use -- the end of the block the phi takes it from.
         MachineInstr *Def = MRI.getVRegDef(V);
-        if (!Def)
+        if (!isConstantLike(Def))
           continue;
-        switch (Def->getOpcode()) {
-        case TargetOpcode::G_CONSTANT:
-        case TargetOpcode::G_FCONSTANT:
-        case TargetOpcode::G_GLOBAL_VALUE:
-        case TargetOpcode::G_FRAME_INDEX:
-          break;
-        default:
+        MachineLoop *L = MLI.getLoopFor(PB);
+        bool LeavesLoop = EnableSinkExitPhiConstants && L && !L->contains(&MBB);
+        if (!LeavesLoop && !Contended)
           continue;
-        }
         MachineBasicBlock *NB = splitEdge(*PB, MBB);
         if (!NB)
           continue;
@@ -155,10 +382,10 @@ bool MC6809PostIncExitUses::runOnMachineFunction(MachineFunction &MF) {
   MachineRegisterInfo &MRI = MF.getRegInfo();
   auto &MDT = getAnalysis<MachineDominatorTreeWrapperPass>().getDomTree();
   auto &MLI = getAnalysis<MachineLoopInfoWrapperPass>().getLI();
-  bool Changed = sinkConstantExitPhiInputs(MF, MLI);
+  bool Changed = sinkConstantPhiInputs(MF, MLI);
   if (Changed) {
-    // New blocks on exit edges: the dominator tree and loop structure
-    // below must know them.
+    // New blocks on edges: the dominator tree and loop structure below
+    // must know them.
     MDT.recalculate(MF);
     MLI.releaseMemory();
     MLI.analyze(MDT);
