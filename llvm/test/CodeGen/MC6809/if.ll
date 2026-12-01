@@ -421,7 +421,6 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O0-NEXT:    ldd #0
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O0-NEXT:    lda <__rs2hi
 ; O0-NEXT:    eora #-128
 ; O0-NEXT:    ldb <__rs2lo
 ; O0-NEXT:    stb ,s ; 1-byte Folded Spill
@@ -441,8 +440,6 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O0-NEXT:    ldd #0
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O0-NEXT:    lda <__rs0hi
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 2,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 1,s ; 1-byte Folded Spill

@@ -153,13 +153,12 @@ define i64 @mul_neg1(i64 %x) {
 ; O0-NEXT:    ldx 32,s
 ; O0-NEXT:    stx <__rs1
 ; O0-NEXT:    ldx 30,s
-; O0-NEXT:    stx <__rs2
 ; O0-NEXT:    std 6,s
 ; O0-NEXT:    ldd <__rs0
 ; O0-NEXT:    std 4,s
 ; O0-NEXT:    ldd <__rs1
 ; O0-NEXT:    std 2,s
-; O0-NEXT:    ldd <__rs2
+; O0-NEXT:    tfr x,d
 ; O0-NEXT:    std ,s
 ; O0-NEXT:    ldd #-1
 ; O0-NEXT:    std 14,s
@@ -175,13 +174,12 @@ define i64 @mul_neg1(i64 %x) {
 ; O0-NEXT:    ldx 2,y
 ; O0-NEXT:    stx <__rs1
 ; O0-NEXT:    ldx 16,s
-; O0-NEXT:    stx <__rs2
 ; O0-NEXT:    std 6,u
 ; O0-NEXT:    ldd <__rs0
 ; O0-NEXT:    std 4,u
 ; O0-NEXT:    ldd <__rs1
 ; O0-NEXT:    std 2,u
-; O0-NEXT:    ldd <__rs2
+; O0-NEXT:    tfr x,d
 ; O0-NEXT:    std ,u
 ; O0-NEXT:    leas 24,s
 ; O0-NEXT:    puls u,y,pc
@@ -262,7 +260,6 @@ define i64 @double_neg(i64 %x) {
 ; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 15,s ; 1-byte Folded Spill
 ; O0-NEXT:    lda <__rs0lo
-; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 14,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb 9,s ; 1-byte Folded Reload
 ; O0-NEXT:    subb 25,s

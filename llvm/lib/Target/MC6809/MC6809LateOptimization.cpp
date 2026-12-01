@@ -1064,9 +1064,10 @@ static Register dpStoreValueReg(unsigned Opc) {
 //     std <__rs0> ; ldb <__rs0lo> ; lda <__rs0hi>   ->   std <__rs0>
 // The store copies D out without disturbing D, so the reload is pure waste.
 // Which register holds which slot is MC6809ValueTracker's: a store naming an
-// overlapping imaginary register, or one whose footprint is not known to be
-// private, drops the mirror, as does a def of the holder; calls and unmodelled
-// side effects drop everything. The dropped load's N/Z/V must be dead, or
+// overlapping imaginary register drops the mirror, as does a def of the
+// holder; a call or inline assembly drops everything. Nothing else reaches a
+// direct-page register: it is the compiler's own, as a machine register is,
+// and no pointer leads to it. The dropped load's N/Z/V must be dead, or
 // still exactly what the access that set up the mirror left (both loads and
 // stores set N and Z from the value and clear V) with nothing in between
 // rewriting them.
@@ -1147,7 +1148,11 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
     else
       LoadReg = StoreReg = Register();
 
-    if (MI.isCall() || MI.isInlineAsm() || (!Slot && MI.hasUnmodeledSideEffects())) {
+    // Every concrete instruction is marked as having side effects, so that
+    // flag says nothing here. What ends a mirror is a def of its holder or of
+    // its slot, and each instruction names the registers it writes; a call
+    // or inline assembly may write anything.
+    if (MI.isCall() || MI.isInlineAsm()) {
       T.clear();
       continue;
     }
@@ -1190,8 +1195,9 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
       //     std <__rs0 ; ldb <__rs0lo ; lda <__rs0hi
       // B and A already are those bytes. A byte load sets N and Z from the
       // byte, not from the word the mirror's access left them for, so here
-      // the load's flags have to be dead.
-      if (!M) {
+      // the load's flags have to be dead. (A mirror of the byte itself that
+      // has gone stale is no mirror.)
+      if (!M || !M->Reg.isValid()) {
         bool Held = false;
         for (auto &E : T.entries()) {
           const MC6809ValueTracker::Mirror &W = E.second;

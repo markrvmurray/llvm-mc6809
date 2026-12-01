@@ -75,9 +75,7 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O0-NEXT:  .LBB0_2: ; %for.body
 ; MC6809-O0-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; MC6809-O0-NEXT:    ldd ,x
-; MC6809-O0-NEXT:    std <__rs2
 ; MC6809-O0-NEXT:    stb 3,u ; 1-byte Folded Spill
-; MC6809-O0-NEXT:    lda <__rs2hi
 ; MC6809-O0-NEXT:    ldb <__rs0lo
 ; MC6809-O0-NEXT:    stb 2,u ; 1-byte Folded Spill
 ; MC6809-O0-NEXT:    ldb <__rs0hi

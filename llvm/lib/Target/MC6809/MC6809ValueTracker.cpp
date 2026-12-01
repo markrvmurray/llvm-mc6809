@@ -221,8 +221,9 @@ void MC6809ValueTracker::storeAlias(const MachineInstr &MI, bool IndexedOnOwnBas
     if (!E.second.Reg.isValid() || (IndexedOnOwnBase && E.first.Base == OwnBase))
       continue;
     // An imaginary register goes on a store naming it (or one overlapping
-    // it), or on any store whose footprint is not known to be private.
-    bool Drop = E.second.IsImaginary ? !StorePrivate || namesOverlapping(MI, E.first.Base) : E.second.SpillFI != INT_MIN ? StoreFI == E.second.SpillFI : E.second.IsFrame ? StoreMayHitFrame : !StorePrivate;
+    // it) and on no other: it is the compiler's own storage, allocated as a
+    // register is, and no pointer leads to it.
+    bool Drop = E.second.IsImaginary ? namesOverlapping(MI, E.first.Base) : E.second.SpillFI != INT_MIN ? StoreFI == E.second.SpillFI : E.second.IsFrame ? StoreMayHitFrame : !StorePrivate;
     if (Drop)
       E.second.Reg = Register();
   }

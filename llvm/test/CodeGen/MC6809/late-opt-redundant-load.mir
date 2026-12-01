@@ -112,11 +112,15 @@ body: |
     RTSr implicit $ad, implicit $rs1
 ...
 
-# A store through a pointer could reach any memory: the reload stays.
+# A store through a pointer does not reach a direct-page register: it is the
+# compiler's own storage, allocated as a machine register is, and no pointer
+# leads to it. Nor does an instruction that only moves registers. The reload
+# after both goes.
 # CHECK-LABEL: name: reload_after_pointer_store
 # CHECK:      LDAd $rc0
 # CHECK-NEXT: STBi_o0 $ix
-# CHECK-NEXT: LDAd $rc0
+# CHECK-NEXT: $iy = TFRp $ix
+# CHECK-NEXT: LDBd $rc0
 ---
 name: reload_after_pointer_store
 tracksRegLiveness: true
@@ -125,6 +129,7 @@ body: |
     liveins: $rc0, $ix, $ab
     LDAd $rc0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
     STBi_o0 $ix, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit $ab
+    $iy = TFRp $ix
     LDAd $rc0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
     LDBd $rc0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
     RTSr implicit $ad
@@ -321,4 +326,22 @@ body: |
     LEAXi_o5 1, $ix, implicit-def $ix, implicit-def $z
     LDDd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
     RTSr implicit $ad, implicit $ix
+...
+
+# Negative: inline assembly may write anything, the direct-page register
+# included.
+# CHECK-LABEL: name: reload_after_inline_asm
+# CHECK:      LDAd $rc0
+# CHECK-NEXT: INLINEASM
+# CHECK-NEXT: LDAd $rc0
+---
+name: reload_after_inline_asm
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rc0
+    LDAd $rc0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    INLINEASM &nop, 1 /* sideeffect attdialect */
+    LDAd $rc0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    RTSr implicit $aa
 ...

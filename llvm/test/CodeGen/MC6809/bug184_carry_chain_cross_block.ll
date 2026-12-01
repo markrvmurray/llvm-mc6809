@@ -50,14 +50,12 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:    clra
 ; CHECK-NEXT:    ldb d,x
 ; CHECK-NEXT:    ldx #0
-; CHECK-NEXT:    stx <__rs0
 ; CHECK-NEXT:    subb #48
 ; CHECK-NEXT:    stb 18,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    ldb #0
 ; CHECK-NEXT:    sbcb #0
 ; CHECK-NEXT:    stb 17,s ; 1-byte Folded Spill
-; CHECK-NEXT:    ldb <__rs0lo
-; CHECK-NEXT:    lda <__rs0hi
+; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    sbcb #0
 ; CHECK-NEXT:    sbca #0
 ; CHECK-NEXT:    pshs d
@@ -74,11 +72,9 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:    leay 21,s
 ; CHECK-NEXT:    ldd <__rs0
 ; CHECK-NEXT:    std 8,s ; 2-byte Folded Spill
-; CHECK-NEXT:    ldd <__rs0
 ; CHECK-NEXT:    std 2,s
 ; CHECK-NEXT:    ldd <__rs1
 ; CHECK-NEXT:    std 12,s ; 2-byte Folded Spill
-; CHECK-NEXT:    ldd <__rs1
 ; CHECK-NEXT:    std ,s
 ; CHECK-NEXT:    ldd #10
 ; CHECK-NEXT:    std 6,s
@@ -87,9 +83,7 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:    tfr y,x
 ; CHECK-NEXT:    lbsr __mulsi3
 ; CHECK-NEXT:    ldd 2,y
-; CHECK-NEXT:    std <__rs0
 ; CHECK-NEXT:    stb 20,s ; 1-byte Folded Spill
-; CHECK-NEXT:    lda <__rs0hi
 ; CHECK-NEXT:    ldb 20,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    addb 18,s
 ; CHECK-NEXT:    stb 20,s ; 1-byte Folded Spill
