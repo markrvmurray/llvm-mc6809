@@ -77,6 +77,19 @@ jobs:
               ninja-build ccache clang lld
           cmake --version && ninja --version && ccache --version | head -1
 
+      # The OS-9 runtime assembles the canonical nitros9-c-libs sources.
+      # Pin the assembler release and verify it before building LLVM.
+      - name: Install LWTOOLS
+        run: |
+          curl --fail --location --retry 3 \
+              https://www.lwtools.ca/releases/lwtools/lwtools-4.24.tar.gz \
+              --output "$RUNNER_TEMP/lwtools-4.24.tar.gz"
+          echo "b38a2baad15c017bb7cd8144218e7af61abccf21fd25f7b1a35e6529acd7b3dd  $RUNNER_TEMP/lwtools-4.24.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/lwtools-4.24.tar.gz" -C "$RUNNER_TEMP"
+          make -C "$RUNNER_TEMP/lwtools-4.24" -j "$(nproc)" lwasm
+          sudo install -m 755 "$RUNNER_TEMP/lwtools-4.24/lwasm/lwasm" /usr/local/bin/lwasm
+          lwasm --version
+
       # Keyed on the commit so it always writes a fresh entry; the prefix
       # restores the nearest previous one, which is what makes the second
       # and later runs quick.
