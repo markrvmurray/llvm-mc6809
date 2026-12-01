@@ -117,7 +117,6 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:    bne .LBB0_4
 ; CHECK-NEXT:  ; %bb.5: ; %exit
 ; CHECK-NEXT:    ldd #0
-; CHECK-NEXT:    std <__rs0
 ; CHECK-NEXT:    sta 19,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    ldx 8,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    stx <__rs1

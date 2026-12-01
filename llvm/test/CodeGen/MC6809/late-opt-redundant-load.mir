@@ -48,7 +48,7 @@ body: |
     LDDd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
     STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs0
     LDDd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
-    RTSr implicit $ad
+    RTSr implicit $ad, implicit $rs0
 ...
 
 # Negative: a store from a DIFFERENT register to the slot rewrites its memory
@@ -108,7 +108,7 @@ body: |
     STDd undef $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs1
     LDAd $rc0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
     LDBd $rc0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
-    RTSr implicit $ad
+    RTSr implicit $ad, implicit $rs1
 ...
 
 # A store through a pointer could reach any memory: the reload stays.
@@ -146,7 +146,7 @@ body: |
     LDBd $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
     LDAd killed $rs0hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
     ADDDi16 1, implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit killed $ad
-    RTSr implicit $ad
+    RTSr implicit $ad, implicit $rs0
 ...
 
 # Negative: the byte goes to the other half of D (A takes the low byte), so

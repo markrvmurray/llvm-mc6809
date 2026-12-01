@@ -164,7 +164,6 @@ define i32 @phi_i32(i1 %c, i32 %a, i32 %b) {
 ; O2-NEXT:    pshs d
 ; O2-NEXT:    ldb 3,s
 ; O2-NEXT:    lda 2,s
-; O2-NEXT:    std <__rs0
 ; O2-NEXT:    std 2,x
 ; O2-NEXT:    puls d
 ; O2-NEXT:    std ,x

@@ -95,7 +95,6 @@ define i1 @eq_i64_sext_i32(i64 %a, i32 %b) {
 ; O2-NEXT:    negb
 ; O2-NEXT:    stb 16,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd 31,s
-; O2-NEXT:    std <__rs1
 ; O2-NEXT:    std 6,s
 ; O2-NEXT:    ldd 29,s
 ; O2-NEXT:    std 4,s

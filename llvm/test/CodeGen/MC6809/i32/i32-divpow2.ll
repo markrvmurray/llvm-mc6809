@@ -77,7 +77,6 @@ define i32 @sdiv_i32_2(i32 %x) {
 ; O2-NEXT:    adca 30,s
 ; O2-NEXT:    sta 8,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd 28,s
-; O2-NEXT:    std <__rs0
 ; O2-NEXT:    adcb 15,s
 ; O2-NEXT:    stb 7,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 14,s

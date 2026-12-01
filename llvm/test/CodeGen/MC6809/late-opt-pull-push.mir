@@ -25,7 +25,7 @@ body: |
     LDDd $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
     STDd undef $rs3, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs3
     $ad = PULSs implicit-def $ss, implicit $ss
-    RTSr implicit $ad
+    RTSr implicit $ad, implicit $rs2, implicit $rs3
 ...
 
 # The next instruction writes only B: A must come back from the pull.
@@ -45,7 +45,7 @@ body: |
     LDBi_o8 4, $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
     STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
     $ad = PULSs implicit-def $ss, implicit $ss
-    RTSr implicit $ad
+    RTSr implicit $ad, implicit $rs0
 ...
 
 # The next instruction is no load at all: D keeps the pulled value.
@@ -64,5 +64,5 @@ body: |
     PSHSs undef $ad, implicit-def $ss, implicit $ss, implicit $ad
     STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
     $ad = PULSs implicit-def $ss, implicit $ss
-    RTSr implicit $ad
+    RTSr implicit $ad, implicit $rs0
 ...

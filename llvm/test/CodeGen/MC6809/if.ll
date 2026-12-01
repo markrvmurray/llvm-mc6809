@@ -197,7 +197,6 @@ define dso_local i16 @if_s16(i16 noundef %a, i16 noundef %b) local_unnamed_addr 
 ; O0-NEXT:    bgt .LBB2_2
 ; O0-NEXT:  ; %bb.1: ; %if.end
 ; O0-NEXT:    ldd #0
-; O0-NEXT:    std <__rs0
 ; O0-NEXT:    subb 3,s
 ; O0-NEXT:    sbca 2,s
 ; O0-NEXT:    bra .LBB2_2
@@ -701,7 +700,6 @@ define dso_local i32 @if_u32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O0-NEXT:    ldd #-1
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldd #-1
-; O0-NEXT:    std <__rs1
 ; O0-NEXT:    eorb 9,s
 ; O0-NEXT:    eora 8,s
 ; O0-NEXT:    std <__rs1
@@ -734,7 +732,6 @@ define dso_local i32 @if_u32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O1-NEXT:    ldd #-1
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    ldd #-1
-; O1-NEXT:    std <__rs1
 ; O1-NEXT:    eorb 9,s
 ; O1-NEXT:    eora 8,s
 ; O1-NEXT:    std <__rs1
@@ -766,7 +763,6 @@ define dso_local i32 @if_u32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O2-NEXT:    ldd #-1
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd #-1
-; O2-NEXT:    std <__rs1
 ; O2-NEXT:    eorb 9,s
 ; O2-NEXT:    eora 8,s
 ; O2-NEXT:    std <__rs1
@@ -798,7 +794,6 @@ define dso_local i32 @if_u32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O3-NEXT:    ldd #-1
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    ldd #-1
-; O3-NEXT:    std <__rs1
 ; O3-NEXT:    eorb 9,s
 ; O3-NEXT:    eora 8,s
 ; O3-NEXT:    std <__rs1

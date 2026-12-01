@@ -38,6 +38,7 @@
 STATISTIC(NumCompareZeroElided, "Redundant compares with zero removed");
 STATISTIC(NumPullPushElided, "puls r; pshs r pairs removed where r is rewritten next");
 STATISTIC(NumDPReloadsElided, "Redundant direct-page reloads removed");
+STATISTIC(NumDeadDPStores, "Dead stores to direct-page registers removed");
 STATISTIC(NumDPByteReloadsElided, "Direct-page byte reloads of a register's own byte removed");
 STATISTIC(NumLEAIntoLoad, "lea r,d; ld ,r folded to ld d,b");
 STATISTIC(NumMemoryRMW, "ld; op; st of one byte folded to a memory operation");
@@ -64,6 +65,7 @@ public:
   bool elidePullPush(MachineBasicBlock &MBB) const;
   bool elideCompareZero(MachineBasicBlock &MBB) const;
   bool elideRedundantLoad(MachineBasicBlock &MBB) const;
+  bool elideDeadDPStore(MachineBasicBlock &MBB) const;
   bool foldLEAIntoLoad(MachineBasicBlock &MBB) const;
   bool formPostIncrement(MachineBasicBlock &MBB) const;
   bool formWalkingCompareBranch(MachineBasicBlock &MBB) const;
@@ -78,6 +80,7 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
     Changed |= elidePullPush(MBB);
     Changed |= elideCompareZero(MBB);
     Changed |= elideRedundantLoad(MBB);
+    Changed |= elideDeadDPStore(MBB);
     Changed |= foldLEAIntoLoad(MBB);
     Changed |= formPostIncrement(MBB);
     Changed |= formWalkingCompareBranch(MBB);
@@ -1168,6 +1171,52 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
       T.set({Slot, 0}, LoadReg, MI);
     else if (StoreReg)
       T.set({Slot, 0}, StoreReg, MI);
+  }
+  return Changed;
+}
+
+// Drop a store to a direct-page register that nothing reads before the
+// register is written again, or before the end of a block it is not live out
+// of:
+//     ldd <__rs0 ; std <__rs2 ; addd <__rs1 ; std <__rs2 ; lsra ; rorb ; std <__rs2
+// A chain computed in D stores each step to the value's direct-page home,
+// and only the last store is read. A direct-page register is private memory
+// that only an instruction naming it reaches, so its liveness is exact: the
+// walk is bottom-up with the block's live-outs. The store's N, Z and V must
+// be dead as well.
+bool MC6809LateOptimization::elideDeadDPStore(MachineBasicBlock &MBB) const {
+  MachineFunction &MF = *MBB.getParent();
+  const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
+  if (!MF.getRegInfo().tracksLiveness())
+    return false;
+  LivePhysRegs Live(TRI);
+  Live.addLiveOuts(MBB);
+  // R, a register inside it, or one containing it, is live.
+  auto AnyLive = [&](Register R) {
+    for (MCRegAliasIterator AI(R, &TRI, /*IncludeSelf=*/true); AI.isValid(); ++AI)
+      if (Live.contains(*AI))
+        return true;
+    return false;
+  };
+  bool Changed = false;
+  for (MachineInstr &MI : llvm::make_early_inc_range(llvm::reverse(MBB))) {
+    if (MI.isDebugInstr())
+      continue;
+    if (dpStoreValueReg(MI.getOpcode()) && MI.getOperand(0).isReg() && MI.getOperand(0).getReg().isPhysical()) {
+      Register Slot = MI.getOperand(0).getReg();
+      // A direct-page register, or one byte of a 16-bit one (the bytes are
+      // in no register class of their own).
+      bool Imaginary = MC6809::Imag8RegClass.contains(Slot) || MC6809::Imag16RegClass.contains(Slot);
+      for (MCSuperRegIterator SI(Slot, &TRI); SI.isValid() && !Imaginary; ++SI)
+        Imaginary = MC6809::Imag16RegClass.contains(*SI);
+      if (Imaginary && !AnyLive(Slot) && !AnyLive(MC6809::N) && !AnyLive(MC6809::Z) && !AnyLive(MC6809::V)) {
+        MI.eraseFromParent();
+        ++NumDeadDPStores;
+        Changed = true;
+        continue;
+      }
+    }
+    Live.stepBackward(MI);
   }
   return Changed;
 }

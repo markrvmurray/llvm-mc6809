@@ -1,0 +1,127 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# MC6809LateOptimization::elideDeadDPStore drops a store to a direct-page
+# register that nothing reads before the register is written again, or before
+# the end of a block it is not live out of. Its N, Z and V must be dead too.
+
+# A chain computed in D that stores every step to the same register: only the
+# last store is read.
+# CHECK-LABEL: name: overwritten_before_read
+# CHECK:      LDDd $rs0
+# CHECK-NEXT: ADDDd $rs1
+# CHECK-NEXT: LSRAa
+# CHECK-NEXT: RORBa
+# CHECK-NEXT: STDd undef $rs2
+# CHECK-NEXT: LDXd killed $rs2
+# CHECK-NEXT: RTSr
+---
+name: overwritten_before_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rs0, $rs1
+    LDDd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq
+    STDd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs2
+    ADDDd $rs1, implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit $ad
+    STDd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs2
+    LSRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $c, implicit $aa
+    RORBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $c, implicit $ab, implicit $c
+    STDd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs2
+    LDXd killed $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# Never read at all: the block ends and the register is not live out.
+# CHECK-LABEL: name: dead_at_block_end
+# CHECK:      bb.0:
+# CHECK-NOT:  STDd
+# CHECK:      RTSr implicit $ad
+---
+name: dead_at_block_end
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    RTSr implicit $ad
+...
+
+# Negative: live out to a successor that reads it.
+# CHECK-LABEL: name: live_out
+# CHECK:      STDd undef $rs0
+---
+name: live_out
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $ad
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs0
+
+  bb.1:
+    liveins: $rs0
+    LDXd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# Negative: one byte of it is read before the next whole store.
+# CHECK-LABEL: name: one_byte_read
+# CHECK:      STDd undef $rs0
+# CHECK-NEXT: LDAd $rs0lo
+# CHECK-NEXT: STDd undef $rs0
+---
+name: one_byte_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    LDAd $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs0
+    LDXd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# A byte store to one half, with the other half's store, both overwritten by
+# a whole store: both go.
+# CHECK-LABEL: name: byte_stores_overwritten
+# CHECK:      bb.0:
+# CHECK-NOT:  STBd
+# CHECK-NOT:  STAd
+# CHECK:      STDd undef $rs0
+# CHECK-NEXT: LDXd killed $rs0
+---
+name: byte_stores_overwritten
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad
+    STBd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab, implicit-def $rs0lo
+    STAd undef $rs0hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $aa, implicit-def $rs0hi
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs0
+    LDXd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# Negative: the store is dead but the branch reads the Z it set.
+# CHECK-LABEL: name: flags_read
+# CHECK:      STDd undef $rs0
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: flags_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ad
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    Bbc_OnlyZ 6, %bb.2, implicit $z
+
+  bb.1:
+    liveins: $ad
+    RTSr implicit $ad
+
+  bb.2:
+    liveins: $ad
+    RTSr implicit $ad
+...
