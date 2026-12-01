@@ -28,12 +28,25 @@ tag with no section here is not published.
   now `ldd <__rs0` and `addd 8,s`, and the low half of a 32-bit add or
   subtract is one `addd` or `subd` whose carry the high half takes.
 
+* **Wide arithmetic a word at a time.** A 32- or 64-bit add or subtract
+  computed every byte of the result before storing any of it, so the low
+  word's bytes had to be put aside while the high word was worked out.
+  Each word is now loaded, computed and stored before the next is touched,
+  with the carry passing between them: `p->n--` on a 32-bit field went from
+  twenty instructions to `ldd 2,x ; addd #-1 ; std 2,x ; ldd ,x ; adcb #-1 ;
+  adca #-1 ; std ,x`.
+* **D saved less often.** A value kept in a direct-page register is now
+  tested, compared with a constant and stepped by a constant in a free index
+  register (`ldx <__rs3 ; leax 1,x ; stx <__rs3 ; cmpx #1024`) where D used
+  to be pushed and pulled round each of those; on the 6309 W is stored to
+  such a register directly. The 6809 C library has 316 of these push-and-
+  pull pairs where 1.1.0 had 576.
+
 Measured on a sample of five of the bench's levels, against 1.1.0: the 6809
-C library at `-Os` is 3.1% smaller (151,188 to 146,515 bytes of text), and
-the test suite takes 1.1-1.6% fewer cycles at `-O2`, `-Os` and `-Og` and 4.9%
-fewer at `-O0`. The 6309, which leans on these registers much less, gains
-0.9% in size and 0.1% in speed. Figures for every level come with the
-release.
+C library at `-Os` is 5.1% smaller (151,188 to 143,501 bytes of text), and
+the test suite takes 5.4-5.8% fewer cycles at `-O0`, `-O2`, `-Os` and `-Og`.
+The 6309, which leans on these registers much less, gains 1.7% in size and
+0.5% in speed. Figures for every level come with the release.
 
 ### Corrections to 1.1.0
 
