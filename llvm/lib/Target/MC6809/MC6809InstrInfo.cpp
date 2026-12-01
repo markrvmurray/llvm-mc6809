@@ -1598,14 +1598,21 @@ void MC6809InstrInfo::copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::ite
     MachineFunction &MF = *MBB.getParent();
     if (needsMaterialization(DestReg) && !needsMaterialization(SrcReg)) {
       // Real → Imaginary: store to the direct-page slot.
-      if (MC6809::Imag16RegClass.contains(DestReg) && (SrcReg == MC6809::IX || SrcReg == MC6809::IY || SrcReg == MC6809::SU || SrcReg == MC6809::SS)) {
-        // INDEX/STACK → Imag16: store the source register directly to the
-        // direct-page slot using STX/STY/STU/STS. Avoids the TFR-to-D + STD
-        // sequence that would clobber AA/AB and silently corrupt anything
-        // live there (e.g. an outgoing call argument being prepared by
-        // CallLowering for an indirect call via __rs7).
+      if (MC6809::Imag16RegClass.contains(DestReg) && (SrcReg == MC6809::IX || SrcReg == MC6809::IY || SrcReg == MC6809::SU || SrcReg == MC6809::SS || SrcReg == MC6809::AW)) {
+        // INDEX/STACK/AW → Imag16: store the source register directly to
+        // the direct-page slot using STX/STY/STU/STS/STW. Avoids the
+        // TFR-to-D + STD sequence that would clobber AA/AB and silently
+        // corrupt anything live there (e.g. an outgoing call argument being
+        // prepared by CallLowering for an indirect call via __rs7) -- or,
+        // with D saved round it, cost a push and a pull: W went that way
+        // (`pshs d ; tfr w,d ; std <__rs0 ; puls d`) though it stores as
+        // directly as the others. AW is HD6309-only and never a copy source
+        // on the 6809, as for the load below.
         unsigned Opc;
         switch (SrcReg) {
+        case MC6809::AW:
+          Opc = MC6809::STWd;
+          break;
         case MC6809::IX:
           Opc = MC6809::STXd;
           break;
@@ -1622,8 +1629,9 @@ void MC6809InstrInfo::copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::ite
           llvm_unreachable("unreachable");
         }
         Builder.buildInstr(Opc).addReg(DestReg, RegState::Undef).addReg(DestReg, RegState::ImplicitDefine);
-      } else if ((SrcReg == MC6809::AA || SrcReg == MC6809::AB) && (MC6809::Imag8RegClass.contains(DestReg) || isImag16ByteSubReg(DestReg))) {
-        // A or B -> a direct-page byte: store it from where it is. Staging
+      } else if ((SrcReg == MC6809::AA || SrcReg == MC6809::AB || SrcReg == MC6809::AE || SrcReg == MC6809::AF) && (MC6809::Imag8RegClass.contains(DestReg) || isImag16ByteSubReg(DestReg))) {
+        // A or B (E or F on the 6309) -> a direct-page byte: store it from
+        // where it is. Staging
         // through the accumulator the destination is usually loaded into
         // would move it to the other half first and save that half around
         // the move.
@@ -3494,6 +3502,17 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
     int64_t SOff = ReadOff(1);
     Register DBase = MI.getOperand(2).getReg();
     int64_t DOff = ReadOff(3);
+    // With D live, an index register that is free carries the words as
+    // well and needs no saving.
+    if (stagingRegLiveAcross(*MI.getParent(), std::next(MI.getIterator()), MC6809::AD, *MI.getMF()->getSubtarget().getRegisterInfo()))
+      if (Register Transit = freeTransitIndex(MI, Register())) {
+        for (int64_t Word : {0, 2}) {
+          Builder.buildInstr(getLoadIdxOpcode(Transit, SOff + Word)).addDef(Transit, RegState::Implicit).addImm(SOff + Word).addReg(SBase);
+          Builder.buildInstr(getStoreIdxOpcode(Transit, DOff + Word)).addImm(DOff + Word).addReg(DBase);
+        }
+        MI.eraseFromParent();
+        return true;
+      }
     unsigned StagePushed = pushStagingReg(Builder, MC6809::AD);
     int64_t SAdj = (SBase == MC6809::SS) ? StagePushed : 0;
     int64_t DAdj = (DBase == MC6809::SS) ? StagePushed : 0;

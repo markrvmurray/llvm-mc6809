@@ -1,0 +1,57 @@
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=mc6809-expand-pseudos -verify-machineinstrs -o - %s | FileCheck %s
+
+# W copied to a direct-page register is one STW. It used to go by way of D
+# (`tfr w,d ; std <__rs0`), with D pushed and pulled round it when live.
+# CHECK-LABEL: name: w_to_direct_page
+# CHECK:      bb.0:
+# CHECK-NOT:  PSHSs
+# CHECK-NOT:  TFRp
+# CHECK:      STWd undef $rs0, {{.*}}implicit-def $rs0
+# CHECK-NEXT: RTSr
+---
+name: w_to_direct_page
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $aw
+    $rs0 = COPY $aw
+    RTSr implicit $rs0, implicit $ad
+...
+
+# A 32-bit value copied from one stack slot to another, with D live: X is
+# free and carries the two words, so D needs no saving.
+# CHECK-LABEL: name: slot_copy_through_index
+# CHECK:      bb.0:
+# CHECK-NOT:  PSHSs
+# CHECK:      LDXi_o8 8, $ss
+# CHECK-NEXT: STXi_o8 2, $ss
+# CHECK-NEXT: LDXi_o8 10, $ss
+# CHECK-NEXT: STXi_o8 4, $ss
+# CHECK-NOT:  PULSs
+# CHECK:      RTSr
+---
+name: slot_copy_through_index
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $ss
+    Store_i32_SlotToMem $ss, 8, $ss, 2, implicit-def dead $nz, implicit-def dead $v
+    $ix = COPY $ad
+    RTSr implicit $ix
+...
+
+# Negative: X, Y and U are all live across the copy, so D is saved as
+# before.
+# CHECK-LABEL: name: slot_copy_no_free_register
+# CHECK:      PSHSs
+# CHECK:      LDDi_o8 10, $ss
+# CHECK:      $ad = PULSs
+---
+name: slot_copy_no_free_register
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $ix, $iy, $su, $ss
+    Store_i32_SlotToMem $ss, 8, $ss, 2, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ix, implicit $ad, implicit $iy, implicit $su
+...
