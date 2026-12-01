@@ -198,3 +198,172 @@ body: |
   bb.2:
     RTSr
 ...
+
+# A constant loaded between the value and its test: the load moves ahead of
+# the producer, whose flags then reach the branch, and the test goes.
+# CHECK-LABEL: name: constant_between
+# CHECK:      LDAi_o5 5, $ix
+# CHECK-NEXT: LDBi8 7,
+# CHECK-NEXT: ANDAi8 16,
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: constant_between
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix
+    LDAi_o5 5, $ix, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    ANDAi8 16, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $aa
+    LDBi8 7, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    TSTAa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $aa
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+  bb.1:
+    liveins: $ab
+    RTSr implicit $ab
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+
+# Two loads keep their order. The store is the producer for the register it
+# stores.
+# CHECK-LABEL: name: constant_pair_between
+# CHECK:      CLRAa
+# CHECK-NEXT: CLRBa
+# CHECK-NEXT: STXi_o0 $iy
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: constant_pair_between
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix, $iy
+    STXi_o0 $iy, implicit $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CMPXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+  bb.1:
+    liveins: $ad
+    RTSr implicit $ad
+  bb.2:
+    liveins: $ad
+    RTSr implicit $ad
+...
+
+# A compare of U with zero is redundant after a load of U.
+# CHECK-LABEL: name: compare_u_with_zero
+# CHECK:      LDUi_o5 4, $ss
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: compare_u_with_zero
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ss
+    LDUi_o5 4, $ss, implicit-def $su, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    CMPUi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $su
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# Negative: the producer addresses through the register the constant goes
+# into, so the load cannot move ahead of it.
+# CHECK-LABEL: name: negative_constant_register_read
+# CHECK:      STXi_o0 $iy
+# CHECK-NEXT: LDYi16 0
+# CHECK-NEXT: CMPXi16 0
+---
+name: negative_constant_register_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix, $iy
+    STXi_o0 $iy, implicit $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    LDYi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $iy
+    CMPXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# Negative: the producer reads the carry, which a clear ahead of it would
+# reset.
+# CHECK-LABEL: name: negative_clear_resets_carry_read
+# CHECK:      ADCAi8 0
+# CHECK-NEXT: CLRBa
+# CHECK-NEXT: TSTAa
+---
+name: negative_clear_resets_carry_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $aa, $c
+    ADCAi8 0, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa, implicit $c
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    TSTAa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $aa
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# Negative: the add sets the carry and the clear resets it; the successor
+# reads it, so the clear cannot go ahead of the add.
+# CHECK-LABEL: name: negative_carry_read_after
+# CHECK:      ADDAi8 1
+# CHECK-NEXT: CLRBa
+# CHECK-NEXT: TSTAa
+---
+name: negative_carry_read_after
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $aa, $ix
+    ADDAi8 1, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    TSTAa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $aa
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+  bb.1:
+    liveins: $c, $ix
+    ROLi_o0 $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $c
+    RTSr
+  bb.2:
+    liveins: $c, $ix
+    ROLi_o0 $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $c
+    RTSr
+...
+
+# The same with the carry not read: the clear moves.
+# CHECK-LABEL: name: carry_dead_after
+# CHECK:      CLRBa
+# CHECK-NEXT: ADDAi8 1
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: carry_dead_after
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $aa
+    ADDAi8 1, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    TSTAa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $aa
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...

@@ -53,6 +53,7 @@ STATISTIC(NumPostIncLeaAfter, "op ,r; lea r k,r folded to op ,r+");
 STATISTIC(NumWalkingCompare, "Successor pointer steps folded into a walking compare");
 STATISTIC(NumWalkingCompensation, "Compensating lea inserted on the taken path of a walking compare");
 STATISTIC(NumDiamondHoist, "Diamond false-arm loads hoisted");
+STATISTIC(NumConstantsHoisted, "Constant loads moved ahead of a flag producer to free its flags");
 STATISTIC(NumConstantReloadsElided, "Loads of a constant the register already holds removed");
 STATISTIC(NumConstantLoadsNarrowed, "16-bit constant loads narrowed to the byte that differs");
 
@@ -769,6 +770,17 @@ bool MC6809LateOptimization::formPostIncrement(MachineBasicBlock &MBB) const {
 // redundant for branches that test Z and/or N alone — EQ/NE (Z) and MI/PL
 // (N). Conditions that consult V (signed GE/LT/GT/LE, VS/VC) or C
 // (HI/LS/CC/CS) are NOT safe and are left untouched.
+//
+// A constant wanted after the branch (a return value, a phi's input) is
+// loaded at the end of the block, between the value and its test:
+//     anda #16 ; ldb #7 ; tsta ; beq
+// The load destroys the flags the value set, which is the only reason the
+// test is there. When nothing from the producer on touches the constant's
+// register, the load moves ahead of the producer and the test goes:
+//     ldb #7 ; anda #16 ; beq
+static bool flagDeadAfter(MachineBasicBlock &MBB, MachineInstr &MI, Register F, const TargetRegisterInfo &TRI);
+static Register constantLoadReg(const MachineInstr &MI);
+
 bool MC6809LateOptimization::elideCompareZero(MachineBasicBlock &MBB) const {
   const auto &TRI = *MBB.getParent()->getSubtarget().getRegisterInfo();
   bool Changed = false;
@@ -791,6 +803,9 @@ bool MC6809LateOptimization::elideCompareZero(MachineBasicBlock &MBB) const {
       break;
     case MC6809::CMPYi16:
       CmpReg = MC6809::IY;
+      break;
+    case MC6809::CMPUi16:
+      CmpReg = MC6809::SU;
       break;
     case MC6809::TSTAa:
       CmpReg = MC6809::AA;
@@ -833,9 +848,18 @@ bool MC6809LateOptimization::elideCompareZero(MachineBasicBlock &MBB) const {
     //   addd #-1 ; tfr y,x ; tstd   (the tfr touches neither flags nor AD).
     // A skipped instruction that rewrites CmpReg would leave the producer's
     // flags stale for the value the compare tests, so bail in that case.
+    // Constant loads into other registers are stepped over as well, to be
+    // moved ahead of the producer if the compare turns out to be redundant.
     MachineInstr *Producer = nullptr;
+    SmallVector<MachineInstr *, 2> Consts;
     for (auto PIt = MI.getIterator(); PIt != MBB.begin();) {
       MachineInstr &P = *--PIt;
+      if (P.isDebugInstr())
+        continue;
+      if (Register KR = constantLoadReg(P); KR && !TRI.regsOverlap(KR, CmpReg)) {
+        Consts.push_back(&P);
+        continue;
+      }
       if (ModifiesFlags(P)) {
         Producer = &P;
         break;
@@ -844,6 +868,27 @@ bool MC6809LateOptimization::elideCompareZero(MachineBasicBlock &MBB) const {
         break;
     }
     if (!Producer)
+      continue;
+    // Each load must be free to move up to the producer: nothing from there
+    // to the load reads or writes its register, or reads the carry a clear
+    // would reset. If a clear moves ahead of something that sets the carry,
+    // the carry after the test is no longer the clear's, so it must be dead.
+    bool CanMove = true;
+    for (MachineInstr *K : Consts) {
+      Register KR = constantLoadReg(*K);
+      bool SetsC = K->modifiesRegister(MC6809::C, &TRI);
+      bool CrossesC = false;
+      for (auto It = Producer->getIterator(); &*It != K && CanMove; ++It) {
+        if (It->isDebugInstr())
+          continue;
+        if (It->readsRegister(KR, &TRI) || It->modifiesRegister(KR, &TRI) || (SetsC && It->readsRegister(MC6809::C, &TRI)))
+          CanMove = false;
+        CrossesC |= It->modifiesRegister(MC6809::C, &TRI);
+      }
+      if (CanMove && SetsC && CrossesC && !flagDeadAfter(MBB, MI, MC6809::C, TRI))
+        CanMove = false;
+    }
+    if (!CanMove)
       continue;
 
     // The producer's N/Z must describe EXACTLY the compared register, at its
@@ -945,6 +990,12 @@ bool MC6809LateOptimization::elideCompareZero(MachineBasicBlock &MBB) const {
     for (MachineOperand &MO : Producer->operands())
       if (MO.isReg() && MO.isDef() && (MO.getReg() == MC6809::N || MO.getReg() == MC6809::Z || MO.getReg() == MC6809::NZ || MO.getReg() == MC6809::V))
         MO.setIsDead(false);
+
+    // The loads were found last first; moved in that order, each to just
+    // ahead of the producer, they end in the order they had.
+    for (MachineInstr *K : reverse(Consts))
+      MBB.splice(Producer->getIterator(), &MBB, K->getIterator());
+    NumConstantsHoisted += Consts.size();
 
     MI.eraseFromParent();
     ++NumCompareZeroElided;
@@ -1751,6 +1802,11 @@ static std::optional<ConstantLoad> constantLoadOf(const MachineInstr &MI) {
   if (MI.getNumExplicitOperands() != 1 || !MI.getOperand(0).isImm())
     return std::nullopt;
   return ConstantLoad{R, uint32_t(MI.getOperand(0).getImm())};
+}
+
+static Register constantLoadReg(const MachineInstr &MI) {
+  auto L = constantLoadOf(MI);
+  return L ? L->Reg : Register();
 }
 
 // The followed registers MI writes, as a mask. An index register is written
