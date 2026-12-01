@@ -33,6 +33,42 @@ has had much less testing than the others, and cannot run what it builds.
 No linker script, no include path, no cross-file. Add `-mcpu=hd6309` for
 the 6309, and the right library variant is chosen for you.
 
+### What the code looks like
+
+```c
+/* Upper-case a string in place. */
+void upcase(char *s)
+{
+    for (; *s; s++)
+        if (*s >= 'a' && *s <= 'z')
+            *s -= 'a' - 'A';
+}
+```
+
+`mc6809-clang -Os -S upcase.c` gives this, 24 bytes, the same for the 6309
+(the labels are renamed and the comments added; the instructions are as
+emitted):
+
+```asm
+upcase:                         ; s arrives in X
+        ldb     ,x              ; the first character
+        beq     done            ; an empty string
+loop:   tfr     b,a
+        adda    #-97            ; c - 'a' ...
+        cmpa    #26             ; ... below 26, unsigned: one test for 'a'..'z'
+        bhs     next
+        addb    #-32            ; to upper case
+        stb     ,x
+next:   ldb     1,x             ; the next character
+        leax    1,x
+        tstb
+        bne     loop
+done:   rts
+```
+
+The two comparisons in the source have become one: subtracting `'a'` and
+comparing unsigned rejects everything below `'a'` and above `'z'` at once.
+
 ### What is in the box
 
 * **Three targets** — bare metal ELF, OS-9 program modules, and Disk
