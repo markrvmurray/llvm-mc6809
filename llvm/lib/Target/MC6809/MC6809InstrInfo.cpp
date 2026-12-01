@@ -4342,6 +4342,26 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
   case MC6809::CompareBranch_i8_Sym:  // static-stack siblings
   case MC6809::CompareBranch_i16_Sym:
   case MC6809::CompareBranch_ptr_Sym:
+    // A 16-bit direct-page value tested, or compared with a constant: put
+    // it in a free X, U or Y and compare it there, as the unfused Test and
+    // Compare do. (The staging below pushes D before the fused pseudo is
+    // split, so their own choice of a free register never got a say here.)
+    // The index-domain compare-and-branch is the same instruction on an
+    // index register, and a test is a compare with zero.
+    if ((MI.getOpcode() == MC6809::TestBranch_i16_Reg || MI.getOpcode() == MC6809::CompareBranch_i16_Imm || MI.getOpcode() == MC6809::CompareBranch_ptr_Imm) && MI.getOperand(1).isReg() && MC6809::Imag16RegClass.contains(MI.getOperand(1).getReg()))
+      if (Register Transit = freeTransitIndex(MI, Register())) {
+        bool IsTest = MI.getOpcode() == MC6809::TestBranch_i16_Reg;
+        Builder.buildInstr(transitLoadDP(Transit)).addDef(Transit, RegState::Implicit).addReg(MI.getOperand(1).getReg());
+        auto New = Builder.buildInstr(MC6809::CompareBranch_ptr_Imm).add(MI.getOperand(0)).addReg(Transit, RegState::Kill);
+        if (IsTest)
+          New.addImm(0);
+        else
+          New.add(MI.getOperand(2));
+        New.add(MI.getOperand(IsTest ? 2 : 3));
+        MI.eraseFromParent();
+        ExpansionMI = &*New;
+        return expandPostRAPseudoImpl(*New);
+      }
     wrapStagedCCSources(MI, [&] { expandFusedCompareBranch(Builder, MI); });
     break;
   case MC6809::CompareBranch_i32_Imm: {

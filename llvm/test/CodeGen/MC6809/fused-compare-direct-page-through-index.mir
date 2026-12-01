@@ -1,0 +1,81 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-expand-pseudos -run-pass=mc6809-expand-pseudos -verify-machineinstrs -o - %s | FileCheck %s
+
+# A 16-bit direct-page register tested, or compared with a constant, by a
+# fused compare-and-branch while D is live. The value goes into a free index
+# register and is compared there; D is not pushed and pulled round it.
+
+# CHECK-LABEL: name: compare_with_constant
+# CHECK:      bb.0:
+# CHECK-NOT:  PSHSs
+# CHECK:      LDXd $rs3
+# CHECK-NEXT: CMPXi16 1024
+# CHECK-NEXT: Bbc_OnlyZ 7, %bb.1
+---
+name: compare_with_constant
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ad, $rs3
+    CompareBranch_i16_Imm 7, renamable $rs3, 1024, %bb.1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.2
+
+  bb.1:
+    liveins: $ad
+    RTSr implicit $ad
+
+  bb.2:
+    liveins: $ad
+    RTSr implicit $ad
+...
+
+# A test is a compare with zero. (The late pass then drops the compare:
+# LDX has set N and Z and cleared V.)
+# CHECK-LABEL: name: test_for_zero
+# CHECK:      bb.0:
+# CHECK-NOT:  PSHSs
+# CHECK:      LDXd $rs0
+# CHECK-NEXT: CMPXi16 0
+# CHECK-NEXT: Bbc_OnlyZ 7, %bb.1
+---
+name: test_for_zero
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ad, $rs0
+    TestBranch_i16_Reg 7, renamable $rs0, %bb.1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.2
+
+  bb.1:
+    liveins: $ad
+    RTSr implicit $ad
+
+  bb.2:
+    liveins: $ad
+    RTSr implicit $ad
+...
+
+# Negative: X, Y and U are live too, so D is saved round the compare.
+# CHECK-LABEL: name: no_free_register
+# CHECK:      PSHSs
+# CHECK:      CMPDi16 1024
+# CHECK:      $ad = PULSs
+---
+name: no_free_register
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ad, $ix, $iy, $su, $rs3
+    CompareBranch_i16_Imm 7, renamable $rs3, 1024, %bb.1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.2
+
+  bb.1:
+    liveins: $ad, $ix, $iy, $su
+    RTSr implicit $ad, implicit $ix, implicit $iy, implicit $su
+
+  bb.2:
+    liveins: $ad, $ix, $iy, $su
+    RTSr implicit $ad, implicit $ix, implicit $iy, implicit $su
+...
