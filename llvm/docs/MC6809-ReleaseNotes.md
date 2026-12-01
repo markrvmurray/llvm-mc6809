@@ -22,13 +22,18 @@ tag with no section here is not published.
   Stores that nothing reads are now deleted, reloads of what a register
   still holds are dropped, and a value moved between D and an index register
   through such a register is transferred (`tfr x,d`).
+* **16-bit instructions where two byte ones stood.** A 16-bit value in two
+  adjacent bytes was often loaded, stored, added or subtracted a byte at a
+  time: `ldb <__rs0lo ; lda <__rs0hi`, `addb 9,s ; adca 8,s`. Those pairs are
+  now `ldd <__rs0` and `addd 8,s`, and the low half of a 32-bit add or
+  subtract is one `addd` or `subd` whose carry the high half takes.
 
 Measured on a sample of five of the bench's levels, against 1.1.0: the 6809
-C library at `-Os` is 2.4% smaller (151,188 to 147,590 bytes of text), and
-the test suite takes 0.8-1.2% fewer cycles at `-O2`, `-Os` and `-Og` and 4.3%
+C library at `-Os` is 3.1% smaller (151,188 to 146,515 bytes of text), and
+the test suite takes 1.1-1.6% fewer cycles at `-O2`, `-Os` and `-Og` and 4.9%
 fewer at `-O0`. The 6309, which leans on these registers much less, gains
-0.7% in size and nothing to speak of in speed. Figures for every level
-come with the release.
+0.9% in size and 0.1% in speed. Figures for every level come with the
+release.
 
 ### Corrections to 1.1.0
 
