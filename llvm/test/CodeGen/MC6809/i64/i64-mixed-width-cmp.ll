@@ -24,7 +24,6 @@ define i1 @eq_i64_sext_i32(i64 %a, i32 %b) {
 ; O0-NEXT:    std <__rs3
 ; O0-NEXT:    ldd 33,s
 ; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    cmpb #0
 ; O0-NEXT:    blt .LBB0_2

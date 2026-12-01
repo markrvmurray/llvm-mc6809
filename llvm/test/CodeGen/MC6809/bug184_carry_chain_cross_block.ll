@@ -89,7 +89,6 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:    lbsr __mulsi3
 ; CHECK-NEXT:    ldd 2,y
 ; CHECK-NEXT:    std <__rs0
-; CHECK-NEXT:    ldb <__rs0lo
 ; CHECK-NEXT:    stb 20,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    lda <__rs0hi
 ; CHECK-NEXT:    ldb 20,s ; 1-byte Folded Reload
@@ -119,8 +118,6 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:  ; %bb.5: ; %exit
 ; CHECK-NEXT:    ldd #0
 ; CHECK-NEXT:    std <__rs0
-; CHECK-NEXT:    ldb <__rs0lo
-; CHECK-NEXT:    lda <__rs0hi
 ; CHECK-NEXT:    sta 19,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    ldx 8,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    stx <__rs1

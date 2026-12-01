@@ -128,3 +128,81 @@ body: |
     LDBd $rc0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
     RTSr implicit $ad
 ...
+
+# D stored to a slot, then the slot's two bytes loaded back into B and A:
+# they are D's own bytes, so both loads go. The store's killed use of D is
+# cleared so D stays live to the add.
+# CHECK-LABEL: name: byte_reloads_of_stored_word
+# CHECK:      STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad
+# CHECK-NEXT: ADDDi16 1
+# CHECK-NEXT: RTSr implicit $ad
+---
+name: byte_reloads_of_stored_word
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs0
+    LDBd $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    LDAd killed $rs0hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    ADDDi16 1, implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit killed $ad
+    RTSr implicit $ad
+...
+
+# Negative: the byte goes to the other half of D (A takes the low byte), so
+# it is a real move.
+# CHECK-LABEL: name: byte_reload_into_other_half
+# CHECK:      STDd undef $rs0
+# CHECK-NEXT: LDAd killed $rs0lo
+---
+name: byte_reload_into_other_half
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs0
+    LDAd killed $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    RTSr implicit $aa
+...
+
+# Negative: the branch reads the byte load's Z. The store left Z for the
+# whole word, which is not the byte's, so the load stays.
+# CHECK-LABEL: name: byte_reload_flags_read
+# CHECK:      STDd undef $rs0
+# CHECK-NEXT: LDBd killed $rs0lo
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: byte_reload_flags_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ad
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs0
+    LDBd killed $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    Bbc_OnlyZ 6, %bb.2, implicit $z
+
+  bb.1:
+    liveins: $ab
+    RTSr implicit $ab
+
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+
+# Negative: D changed after the store, so its bytes are no longer the slot's.
+# CHECK-LABEL: name: byte_reload_after_holder_changed
+# CHECK:      ADDDi16 1
+# CHECK-NEXT: LDBd killed $rs0lo
+---
+name: byte_reload_after_holder_changed
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs0
+    ADDDi16 1, implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit undef $ad
+    LDBd killed $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    RTSr implicit $ab
+...

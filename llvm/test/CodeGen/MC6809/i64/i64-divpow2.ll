@@ -127,8 +127,6 @@ define i64 @sdiv_i64_2(i64 %x) {
 ; O2-NEXT:    sta 12,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd 48,s
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldb <__rs0lo
-; O2-NEXT:    lda <__rs0hi
 ; O2-NEXT:    adcb 27,s
 ; O2-NEXT:    stb 11,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 26,s

@@ -18,7 +18,6 @@ define i64 @neg_i64(i64 %x) {
 ; O0-NEXT:    leas -8,s
 ; O0-NEXT:    ldd #0
 ; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 7,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 4,s ; 1-byte Folded Spill
@@ -251,7 +250,6 @@ define i64 @double_neg(i64 %x) {
 ; O0-NEXT:    leas -16,s
 ; O0-NEXT:    ldd #0
 ; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    stb 9,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    stb 10,s ; 1-byte Folded Spill

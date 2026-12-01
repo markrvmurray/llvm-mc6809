@@ -38,6 +38,7 @@
 STATISTIC(NumCompareZeroElided, "Redundant compares with zero removed");
 STATISTIC(NumPullPushElided, "puls r; pshs r pairs removed where r is rewritten next");
 STATISTIC(NumDPReloadsElided, "Redundant direct-page reloads removed");
+STATISTIC(NumDPByteReloadsElided, "Direct-page byte reloads of a register's own byte removed");
 STATISTIC(NumLEAIntoLoad, "lea r,d; ld ,r folded to ld d,b");
 STATISTIC(NumMemoryRMW, "ld; op; st of one byte folded to a memory operation");
 STATISTIC(NumPostIncLeaAfter, "op ,r; lea r k,r folded to op ,r+");
@@ -1056,6 +1057,7 @@ static Register dpStoreValueReg(unsigned Opc) {
 // filled the slot:
 //     ldd <__rs0> ; std <__rs1> ; ldd <__rs0>   ->   ldd <__rs0> ; std <__rs1>
 //     addd #-1 ; std <__rs0> ; ldd <__rs0>      ->   addd #-1 ; std <__rs0>
+//     std <__rs0> ; ldb <__rs0lo> ; lda <__rs0hi>   ->   std <__rs0>
 // The store copies D out without disturbing D, so the reload is pure waste.
 // Which register holds which slot is MC6809ValueTracker's: a store naming an
 // overlapping imaginary register, or one whose footprint is not known to be
@@ -1124,6 +1126,31 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
           MC6809ValueTracker::clearKillsToPriorDef(MI, LoadReg, TRI);
           MI.eraseFromParent();
           ++NumDPReloadsElided;
+          Changed = true;
+          continue;
+        }
+      }
+      // One byte of a slot whose whole value a register holds, loaded into
+      // that register's own byte of it:
+      //     std <__rs0 ; ldb <__rs0lo ; lda <__rs0hi
+      // B and A already are those bytes. A byte load sets N and Z from the
+      // byte, not from the word the mirror's access left them for, so here
+      // the load's flags have to be dead.
+      if (!M) {
+        bool Held = false;
+        for (auto &E : T.entries()) {
+          const MC6809ValueTracker::Mirror &W = E.second;
+          if (!W.Reg.isValid() || !W.IsImaginary || E.first.Offset != 0 || !TRI.isSuperRegister(Slot, E.first.Base))
+            continue;
+          int InSlot = MC6809InstrInfo::getSubRegByteOffset(TRI, E.first.Base, Slot);
+          Held = InSlot >= 0 && W.Reg != LoadReg && MC6809InstrInfo::getSubRegByteOffset(TRI, W.Reg, LoadReg) == InSlot;
+          if (Held)
+            break;
+        }
+        if (Held && FlagsDeadAfter(MI)) {
+          MC6809ValueTracker::clearKillsToPriorDef(MI, LoadReg, TRI);
+          MI.eraseFromParent();
+          ++NumDPByteReloadsElided;
           Changed = true;
           continue;
         }

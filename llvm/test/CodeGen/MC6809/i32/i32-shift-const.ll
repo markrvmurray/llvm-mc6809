@@ -136,7 +136,6 @@ define i32 @shl_i32_8(i32 %x) {
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldd 4,s
 ; O0-NEXT:    std <__rs1
-; O0-NEXT:    ldb <__rs1lo
 ; O0-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O0-NEXT:    ldb <__rs1hi
 ; O0-NEXT:    lda <__rs0lo
@@ -577,7 +576,6 @@ define i32 @ashr_i32_8(i32 %x) {
 ; O0-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O0-NEXT:    sex
 ; O0-NEXT:    std <__rs0
-; O0-NEXT:    lda <__rs0hi
 ; O0-NEXT:    pshs d
 ; O0-NEXT:    ldb 4,s
 ; O0-NEXT:    lda 3,s
@@ -629,7 +627,6 @@ define i32 @ashr_i32_16(i32 %x) {
 ; O0:       ; %bb.0:
 ; O0-NEXT:    ldd 2,s
 ; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    sex
 ; O0-NEXT:    std <__rs1
