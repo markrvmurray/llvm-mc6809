@@ -24,8 +24,8 @@ target triple = "mc6809"
 define void @sext_i32_to_i64_then_store(ptr %out, i32 %x) {
 ; CHECK-LABEL: sext_i32_to_i64_then_store:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    leas -7,s
-; CHECK-NEXT:    ldd 9,s
+; CHECK-NEXT:    leas -1,s
+; CHECK-NEXT:    ldd 3,s
 ; CHECK-NEXT:    tfr a,b
 ; CHECK-NEXT:    cmpb #0
 ; CHECK-NEXT:    blt .LBB0_2
@@ -36,52 +36,28 @@ define void @sext_i32_to_i64_then_store(ptr %out, i32 %x) {
 ; CHECK-NEXT:    ldb #1
 ; CHECK-NEXT:  .LBB0_3:
 ; CHECK-NEXT:    negb
-; CHECK-NEXT:    clra
-; CHECK-NEXT:    suba 12,s
-; CHECK-NEXT:    sta 6,s ; 1-byte Folded Spill
+; CHECK-NEXT:    stb ,s ; 1-byte Folded Spill
+; CHECK-NEXT:    clrb
+; CHECK-NEXT:    subb 6,s
 ; CHECK-NEXT:    lda #0
-; CHECK-NEXT:    sbca 11,s
-; CHECK-NEXT:    sta 5,s ; 1-byte Folded Spill
-; CHECK-NEXT:    lda #0
-; CHECK-NEXT:    sbca 10,s
-; CHECK-NEXT:    sta 4,s ; 1-byte Folded Spill
-; CHECK-NEXT:    lda #0
-; CHECK-NEXT:    sbca 9,s
-; CHECK-NEXT:    sta 3,s ; 1-byte Folded Spill
-; CHECK-NEXT:    lda #0
-; CHECK-NEXT:    pshs b
-; CHECK-NEXT:    sbca ,s+
-; CHECK-NEXT:    sta 2,s ; 1-byte Folded Spill
-; CHECK-NEXT:    lda #0
-; CHECK-NEXT:    pshs b
-; CHECK-NEXT:    sbca ,s+
-; CHECK-NEXT:    sta 1,s ; 1-byte Folded Spill
-; CHECK-NEXT:    lda #0
-; CHECK-NEXT:    pshs b
-; CHECK-NEXT:    sbca ,s+
-; CHECK-NEXT:    sta ,s ; 1-byte Folded Spill
-; CHECK-NEXT:    lda #0
-; CHECK-NEXT:    pshs b
-; CHECK-NEXT:    sbca ,s+
-; CHECK-NEXT:    pshs d
-; CHECK-NEXT:    ldd 7,s ; 2-byte Folded Reload
-; CHECK-NEXT:    std <__rs0
-; CHECK-NEXT:    ldd 5,s ; 2-byte Folded Reload
-; CHECK-NEXT:    std <__rs1
-; CHECK-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; CHECK-NEXT:    std <__rs2
-; CHECK-NEXT:    puls d
-; CHECK-NEXT:    ldb 0,s
-; CHECK-NEXT:    pshs d
-; CHECK-NEXT:    ldd <__rs0
+; CHECK-NEXT:    sbca 5,s
 ; CHECK-NEXT:    std 6,x
-; CHECK-NEXT:    ldd <__rs1
+; CHECK-NEXT:    ldb #0
+; CHECK-NEXT:    sbcb 4,s
+; CHECK-NEXT:    lda #0
+; CHECK-NEXT:    sbca 3,s
 ; CHECK-NEXT:    std 4,x
-; CHECK-NEXT:    ldd <__rs2
+; CHECK-NEXT:    ldb #0
+; CHECK-NEXT:    sbcb ,s
+; CHECK-NEXT:    lda #0
+; CHECK-NEXT:    sbca ,s
 ; CHECK-NEXT:    std 2,x
-; CHECK-NEXT:    puls d
+; CHECK-NEXT:    ldb #0
+; CHECK-NEXT:    sbcb ,s
+; CHECK-NEXT:    lda #0
+; CHECK-NEXT:    sbca ,s
 ; CHECK-NEXT:    std ,x
-; CHECK-NEXT:    leas 7,s
+; CHECK-NEXT:    leas 1,s
 ; CHECK-NEXT:    rts
   %ext = sext i32 %x to i64
   %neg = sub nsw i64 0, %ext

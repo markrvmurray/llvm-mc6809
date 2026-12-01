@@ -45,8 +45,8 @@ define void @sext_i16_to_i32_then_store(ptr %out, i16 %x) {
 ; CHECK-LABEL: sext_i16_to_i32_then_store:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    pshs u
-; CHECK-NEXT:    leas -4,s
-; CHECK-NEXT:    ldu 8,s
+; CHECK-NEXT:    leas -1,s
+; CHECK-NEXT:    ldu 5,s
 ; CHECK-NEXT:    cmpu #0
 ; CHECK-NEXT:    blt .LBB0_2
 ; CHECK-NEXT:  ; %bb.1:
@@ -55,28 +55,20 @@ define void @sext_i16_to_i32_then_store(ptr %out, i16 %x) {
 ; CHECK-NEXT:  .LBB0_2:
 ; CHECK-NEXT:    ldb #1
 ; CHECK-NEXT:  .LBB0_3:
-; CHECK-NEXT:    tfr b,a
-; CHECK-NEXT:    anda #1
-; CHECK-NEXT:    nega
-; CHECK-NEXT:    sta ,s ; 1-byte Folded Spill
-; CHECK-NEXT:    clr 3,s ; 1-byte Folded Spill
+; CHECK-NEXT:    andb #1
+; CHECK-NEXT:    negb
+; CHECK-NEXT:    stb ,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    clrb
-; CHECK-NEXT:    subb 9,s
-; CHECK-NEXT:    stb 2,s ; 1-byte Folded Spill
+; CHECK-NEXT:    subb 6,s
+; CHECK-NEXT:    lda #0
+; CHECK-NEXT:    sbca 5,s
+; CHECK-NEXT:    std 2,x
 ; CHECK-NEXT:    ldb #0
-; CHECK-NEXT:    sbcb 8,s
-; CHECK-NEXT:    stb 1,s ; 1-byte Folded Spill
-; CHECK-NEXT:    ldb #0
-; CHECK-NEXT:    pshs a
-; CHECK-NEXT:    sbcb ,s+
-; CHECK-NEXT:    lda 3,s ; 1-byte Folded Reload
+; CHECK-NEXT:    sbcb ,s
+; CHECK-NEXT:    lda #0
 ; CHECK-NEXT:    sbca ,s
-; CHECK-NEXT:    sta 3,s ; 1-byte Folded Spill
-; CHECK-NEXT:    ldu 1,s ; 2-byte Folded Reload
-; CHECK-NEXT:    lda 3,s
-; CHECK-NEXT:    stu 2,x
 ; CHECK-NEXT:    std ,x
-; CHECK-NEXT:    leas 4,s
+; CHECK-NEXT:    leas 1,s
 ; CHECK-NEXT:    puls u,pc
   %ext = sext i16 %x to i32
   %neg = sub nsw i32 0, %ext

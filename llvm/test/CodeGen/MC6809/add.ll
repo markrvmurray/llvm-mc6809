@@ -720,50 +720,45 @@ define dso_local i32 @add_s_i32(i32 noundef %a, i32 noundef %b, i32 noundef %c, 
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    ldd <__rs1
 ; O1-NEXT:    addd 11,s
-; O1-NEXT:    std 1,s
-; O1-NEXT:    ldd <__rs0
-; O1-NEXT:    adcb 10,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs0lo
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs0hi
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 10,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 9,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 16,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 15,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 14,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 15,s
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 14,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 13,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 20,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 19,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 18,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 19,s
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 18,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 17,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 24,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 23,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 22,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
-; O1-NEXT:    adca 21,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    puls d
-; O1-NEXT:    ldb 0,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd <__rs0
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 23,s
 ; O1-NEXT:    std 2,x
-; O1-NEXT:    puls d
+; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb 22,s
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 21,s
 ; O1-NEXT:    std ,x
 ; O1-NEXT:    leas 3,s
 ; O1-NEXT:    rts
@@ -777,50 +772,45 @@ define dso_local i32 @add_s_i32(i32 noundef %a, i32 noundef %b, i32 noundef %c, 
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    addd 11,s
-; O2-NEXT:    std 1,s
-; O2-NEXT:    ldd <__rs0
-; O2-NEXT:    adcb 10,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs0lo
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs0hi
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 10,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 9,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 16,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 15,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 14,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 15,s
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 14,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 13,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 20,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 19,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 18,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 19,s
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 18,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 17,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 24,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 23,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 22,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    adca 21,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
-; O2-NEXT:    ldb ,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 23,s
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    puls d
+; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb 22,s
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 21,s
 ; O2-NEXT:    std ,x
 ; O2-NEXT:    leas 3,s
 ; O2-NEXT:    rts
@@ -834,50 +824,45 @@ define dso_local i32 @add_s_i32(i32 noundef %a, i32 noundef %b, i32 noundef %c, 
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    ldd <__rs1
 ; O3-NEXT:    addd 11,s
-; O3-NEXT:    std 1,s
-; O3-NEXT:    ldd <__rs0
-; O3-NEXT:    adcb 10,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs0lo
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs0hi
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 10,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 9,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 16,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 15,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 14,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 15,s
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 14,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 13,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 20,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 19,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 18,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 19,s
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 18,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 17,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 24,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 23,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 22,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
-; O3-NEXT:    adca 21,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    puls d
-; O3-NEXT:    ldb ,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd <__rs0
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 23,s
 ; O3-NEXT:    std 2,x
-; O3-NEXT:    puls d
+; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb 22,s
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 21,s
 ; O3-NEXT:    std ,x
 ; O3-NEXT:    leas 3,s
 ; O3-NEXT:    rts
@@ -1035,60 +1020,55 @@ define dso_local i32 @add_s_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    ldd <__rs1
 ; O1-NEXT:    addd 11,s
-; O1-NEXT:    std 1,s
-; O1-NEXT:    ldd <__rs0
-; O1-NEXT:    adcb 10,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs0lo
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs0hi
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 10,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 9,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 16,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 15,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 14,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 15,s
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 14,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 13,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 20,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 19,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 18,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 19,s
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 18,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 17,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 24,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 23,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 22,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 23,s
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 22,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 21,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb #93
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb #-86
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb #8
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
-; O1-NEXT:    adca #0
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    puls d
-; O1-NEXT:    ldb 0,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd <__rs0
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca #-86
 ; O1-NEXT:    std 2,x
-; O1-NEXT:    puls d
+; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb #8
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adca #0
 ; O1-NEXT:    std ,x
 ; O1-NEXT:    leas 3,s
 ; O1-NEXT:    rts
@@ -1102,60 +1082,55 @@ define dso_local i32 @add_s_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    addd 11,s
-; O2-NEXT:    std 1,s
-; O2-NEXT:    ldd <__rs0
-; O2-NEXT:    adcb 10,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs0lo
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs0hi
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 10,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 9,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 16,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 15,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 14,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 15,s
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 14,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 13,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 20,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 19,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 18,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 19,s
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 18,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 17,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 24,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 23,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 22,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 23,s
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 22,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 21,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb #93
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb #-86
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb #8
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    adca #0
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
-; O2-NEXT:    ldb ,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca #-86
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    puls d
+; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb #8
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adca #0
 ; O2-NEXT:    std ,x
 ; O2-NEXT:    leas 3,s
 ; O2-NEXT:    rts
@@ -1169,60 +1144,55 @@ define dso_local i32 @add_s_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    ldd <__rs1
 ; O3-NEXT:    addd 11,s
-; O3-NEXT:    std 1,s
-; O3-NEXT:    ldd <__rs0
-; O3-NEXT:    adcb 10,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs0lo
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs0hi
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 10,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 9,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 16,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 15,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 14,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 15,s
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 14,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 13,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 20,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 19,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 18,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 19,s
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 18,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 17,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 24,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 23,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 22,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 23,s
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 22,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 21,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb #93
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb #-86
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb #8
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
-; O3-NEXT:    adca #0
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    puls d
-; O3-NEXT:    ldb ,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd <__rs0
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca #-86
 ; O3-NEXT:    std 2,x
-; O3-NEXT:    puls d
+; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb #8
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adca #0
 ; O3-NEXT:    std ,x
 ; O3-NEXT:    leas 3,s
 ; O3-NEXT:    rts
@@ -1362,50 +1332,45 @@ define dso_local i32 @add_u_i32(i32 noundef %a, i32 noundef %b, i32 noundef %c, 
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    ldd <__rs1
 ; O1-NEXT:    addd 11,s
-; O1-NEXT:    std 1,s
-; O1-NEXT:    ldd <__rs0
-; O1-NEXT:    adcb 10,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs0lo
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs0hi
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 10,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 9,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 16,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 15,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 14,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 15,s
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 14,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 13,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 20,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 19,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 18,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 19,s
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 18,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 17,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 24,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 23,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 22,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
-; O1-NEXT:    adca 21,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    puls d
-; O1-NEXT:    ldb 0,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd <__rs0
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 23,s
 ; O1-NEXT:    std 2,x
-; O1-NEXT:    puls d
+; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb 22,s
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 21,s
 ; O1-NEXT:    std ,x
 ; O1-NEXT:    leas 3,s
 ; O1-NEXT:    rts
@@ -1419,50 +1384,45 @@ define dso_local i32 @add_u_i32(i32 noundef %a, i32 noundef %b, i32 noundef %c, 
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    addd 11,s
-; O2-NEXT:    std 1,s
-; O2-NEXT:    ldd <__rs0
-; O2-NEXT:    adcb 10,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs0lo
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs0hi
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 10,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 9,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 16,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 15,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 14,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 15,s
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 14,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 13,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 20,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 19,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 18,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 19,s
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 18,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 17,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 24,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 23,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 22,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    adca 21,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
-; O2-NEXT:    ldb ,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 23,s
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    puls d
+; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb 22,s
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 21,s
 ; O2-NEXT:    std ,x
 ; O2-NEXT:    leas 3,s
 ; O2-NEXT:    rts
@@ -1476,50 +1436,45 @@ define dso_local i32 @add_u_i32(i32 noundef %a, i32 noundef %b, i32 noundef %c, 
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    ldd <__rs1
 ; O3-NEXT:    addd 11,s
-; O3-NEXT:    std 1,s
-; O3-NEXT:    ldd <__rs0
-; O3-NEXT:    adcb 10,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs0lo
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs0hi
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 10,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 9,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 16,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 15,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 14,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 15,s
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 14,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 13,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 20,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 19,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 18,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 19,s
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 18,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 17,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 24,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 23,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 22,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
-; O3-NEXT:    adca 21,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    puls d
-; O3-NEXT:    ldb ,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd <__rs0
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 23,s
 ; O3-NEXT:    std 2,x
-; O3-NEXT:    puls d
+; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb 22,s
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 21,s
 ; O3-NEXT:    std ,x
 ; O3-NEXT:    leas 3,s
 ; O3-NEXT:    rts
@@ -1677,60 +1632,55 @@ define dso_local i32 @add_u_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    ldd <__rs1
 ; O1-NEXT:    addd 11,s
-; O1-NEXT:    std 1,s
-; O1-NEXT:    ldd <__rs0
-; O1-NEXT:    adcb 10,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs0lo
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs0hi
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 10,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 9,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 16,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 15,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 14,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 15,s
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 14,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 13,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 20,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 19,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 18,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 19,s
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 18,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 17,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 24,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 23,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 22,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 23,s
+; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 22,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 21,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb #-33
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb #-9
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb #126
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
-; O1-NEXT:    adca #0
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    puls d
-; O1-NEXT:    ldb 0,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd <__rs0
+; O1-NEXT:    lda ,s ; 1-byte Folded Reload
+; O1-NEXT:    adca #-9
 ; O1-NEXT:    std 2,x
-; O1-NEXT:    puls d
+; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb #126
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adca #0
 ; O1-NEXT:    std ,x
 ; O1-NEXT:    leas 3,s
 ; O1-NEXT:    rts
@@ -1744,60 +1694,55 @@ define dso_local i32 @add_u_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    addd 11,s
-; O2-NEXT:    std 1,s
-; O2-NEXT:    ldd <__rs0
-; O2-NEXT:    adcb 10,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs0lo
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs0hi
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 10,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 9,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 16,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 15,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 14,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 15,s
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 14,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 13,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 20,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 19,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 18,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 19,s
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 18,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 17,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 24,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 23,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 22,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 23,s
+; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 22,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 21,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb #-33
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb #-9
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb #126
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    adca #0
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
-; O2-NEXT:    ldb ,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    lda ,s ; 1-byte Folded Reload
+; O2-NEXT:    adca #-9
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    puls d
+; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb #126
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adca #0
 ; O2-NEXT:    std ,x
 ; O2-NEXT:    leas 3,s
 ; O2-NEXT:    rts
@@ -1811,60 +1756,55 @@ define dso_local i32 @add_u_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    ldd <__rs1
 ; O3-NEXT:    addd 11,s
-; O3-NEXT:    std 1,s
-; O3-NEXT:    ldd <__rs0
-; O3-NEXT:    adcb 10,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs0lo
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs0hi
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 10,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 9,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 16,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 15,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 14,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 15,s
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 14,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 13,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 20,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 19,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 18,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 19,s
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 18,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 17,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 24,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 23,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 22,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 23,s
+; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 22,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 21,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb #-33
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb #-9
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb #126
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
-; O3-NEXT:    adca #0
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 3,s ; 2-byte Folded Reload
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    puls d
-; O3-NEXT:    ldb ,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd <__rs0
+; O3-NEXT:    lda ,s ; 1-byte Folded Reload
+; O3-NEXT:    adca #-9
 ; O3-NEXT:    std 2,x
-; O3-NEXT:    puls d
+; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb #126
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adca #0
 ; O3-NEXT:    std ,x
 ; O3-NEXT:    leas 3,s
 ; O3-NEXT:    rts
@@ -2014,106 +1954,88 @@ define dso_local i64 @add_s_i64(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    ldd <__rs3
 ; O1-NEXT:    addd 16,s
-; O1-NEXT:    std 6,s
+; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
 ; O1-NEXT:    ldd <__rs2
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O1-NEXT:    adcb 15,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
+; O1-NEXT:    stb 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 14,s
-; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O1-NEXT:    ldd <__rs1
 ; O1-NEXT:    adcb 13,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
+; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    adca 12,s
-; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O1-NEXT:    ldd <__rs0
 ; O1-NEXT:    adcb 11,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
+; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O1-NEXT:    adca 10,s
-; O1-NEXT:    sta ,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O1-NEXT:    addb 33,s
-; O1-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 32,s
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 31,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 30,s
-; O1-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 29,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 28,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 27,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 26,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O1-NEXT:    addd 40,s
-; O1-NEXT:    std 6,s
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 39,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 38,s
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 37,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 36,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 35,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 34,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O1-NEXT:    addb 49,s
-; O1-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 48,s
-; O1-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 47,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    adca 46,s
 ; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 45,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 44,s
+; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
+; O1-NEXT:    addb 33,s
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 32,s
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 31,s
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 30,s
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 43,s
+; O1-NEXT:    adca 29,s
 ; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O1-NEXT:    lda ,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 42,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 8,s ; 2-byte Folded Reload
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O1-NEXT:    std <__rs1
-; O1-NEXT:    puls d
-; O1-NEXT:    pshs d
-; O1-NEXT:    tfr b,a
-; O1-NEXT:    ldb 5,s
-; O1-NEXT:    std <__rs2
-; O1-NEXT:    puls d
-; O1-NEXT:    ldb 2,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd <__rs0
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 28,s
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 27,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 26,s
+; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O1-NEXT:    addb 41,s
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 40,s
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 39,s
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 38,s
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 37,s
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 36,s
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 35,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 34,s
+; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O1-NEXT:    addb 49,s
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 48,s
 ; O1-NEXT:    std 6,x
-; O1-NEXT:    ldd <__rs1
+; O1-NEXT:    ldb 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb 47,s
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 46,s
 ; O1-NEXT:    std 4,x
-; O1-NEXT:    ldd <__rs2
+; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb 45,s
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 44,s
 ; O1-NEXT:    std 2,x
-; O1-NEXT:    puls d
+; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb 43,s
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 42,s
 ; O1-NEXT:    std ,x
 ; O1-NEXT:    leas 8,s
 ; O1-NEXT:    rts
@@ -2131,106 +2053,87 @@ define dso_local i64 @add_s_i64(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd <__rs3
 ; O2-NEXT:    addd 16,s
-; O2-NEXT:    std 6,s
+; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd <__rs2
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O2-NEXT:    adcb 15,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
+; O2-NEXT:    stb 6,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 14,s
-; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    adcb 13,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
+; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 12,s
-; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    adcb 11,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
+; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 10,s
-; O2-NEXT:    sta ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O2-NEXT:    addb 33,s
-; O2-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 32,s
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 31,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 30,s
-; O2-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 29,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 28,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 27,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 26,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O2-NEXT:    addd 40,s
-; O2-NEXT:    std 6,s
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 39,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 38,s
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 37,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 36,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 35,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 34,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O2-NEXT:    addb 49,s
-; O2-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 48,s
-; O2-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 47,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    adca 46,s
 ; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 45,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 44,s
+; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
+; O2-NEXT:    addb 33,s
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 32,s
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 31,s
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 30,s
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 43,s
+; O2-NEXT:    adca 29,s
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O2-NEXT:    lda ,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 42,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 8,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs1
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    tfr b,a
-; O2-NEXT:    ldb 5,s
-; O2-NEXT:    std <__rs2
-; O2-NEXT:    puls d
-; O2-NEXT:    ldb 2,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 28,s
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 27,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 26,s
+; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O2-NEXT:    addb 41,s
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 40,s
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 39,s
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 38,s
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 37,s
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 36,s
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 35,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 34,s
+; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O2-NEXT:    addb 49,s
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 48,s
 ; O2-NEXT:    std 6,x
-; O2-NEXT:    ldd <__rs1
+; O2-NEXT:    ldb 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb 47,s
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 46,s
 ; O2-NEXT:    std 4,x
-; O2-NEXT:    ldd <__rs2
+; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb 45,s
+; O2-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 44,s
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    puls d
+; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb 43,s
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 42,s
 ; O2-NEXT:    std ,x
 ; O2-NEXT:    leas 8,s
 ; O2-NEXT:    rts
@@ -2248,106 +2151,87 @@ define dso_local i64 @add_s_i64(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    ldd <__rs3
 ; O3-NEXT:    addd 16,s
-; O3-NEXT:    std 6,s
+; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
 ; O3-NEXT:    ldd <__rs2
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O3-NEXT:    adcb 15,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
+; O3-NEXT:    stb 6,s ; 1-byte Folded Spill
 ; O3-NEXT:    adca 14,s
-; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O3-NEXT:    ldd <__rs1
 ; O3-NEXT:    adcb 13,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
+; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    adca 12,s
-; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O3-NEXT:    ldd <__rs0
 ; O3-NEXT:    adcb 11,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
+; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O3-NEXT:    adca 10,s
-; O3-NEXT:    sta ,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O3-NEXT:    addb 33,s
-; O3-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 32,s
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 31,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 30,s
-; O3-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 29,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 28,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 27,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 26,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O3-NEXT:    addd 40,s
-; O3-NEXT:    std 6,s
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 39,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 38,s
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 37,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 36,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 35,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 34,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O3-NEXT:    addb 49,s
-; O3-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 48,s
-; O3-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 47,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    adca 46,s
 ; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 45,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 44,s
+; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
+; O3-NEXT:    addb 33,s
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 32,s
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 31,s
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 30,s
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 43,s
+; O3-NEXT:    adca 29,s
 ; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O3-NEXT:    lda ,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 42,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 8,s ; 2-byte Folded Reload
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O3-NEXT:    std <__rs1
-; O3-NEXT:    puls d
-; O3-NEXT:    pshs d
-; O3-NEXT:    tfr b,a
-; O3-NEXT:    ldb 5,s
-; O3-NEXT:    std <__rs2
-; O3-NEXT:    puls d
-; O3-NEXT:    ldb 2,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd <__rs0
+; O3-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 28,s
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 27,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 26,s
+; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O3-NEXT:    addb 41,s
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 40,s
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 39,s
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 38,s
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 37,s
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 36,s
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 35,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 34,s
+; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O3-NEXT:    addb 49,s
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 48,s
 ; O3-NEXT:    std 6,x
-; O3-NEXT:    ldd <__rs1
+; O3-NEXT:    ldb 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb 47,s
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 46,s
 ; O3-NEXT:    std 4,x
-; O3-NEXT:    ldd <__rs2
+; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb 45,s
+; O3-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 44,s
 ; O3-NEXT:    std 2,x
-; O3-NEXT:    puls d
+; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb 43,s
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 42,s
 ; O3-NEXT:    std ,x
 ; O3-NEXT:    leas 8,s
 ; O3-NEXT:    rts
@@ -2519,129 +2403,116 @@ define dso_local i64 @add_s_i64_consts(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    ldd <__rs3
 ; O1-NEXT:    addd 24,s
-; O1-NEXT:    std 6,s
-; O1-NEXT:    ldd <__rs2
-; O1-NEXT:    adcb 23,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
+; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs2lo
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs2hi
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 23,s
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 22,s
-; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O1-NEXT:    ldd <__rs1
-; O1-NEXT:    adcb 21,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    adca 20,s
-; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs1lo
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    ldb <__rs1hi
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 21,s
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    adcb 20,s
+; O1-NEXT:    stb 4,s ; 1-byte Folded Spill
 ; O1-NEXT:    ldd <__rs0
 ; O1-NEXT:    adcb 19,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
+; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O1-NEXT:    adca 18,s
-; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; O1-NEXT:    addb 33,s
-; O1-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 32,s
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 31,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 30,s
-; O1-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 29,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 28,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 27,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 26,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O1-NEXT:    addd 40,s
-; O1-NEXT:    std 6,s
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 39,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 38,s
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 37,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 36,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 35,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 34,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O1-NEXT:    addb 49,s
-; O1-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 48,s
-; O1-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 47,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    adca 46,s
-; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 45,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    lda ,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 44,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 43,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 42,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O1-NEXT:    addb #-119
-; O1-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb #103
-; O1-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb #69
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb #35
-; O1-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb #1
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    tfr a,b
-; O1-NEXT:    adcb #0
 ; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adca #0
+; O1-NEXT:    adca 32,s
 ; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 31,s
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 30,s
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 29,s
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 28,s
+; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
 ; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adca #0
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 8,s ; 2-byte Folded Reload
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O1-NEXT:    std <__rs1
-; O1-NEXT:    puls d
-; O1-NEXT:    pshs d
-; O1-NEXT:    tfr b,a
-; O1-NEXT:    ldb 5,s
-; O1-NEXT:    std <__rs2
-; O1-NEXT:    puls d
-; O1-NEXT:    ldb 2,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd <__rs0
+; O1-NEXT:    adca 27,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 26,s
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O1-NEXT:    addb 41,s
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 40,s
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 39,s
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 38,s
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 37,s
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 36,s
+; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 35,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 34,s
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O1-NEXT:    addb 49,s
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 48,s
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 47,s
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 46,s
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 45,s
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 44,s
+; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 43,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 42,s
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O1-NEXT:    addb #-119
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adca #103
 ; O1-NEXT:    std 6,x
-; O1-NEXT:    ldd <__rs1
+; O1-NEXT:    ldb 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb #69
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca #35
 ; O1-NEXT:    std 4,x
-; O1-NEXT:    ldd <__rs2
+; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb #1
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca #0
 ; O1-NEXT:    std 2,x
-; O1-NEXT:    puls d
+; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb #0
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca #0
 ; O1-NEXT:    std ,x
 ; O1-NEXT:    leas 8,s
 ; O1-NEXT:    rts
@@ -2659,129 +2530,115 @@ define dso_local i64 @add_s_i64_consts(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd <__rs3
 ; O2-NEXT:    addd 24,s
-; O2-NEXT:    std 6,s
-; O2-NEXT:    ldd <__rs2
-; O2-NEXT:    adcb 23,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
+; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs2lo
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs2hi
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 23,s
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 22,s
-; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldd <__rs1
-; O2-NEXT:    adcb 21,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    adca 20,s
-; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs1lo
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    ldb <__rs1hi
+; O2-NEXT:    adca 21,s
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    adcb 20,s
+; O2-NEXT:    stb 4,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    adcb 19,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
+; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 18,s
-; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; O2-NEXT:    addb 33,s
-; O2-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 32,s
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 31,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 30,s
-; O2-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 29,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 28,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 27,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 26,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O2-NEXT:    addd 40,s
-; O2-NEXT:    std 6,s
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 39,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 38,s
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 37,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 36,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 35,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 34,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O2-NEXT:    addb 49,s
-; O2-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 48,s
-; O2-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 47,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    adca 46,s
-; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 45,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    lda ,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 44,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 43,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 42,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O2-NEXT:    addb #-119
-; O2-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb #103
-; O2-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb #69
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb #35
-; O2-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb #1
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    tfr a,b
-; O2-NEXT:    adcb #0
 ; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adca #0
+; O2-NEXT:    adca 32,s
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 31,s
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 30,s
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 29,s
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 28,s
+; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
 ; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adca #0
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 8,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs1
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    tfr b,a
-; O2-NEXT:    ldb 5,s
-; O2-NEXT:    std <__rs2
-; O2-NEXT:    puls d
-; O2-NEXT:    ldb 2,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    adca 27,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 26,s
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O2-NEXT:    addb 41,s
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 40,s
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 39,s
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 38,s
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 37,s
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 36,s
+; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 35,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 34,s
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O2-NEXT:    addb 49,s
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 48,s
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 47,s
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 46,s
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 45,s
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 44,s
+; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 43,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 42,s
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O2-NEXT:    addb #-119
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adca #103
 ; O2-NEXT:    std 6,x
-; O2-NEXT:    ldd <__rs1
+; O2-NEXT:    ldb 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb #69
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca #35
 ; O2-NEXT:    std 4,x
-; O2-NEXT:    ldd <__rs2
+; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb #1
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca #0
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    puls d
+; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb #0
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca #0
 ; O2-NEXT:    std ,x
 ; O2-NEXT:    leas 8,s
 ; O2-NEXT:    rts
@@ -2799,129 +2656,115 @@ define dso_local i64 @add_s_i64_consts(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    ldd <__rs3
 ; O3-NEXT:    addd 24,s
-; O3-NEXT:    std 6,s
-; O3-NEXT:    ldd <__rs2
-; O3-NEXT:    adcb 23,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
+; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs2lo
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs2hi
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 23,s
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 22,s
-; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O3-NEXT:    ldd <__rs1
-; O3-NEXT:    adcb 21,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    adca 20,s
-; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs1lo
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    ldb <__rs1hi
+; O3-NEXT:    adca 21,s
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    adcb 20,s
+; O3-NEXT:    stb 4,s ; 1-byte Folded Spill
 ; O3-NEXT:    ldd <__rs0
 ; O3-NEXT:    adcb 19,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
+; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O3-NEXT:    adca 18,s
-; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; O3-NEXT:    addb 33,s
-; O3-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 32,s
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 31,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 30,s
-; O3-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 29,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 28,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 27,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 26,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O3-NEXT:    addd 40,s
-; O3-NEXT:    std 6,s
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 39,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 38,s
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 37,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 36,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 35,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 34,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O3-NEXT:    addb 49,s
-; O3-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 48,s
-; O3-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 47,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    adca 46,s
-; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 45,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    lda ,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 44,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 43,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 42,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O3-NEXT:    addb #-119
-; O3-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb #103
-; O3-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb #69
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb #35
-; O3-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb #1
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    tfr a,b
-; O3-NEXT:    adcb #0
 ; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adca #0
+; O3-NEXT:    adca 32,s
 ; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 31,s
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 30,s
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 29,s
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 28,s
+; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
 ; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adca #0
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 8,s ; 2-byte Folded Reload
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O3-NEXT:    std <__rs1
-; O3-NEXT:    puls d
-; O3-NEXT:    pshs d
-; O3-NEXT:    tfr b,a
-; O3-NEXT:    ldb 5,s
-; O3-NEXT:    std <__rs2
-; O3-NEXT:    puls d
-; O3-NEXT:    ldb 2,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd <__rs0
+; O3-NEXT:    adca 27,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 26,s
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O3-NEXT:    addb 41,s
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 40,s
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 39,s
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 38,s
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 37,s
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 36,s
+; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 35,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 34,s
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O3-NEXT:    addb 49,s
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 48,s
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 47,s
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 46,s
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 45,s
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 44,s
+; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 43,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 42,s
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O3-NEXT:    addb #-119
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adca #103
 ; O3-NEXT:    std 6,x
-; O3-NEXT:    ldd <__rs1
+; O3-NEXT:    ldb 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb #69
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca #35
 ; O3-NEXT:    std 4,x
-; O3-NEXT:    ldd <__rs2
+; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb #1
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca #0
 ; O3-NEXT:    std 2,x
-; O3-NEXT:    puls d
+; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb #0
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca #0
 ; O3-NEXT:    std ,x
 ; O3-NEXT:    leas 8,s
 ; O3-NEXT:    rts
@@ -3071,106 +2914,88 @@ define dso_local i64 @add_u_i64(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    ldd <__rs3
 ; O1-NEXT:    addd 16,s
-; O1-NEXT:    std 6,s
+; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
 ; O1-NEXT:    ldd <__rs2
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O1-NEXT:    adcb 15,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
+; O1-NEXT:    stb 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 14,s
-; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O1-NEXT:    ldd <__rs1
 ; O1-NEXT:    adcb 13,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
+; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    adca 12,s
-; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O1-NEXT:    ldd <__rs0
 ; O1-NEXT:    adcb 11,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
+; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O1-NEXT:    adca 10,s
-; O1-NEXT:    sta ,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O1-NEXT:    addb 33,s
-; O1-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 32,s
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 31,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 30,s
-; O1-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 29,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 28,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 27,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 26,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O1-NEXT:    addd 40,s
-; O1-NEXT:    std 6,s
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 39,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 38,s
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 37,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 36,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 35,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 34,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O1-NEXT:    addb 49,s
-; O1-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 48,s
-; O1-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 47,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    adca 46,s
 ; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 45,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 44,s
+; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
+; O1-NEXT:    addb 33,s
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 32,s
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 31,s
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 30,s
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 43,s
+; O1-NEXT:    adca 29,s
 ; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O1-NEXT:    lda ,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 42,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 8,s ; 2-byte Folded Reload
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O1-NEXT:    std <__rs1
-; O1-NEXT:    puls d
-; O1-NEXT:    pshs d
-; O1-NEXT:    tfr b,a
-; O1-NEXT:    ldb 5,s
-; O1-NEXT:    std <__rs2
-; O1-NEXT:    puls d
-; O1-NEXT:    ldb 2,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd <__rs0
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 28,s
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 27,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 26,s
+; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O1-NEXT:    addb 41,s
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 40,s
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 39,s
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 38,s
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 37,s
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 36,s
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 35,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 34,s
+; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O1-NEXT:    addb 49,s
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 48,s
 ; O1-NEXT:    std 6,x
-; O1-NEXT:    ldd <__rs1
+; O1-NEXT:    ldb 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb 47,s
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 46,s
 ; O1-NEXT:    std 4,x
-; O1-NEXT:    ldd <__rs2
+; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb 45,s
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 44,s
 ; O1-NEXT:    std 2,x
-; O1-NEXT:    puls d
+; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb 43,s
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 42,s
 ; O1-NEXT:    std ,x
 ; O1-NEXT:    leas 8,s
 ; O1-NEXT:    rts
@@ -3188,106 +3013,87 @@ define dso_local i64 @add_u_i64(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd <__rs3
 ; O2-NEXT:    addd 16,s
-; O2-NEXT:    std 6,s
+; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd <__rs2
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O2-NEXT:    adcb 15,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
+; O2-NEXT:    stb 6,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 14,s
-; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    adcb 13,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
+; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 12,s
-; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    adcb 11,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
+; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 10,s
-; O2-NEXT:    sta ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O2-NEXT:    addb 33,s
-; O2-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 32,s
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 31,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 30,s
-; O2-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 29,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 28,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 27,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 26,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O2-NEXT:    addd 40,s
-; O2-NEXT:    std 6,s
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 39,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 38,s
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 37,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 36,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 35,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 34,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O2-NEXT:    addb 49,s
-; O2-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 48,s
-; O2-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 47,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    adca 46,s
 ; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 45,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 44,s
+; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
+; O2-NEXT:    addb 33,s
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 32,s
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 31,s
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 30,s
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 43,s
+; O2-NEXT:    adca 29,s
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O2-NEXT:    lda ,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 42,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 8,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs1
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    tfr b,a
-; O2-NEXT:    ldb 5,s
-; O2-NEXT:    std <__rs2
-; O2-NEXT:    puls d
-; O2-NEXT:    ldb 2,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 28,s
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 27,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 26,s
+; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O2-NEXT:    addb 41,s
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 40,s
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 39,s
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 38,s
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 37,s
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 36,s
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 35,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 34,s
+; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O2-NEXT:    addb 49,s
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 48,s
 ; O2-NEXT:    std 6,x
-; O2-NEXT:    ldd <__rs1
+; O2-NEXT:    ldb 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb 47,s
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 46,s
 ; O2-NEXT:    std 4,x
-; O2-NEXT:    ldd <__rs2
+; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb 45,s
+; O2-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 44,s
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    puls d
+; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb 43,s
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 42,s
 ; O2-NEXT:    std ,x
 ; O2-NEXT:    leas 8,s
 ; O2-NEXT:    rts
@@ -3305,106 +3111,87 @@ define dso_local i64 @add_u_i64(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    ldd <__rs3
 ; O3-NEXT:    addd 16,s
-; O3-NEXT:    std 6,s
+; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
 ; O3-NEXT:    ldd <__rs2
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O3-NEXT:    adcb 15,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
+; O3-NEXT:    stb 6,s ; 1-byte Folded Spill
 ; O3-NEXT:    adca 14,s
-; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O3-NEXT:    ldd <__rs1
 ; O3-NEXT:    adcb 13,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
+; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    adca 12,s
-; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O3-NEXT:    ldd <__rs0
 ; O3-NEXT:    adcb 11,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
+; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O3-NEXT:    adca 10,s
-; O3-NEXT:    sta ,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O3-NEXT:    addb 33,s
-; O3-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 32,s
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 31,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 30,s
-; O3-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 29,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 28,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 27,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 26,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O3-NEXT:    addd 40,s
-; O3-NEXT:    std 6,s
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 39,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 38,s
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 37,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 36,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 35,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 34,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O3-NEXT:    addb 49,s
-; O3-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 48,s
-; O3-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 47,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    adca 46,s
 ; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 45,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 44,s
+; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
+; O3-NEXT:    addb 33,s
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 32,s
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 31,s
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 30,s
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 43,s
+; O3-NEXT:    adca 29,s
 ; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O3-NEXT:    lda ,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 42,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 8,s ; 2-byte Folded Reload
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O3-NEXT:    std <__rs1
-; O3-NEXT:    puls d
-; O3-NEXT:    pshs d
-; O3-NEXT:    tfr b,a
-; O3-NEXT:    ldb 5,s
-; O3-NEXT:    std <__rs2
-; O3-NEXT:    puls d
-; O3-NEXT:    ldb 2,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd <__rs0
+; O3-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 28,s
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 27,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 26,s
+; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O3-NEXT:    addb 41,s
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 40,s
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 39,s
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 38,s
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 37,s
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 36,s
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 35,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 34,s
+; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O3-NEXT:    addb 49,s
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 48,s
 ; O3-NEXT:    std 6,x
-; O3-NEXT:    ldd <__rs1
+; O3-NEXT:    ldb 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb 47,s
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 46,s
 ; O3-NEXT:    std 4,x
-; O3-NEXT:    ldd <__rs2
+; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb 45,s
+; O3-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 44,s
 ; O3-NEXT:    std 2,x
-; O3-NEXT:    puls d
+; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb 43,s
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 42,s
 ; O3-NEXT:    std ,x
 ; O3-NEXT:    leas 8,s
 ; O3-NEXT:    rts
@@ -3576,129 +3363,116 @@ define dso_local i64 @add_u_i64_consts(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    ldd <__rs3
 ; O1-NEXT:    addd 24,s
-; O1-NEXT:    std 6,s
-; O1-NEXT:    ldd <__rs2
-; O1-NEXT:    adcb 23,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
+; O1-NEXT:    stb ,s ; 1-byte Folded Spill
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs2lo
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs2hi
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 23,s
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 22,s
-; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O1-NEXT:    ldd <__rs1
-; O1-NEXT:    adcb 21,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    adca 20,s
-; O1-NEXT:    sta ,s ; 1-byte Folded Spill
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    lda <__rs1lo
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    ldb <__rs1hi
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 21,s
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    adcb 20,s
+; O1-NEXT:    stb 4,s ; 1-byte Folded Spill
 ; O1-NEXT:    ldd <__rs0
 ; O1-NEXT:    adcb 19,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
+; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O1-NEXT:    adca 18,s
-; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; O1-NEXT:    addb 33,s
-; O1-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 32,s
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 31,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 30,s
-; O1-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 29,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 28,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 27,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 26,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O1-NEXT:    addd 40,s
-; O1-NEXT:    std 6,s
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 39,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 38,s
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 37,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 36,s
-; O1-NEXT:    stb ,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 35,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 34,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O1-NEXT:    addb 49,s
-; O1-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 48,s
-; O1-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 47,s
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    adca 46,s
-; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 45,s
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    lda ,s ; 1-byte Folded Reload
-; O1-NEXT:    adca 44,s
-; O1-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 43,s
-; O1-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb 42,s
-; O1-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O1-NEXT:    addb #-17
-; O1-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb #-66
-; O1-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb #-83
-; O1-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb #-34
-; O1-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O1-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O1-NEXT:    adcb #0
-; O1-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O1-NEXT:    tfr a,b
-; O1-NEXT:    adcb #0
 ; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
-; O1-NEXT:    adca #0
+; O1-NEXT:    adca 32,s
 ; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 31,s
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 30,s
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 29,s
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 28,s
+; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
 ; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
-; O1-NEXT:    adca #0
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 8,s ; 2-byte Folded Reload
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O1-NEXT:    std <__rs1
-; O1-NEXT:    puls d
-; O1-NEXT:    pshs d
-; O1-NEXT:    tfr b,a
-; O1-NEXT:    ldb 5,s
-; O1-NEXT:    std <__rs2
-; O1-NEXT:    puls d
-; O1-NEXT:    ldb 2,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd <__rs0
+; O1-NEXT:    adca 27,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 26,s
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O1-NEXT:    addb 41,s
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 40,s
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 39,s
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 38,s
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 37,s
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 36,s
+; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 35,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 34,s
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O1-NEXT:    addb 49,s
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 48,s
+; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 47,s
+; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 46,s
+; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 45,s
+; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 44,s
+; O1-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 43,s
+; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca 42,s
+; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O1-NEXT:    addb #-17
+; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    adca #-66
 ; O1-NEXT:    std 6,x
-; O1-NEXT:    ldd <__rs1
+; O1-NEXT:    ldb 6,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb #-83
+; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    adca #-34
 ; O1-NEXT:    std 4,x
-; O1-NEXT:    ldd <__rs2
+; O1-NEXT:    ldb 5,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb #0
+; O1-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O1-NEXT:    adca #0
 ; O1-NEXT:    std 2,x
-; O1-NEXT:    puls d
+; O1-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O1-NEXT:    adcb #0
+; O1-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O1-NEXT:    adca #0
 ; O1-NEXT:    std ,x
 ; O1-NEXT:    leas 8,s
 ; O1-NEXT:    rts
@@ -3716,129 +3490,115 @@ define dso_local i64 @add_u_i64_consts(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd <__rs3
 ; O2-NEXT:    addd 24,s
-; O2-NEXT:    std 6,s
-; O2-NEXT:    ldd <__rs2
-; O2-NEXT:    adcb 23,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
+; O2-NEXT:    stb ,s ; 1-byte Folded Spill
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs2lo
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs2hi
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 23,s
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 22,s
-; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldd <__rs1
-; O2-NEXT:    adcb 21,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    adca 20,s
-; O2-NEXT:    sta ,s ; 1-byte Folded Spill
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs1lo
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    ldb <__rs1hi
+; O2-NEXT:    adca 21,s
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    adcb 20,s
+; O2-NEXT:    stb 4,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    adcb 19,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
+; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca 18,s
-; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; O2-NEXT:    addb 33,s
-; O2-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 32,s
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 31,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 30,s
-; O2-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 29,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 28,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 27,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 26,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O2-NEXT:    addd 40,s
-; O2-NEXT:    std 6,s
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 39,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 38,s
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 37,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 36,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 35,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 34,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O2-NEXT:    addb 49,s
-; O2-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 48,s
-; O2-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 47,s
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    adca 46,s
-; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 45,s
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    lda ,s ; 1-byte Folded Reload
-; O2-NEXT:    adca 44,s
-; O2-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 43,s
-; O2-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb 42,s
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O2-NEXT:    addb #-17
-; O2-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb #-66
-; O2-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb #-83
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb #-34
-; O2-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O2-NEXT:    adcb #0
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    tfr a,b
-; O2-NEXT:    adcb #0
 ; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
-; O2-NEXT:    adca #0
+; O2-NEXT:    adca 32,s
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 31,s
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 30,s
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 29,s
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 28,s
+; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
 ; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
-; O2-NEXT:    adca #0
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 8,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs1
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    tfr b,a
-; O2-NEXT:    ldb 5,s
-; O2-NEXT:    std <__rs2
-; O2-NEXT:    puls d
-; O2-NEXT:    ldb 2,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    adca 27,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 26,s
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O2-NEXT:    addb 41,s
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 40,s
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 39,s
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 38,s
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 37,s
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 36,s
+; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 35,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 34,s
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O2-NEXT:    addb 49,s
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 48,s
+; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 47,s
+; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 46,s
+; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 45,s
+; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 44,s
+; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 43,s
+; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca 42,s
+; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O2-NEXT:    addb #-17
+; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    adca #-66
 ; O2-NEXT:    std 6,x
-; O2-NEXT:    ldd <__rs1
+; O2-NEXT:    ldb 6,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb #-83
+; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    adca #-34
 ; O2-NEXT:    std 4,x
-; O2-NEXT:    ldd <__rs2
+; O2-NEXT:    ldb 5,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb #0
+; O2-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O2-NEXT:    adca #0
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    puls d
+; O2-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O2-NEXT:    adcb #0
+; O2-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O2-NEXT:    adca #0
 ; O2-NEXT:    std ,x
 ; O2-NEXT:    leas 8,s
 ; O2-NEXT:    rts
@@ -3856,129 +3616,115 @@ define dso_local i64 @add_u_i64_consts(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    ldd <__rs3
 ; O3-NEXT:    addd 24,s
-; O3-NEXT:    std 6,s
-; O3-NEXT:    ldd <__rs2
-; O3-NEXT:    adcb 23,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
+; O3-NEXT:    stb ,s ; 1-byte Folded Spill
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs2lo
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs2hi
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 23,s
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 22,s
-; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O3-NEXT:    ldd <__rs1
-; O3-NEXT:    adcb 21,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    adca 20,s
-; O3-NEXT:    sta ,s ; 1-byte Folded Spill
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs1lo
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    ldb <__rs1hi
+; O3-NEXT:    adca 21,s
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    adcb 20,s
+; O3-NEXT:    stb 4,s ; 1-byte Folded Spill
 ; O3-NEXT:    ldd <__rs0
 ; O3-NEXT:    adcb 19,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
+; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O3-NEXT:    adca 18,s
-; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; O3-NEXT:    addb 33,s
-; O3-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 32,s
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 31,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 30,s
-; O3-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 29,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 28,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 27,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 26,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O3-NEXT:    addd 40,s
-; O3-NEXT:    std 6,s
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 39,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 38,s
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 37,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb ,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 36,s
-; O3-NEXT:    stb ,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 35,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 34,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O3-NEXT:    addb 49,s
-; O3-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 48,s
-; O3-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 47,s
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    adca 46,s
-; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 45,s
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    lda ,s ; 1-byte Folded Reload
-; O3-NEXT:    adca 44,s
-; O3-NEXT:    ldb 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 43,s
-; O3-NEXT:    stb 2,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb 42,s
-; O3-NEXT:    stb 1,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 7,s ; 1-byte Folded Reload
-; O3-NEXT:    addb #-17
-; O3-NEXT:    stb 7,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 6,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb #-66
-; O3-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb #-83
-; O3-NEXT:    stb 5,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 4,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb #-34
-; O3-NEXT:    stb 4,s ; 1-byte Folded Spill
-; O3-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; O3-NEXT:    adcb #0
-; O3-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O3-NEXT:    tfr a,b
-; O3-NEXT:    adcb #0
 ; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
-; O3-NEXT:    adca #0
+; O3-NEXT:    adca 32,s
 ; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 31,s
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 30,s
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 29,s
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 28,s
+; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
 ; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
-; O3-NEXT:    adca #0
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 8,s ; 2-byte Folded Reload
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O3-NEXT:    std <__rs1
-; O3-NEXT:    puls d
-; O3-NEXT:    pshs d
-; O3-NEXT:    tfr b,a
-; O3-NEXT:    ldb 5,s
-; O3-NEXT:    std <__rs2
-; O3-NEXT:    puls d
-; O3-NEXT:    ldb 2,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd <__rs0
+; O3-NEXT:    adca 27,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 26,s
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O3-NEXT:    addb 41,s
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 40,s
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 39,s
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 38,s
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 37,s
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 36,s
+; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 35,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 34,s
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O3-NEXT:    addb 49,s
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 48,s
+; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 47,s
+; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 46,s
+; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 45,s
+; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 44,s
+; O3-NEXT:    sta 4,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 43,s
+; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca 42,s
+; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
+; O3-NEXT:    addb #-17
+; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    adca #-66
 ; O3-NEXT:    std 6,x
-; O3-NEXT:    ldd <__rs1
+; O3-NEXT:    ldb 6,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb #-83
+; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    adca #-34
 ; O3-NEXT:    std 4,x
-; O3-NEXT:    ldd <__rs2
+; O3-NEXT:    ldb 5,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb #0
+; O3-NEXT:    lda 4,s ; 1-byte Folded Reload
+; O3-NEXT:    adca #0
 ; O3-NEXT:    std 2,x
-; O3-NEXT:    puls d
+; O3-NEXT:    ldb 1,s ; 1-byte Folded Reload
+; O3-NEXT:    adcb #0
+; O3-NEXT:    lda 3,s ; 1-byte Folded Reload
+; O3-NEXT:    adca #0
 ; O3-NEXT:    std ,x
 ; O3-NEXT:    leas 8,s
 ; O3-NEXT:    rts

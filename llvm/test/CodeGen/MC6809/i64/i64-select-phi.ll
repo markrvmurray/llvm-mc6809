@@ -201,65 +201,54 @@ define i64 @phi_i64(i1 %c, i64 %a, i64 %b) {
 ;
 ; O2-LABEL: phi_i64:
 ; O2:       ; %bb.0: ; %entry
-; O2-NEXT:    leas -6,s
 ; O2-NEXT:    andb #1
 ; O2-NEXT:    beq .LBB1_2
 ; O2-NEXT:  ; %bb.1: ; %then
-; O2-NEXT:    ldd 14,s
-; O2-NEXT:    std <__rs3
-; O2-NEXT:    ldd 12,s
-; O2-NEXT:    std <__rs2
-; O2-NEXT:    ldd 10,s
-; O2-NEXT:    std <__rs1
 ; O2-NEXT:    ldd 8,s
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd <__rs3
+; O2-NEXT:    ldd 6,s
+; O2-NEXT:    std <__rs1
+; O2-NEXT:    ldd 4,s
+; O2-NEXT:    std <__rs3
+; O2-NEXT:    ldd 2,s
+; O2-NEXT:    std <__rs2
+; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    addb #1
 ; O2-NEXT:    bra .LBB1_3
 ; O2-NEXT:  .LBB1_2: ; %else
-; O2-NEXT:    ldd 22,s
-; O2-NEXT:    std <__rs3
-; O2-NEXT:    ldd 20,s
-; O2-NEXT:    std <__rs2
-; O2-NEXT:    ldd 18,s
-; O2-NEXT:    std <__rs1
 ; O2-NEXT:    ldd 16,s
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd <__rs3
+; O2-NEXT:    ldd 14,s
+; O2-NEXT:    std <__rs1
+; O2-NEXT:    ldd 12,s
+; O2-NEXT:    std <__rs3
+; O2-NEXT:    ldd 10,s
+; O2-NEXT:    std <__rs2
+; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    addb #2
 ; O2-NEXT:  .LBB1_3: ; %join
-; O2-NEXT:    stb 5,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca #0
-; O2-NEXT:    sta 4,s ; 1-byte Folded Spill
-; O2-NEXT:    ldd <__rs2
-; O2-NEXT:    adcb #0
-; O2-NEXT:    stb 3,s ; 1-byte Folded Spill
-; O2-NEXT:    adca #0
-; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
+; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    adcb #0
-; O2-NEXT:    stb 1,s ; 1-byte Folded Spill
 ; O2-NEXT:    adca #0
-; O2-NEXT:    sta ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    std <__rs1
+; O2-NEXT:    ldd <__rs3
+; O2-NEXT:    adcb #0
+; O2-NEXT:    adca #0
+; O2-NEXT:    std <__rs3
+; O2-NEXT:    ldd <__rs2
 ; O2-NEXT:    adcb #0
 ; O2-NEXT:    adca #0
 ; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 6,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd 4,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs1
-; O2-NEXT:    ldd 2,s ; 2-byte Folded Reload
-; O2-NEXT:    std <__rs2
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    std 6,x
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    std 4,x
-; O2-NEXT:    ldd <__rs2
+; O2-NEXT:    ldd <__rs3
 ; O2-NEXT:    std 2,x
 ; O2-NEXT:    puls d
 ; O2-NEXT:    std ,x
-; O2-NEXT:    leas 6,s
 ; O2-NEXT:    rts
 entry:
   br i1 %c, label %then, label %else
