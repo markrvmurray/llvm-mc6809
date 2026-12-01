@@ -95,15 +95,11 @@ define i64 @add64(i64 %a, i64 %b) {
 ; O0-NEXT:    adcb 17,s
 ; O0-NEXT:    adca 16,s
 ; O0-NEXT:    pshs d
-; O0-NEXT:    ldd 6,s
+; O0-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O0-NEXT:    std <__rs0
-; O0-NEXT:    puls d
-; O0-NEXT:    pshs d
-; O0-NEXT:    ldd 4,s
+; O0-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O0-NEXT:    std <__rs1
-; O0-NEXT:    puls d
-; O0-NEXT:    pshs d
-; O0-NEXT:    ldd 2,s
+; O0-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    ldd <__rs0
 ; O0-NEXT:    std 6,x
@@ -144,15 +140,11 @@ define i64 @add64(i64 %a, i64 %b) {
 ; O1-NEXT:    adcb 17,s
 ; O1-NEXT:    adca 16,s
 ; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 6,s
+; O1-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O1-NEXT:    std <__rs0
-; O1-NEXT:    puls d
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 4,s
+; O1-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O1-NEXT:    std <__rs1
-; O1-NEXT:    puls d
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 2,s
+; O1-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O1-NEXT:    std <__rs2
 ; O1-NEXT:    ldd <__rs0
 ; O1-NEXT:    std 6,x
@@ -193,15 +185,11 @@ define i64 @add64(i64 %a, i64 %b) {
 ; O2-NEXT:    adcb 17,s
 ; O2-NEXT:    adca 16,s
 ; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 6,s
+; O2-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 4,s
+; O2-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs1
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 2,s
+; O2-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs2
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    std 6,x
@@ -242,15 +230,11 @@ define i64 @add64(i64 %a, i64 %b) {
 ; O3-NEXT:    adcb 17,s
 ; O3-NEXT:    adca 16,s
 ; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 6,s
+; O3-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O3-NEXT:    std <__rs0
-; O3-NEXT:    puls d
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 4,s
+; O3-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O3-NEXT:    std <__rs1
-; O3-NEXT:    puls d
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 2,s
+; O3-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O3-NEXT:    std <__rs2
 ; O3-NEXT:    ldd <__rs0
 ; O3-NEXT:    std 6,x
@@ -353,15 +337,11 @@ define i64 @sub64(i64 %a, i64 %b) {
 ; O0-NEXT:    sbcb 17,s
 ; O0-NEXT:    sbca 16,s
 ; O0-NEXT:    pshs d
-; O0-NEXT:    ldd 6,s
+; O0-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O0-NEXT:    std <__rs0
-; O0-NEXT:    puls d
-; O0-NEXT:    pshs d
-; O0-NEXT:    ldd 4,s
+; O0-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O0-NEXT:    std <__rs1
-; O0-NEXT:    puls d
-; O0-NEXT:    pshs d
-; O0-NEXT:    ldd 2,s
+; O0-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    ldd <__rs0
 ; O0-NEXT:    std 6,x
@@ -402,15 +382,11 @@ define i64 @sub64(i64 %a, i64 %b) {
 ; O1-NEXT:    sbcb 17,s
 ; O1-NEXT:    sbca 16,s
 ; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 6,s
+; O1-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O1-NEXT:    std <__rs0
-; O1-NEXT:    puls d
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 4,s
+; O1-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O1-NEXT:    std <__rs1
-; O1-NEXT:    puls d
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 2,s
+; O1-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O1-NEXT:    std <__rs2
 ; O1-NEXT:    ldd <__rs0
 ; O1-NEXT:    std 6,x
@@ -451,15 +427,11 @@ define i64 @sub64(i64 %a, i64 %b) {
 ; O2-NEXT:    sbcb 17,s
 ; O2-NEXT:    sbca 16,s
 ; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 6,s
+; O2-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 4,s
+; O2-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs1
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 2,s
+; O2-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs2
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    std 6,x
@@ -500,15 +472,11 @@ define i64 @sub64(i64 %a, i64 %b) {
 ; O3-NEXT:    sbcb 17,s
 ; O3-NEXT:    sbca 16,s
 ; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 6,s
+; O3-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O3-NEXT:    std <__rs0
-; O3-NEXT:    puls d
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 4,s
+; O3-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O3-NEXT:    std <__rs1
-; O3-NEXT:    puls d
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 2,s
+; O3-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O3-NEXT:    std <__rs2
 ; O3-NEXT:    ldd <__rs0
 ; O3-NEXT:    std 6,x
@@ -1621,18 +1589,12 @@ define void @i16_then_i64(i16 %a, i64 %b) {
 ; O1-NEXT:    ldd <__rs0
 ; O1-NEXT:    adcb #0
 ; O1-NEXT:    adca #0
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 6,s
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    puls d
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 4,s
-; O1-NEXT:    std <__rs1
-; O1-NEXT:    puls d
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 2,s
-; O1-NEXT:    std <__rs2
-; O1-NEXT:    puls d
+; O1-NEXT:    ldx 4,s ; 2-byte Folded Reload
+; O1-NEXT:    stx <__rs0
+; O1-NEXT:    ldx 2,s ; 2-byte Folded Reload
+; O1-NEXT:    stx <__rs1
+; O1-NEXT:    ldx ,s ; 2-byte Folded Reload
+; O1-NEXT:    stx <__rs2
 ; O1-NEXT:    ldx #g
 ; O1-NEXT:    pshs d
 ; O1-NEXT:    ldd <__rs0
@@ -1672,18 +1634,12 @@ define void @i16_then_i64(i16 %a, i64 %b) {
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    adcb #0
 ; O2-NEXT:    adca #0
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 6,s
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 4,s
-; O2-NEXT:    std <__rs1
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 2,s
-; O2-NEXT:    std <__rs2
-; O2-NEXT:    puls d
+; O2-NEXT:    ldx 4,s ; 2-byte Folded Reload
+; O2-NEXT:    stx <__rs0
+; O2-NEXT:    ldx 2,s ; 2-byte Folded Reload
+; O2-NEXT:    stx <__rs1
+; O2-NEXT:    ldx ,s ; 2-byte Folded Reload
+; O2-NEXT:    stx <__rs2
 ; O2-NEXT:    ldx #g
 ; O2-NEXT:    pshs d
 ; O2-NEXT:    ldd <__rs0
@@ -1723,18 +1679,12 @@ define void @i16_then_i64(i16 %a, i64 %b) {
 ; O3-NEXT:    ldd <__rs0
 ; O3-NEXT:    adcb #0
 ; O3-NEXT:    adca #0
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 6,s
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    puls d
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 4,s
-; O3-NEXT:    std <__rs1
-; O3-NEXT:    puls d
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 2,s
-; O3-NEXT:    std <__rs2
-; O3-NEXT:    puls d
+; O3-NEXT:    ldx 4,s ; 2-byte Folded Reload
+; O3-NEXT:    stx <__rs0
+; O3-NEXT:    ldx 2,s ; 2-byte Folded Reload
+; O3-NEXT:    stx <__rs1
+; O3-NEXT:    ldx ,s ; 2-byte Folded Reload
+; O3-NEXT:    stx <__rs2
 ; O3-NEXT:    ldx #g
 ; O3-NEXT:    pshs d
 ; O3-NEXT:    ldd <__rs0

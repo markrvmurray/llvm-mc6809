@@ -1,0 +1,35 @@
+# RUN: llc -mtriple=mc6809 -mattr=-static-stack -O2 -run-pass=prolog-epilog -verify-machineinstrs -o - %s | FileCheck %s --check-prefix=LAYOUT
+# RUN: llc -mtriple=mc6809 -mattr=-static-stack -O2 -run-pass=prolog-epilog,mc6809-expand-pseudos -verify-machineinstrs -o - %s | FileCheck %s --check-prefix=EXPAND
+
+# The two bytes of a 16-bit value, each spilled to a slot of its own and put
+# together again by MERGE_LOHI_i16_Mem2. Frame layout gives the pair adjacent
+# addresses, high byte at the lower one, whatever lies between them in the
+# list of objects (here a 2-byte slot); the merge is then a 16-bit load.
+# Its destination is a direct-page register and D is live, so it goes through
+# X, which is free: no push and pull of D, and no byte loads.
+
+# LAYOUT-LABEL: name: merge_from_two_slots
+# LAYOUT:      MERGE_LOHI_i16_Mem2 $ss, 3, $ss, 2
+
+# EXPAND-LABEL: name: merge_from_two_slots
+# EXPAND-NOT:  PSHSs
+# EXPAND:      LDXi_o5 2, $ss
+# EXPAND-NEXT: STXd undef $rs0
+# EXPAND-NOT:  PSHSs
+# EXPAND:      RTSr
+---
+name: merge_from_two_slots
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, size: 1, alignment: 1 }
+  - { id: 1, type: spill-slot, size: 2, alignment: 1 }
+  - { id: 2, type: spill-slot, size: 1, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ad, $ix
+    Store_i8_Mem $ab, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s8) into %stack.0)
+    Store_i8_Mem $aa, %stack.2, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s8) into %stack.2)
+    Store_iPtr_Mem killed $ix, %stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into %stack.1)
+    $rs0 = MERGE_LOHI_i16_Mem2 %stack.0, 0, %stack.2, 0, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $rs0, implicit $ad
+...

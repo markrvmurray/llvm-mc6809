@@ -152,15 +152,11 @@ define i64 @phi_i64(i1 %c, i64 %a, i64 %b) {
 ; O0-NEXT:    adcb #0
 ; O0-NEXT:    adca #0
 ; O0-NEXT:    pshs d
-; O0-NEXT:    ldd 6,s
+; O0-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O0-NEXT:    std <__rs0
-; O0-NEXT:    puls d
-; O0-NEXT:    pshs d
-; O0-NEXT:    ldd 4,s
+; O0-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O0-NEXT:    std <__rs1
-; O0-NEXT:    puls d
-; O0-NEXT:    pshs d
-; O0-NEXT:    ldd 2,s
+; O0-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    puls d
 ; O0-NEXT:    bra .LBB1_3
@@ -182,15 +178,11 @@ define i64 @phi_i64(i1 %c, i64 %a, i64 %b) {
 ; O0-NEXT:    adcb #0
 ; O0-NEXT:    adca #0
 ; O0-NEXT:    pshs d
-; O0-NEXT:    ldd 6,s
+; O0-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O0-NEXT:    std <__rs0
-; O0-NEXT:    puls d
-; O0-NEXT:    pshs d
-; O0-NEXT:    ldd 4,s
+; O0-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O0-NEXT:    std <__rs1
-; O0-NEXT:    puls d
-; O0-NEXT:    pshs d
-; O0-NEXT:    ldd 2,s
+; O0-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    puls d
 ; O0-NEXT:    bra .LBB1_3
@@ -253,15 +245,11 @@ define i64 @phi_i64(i1 %c, i64 %a, i64 %b) {
 ; O2-NEXT:    adcb #0
 ; O2-NEXT:    adca #0
 ; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 6,s
+; O2-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 4,s
+; O2-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs1
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 2,s
+; O2-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs2
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    std 6,x

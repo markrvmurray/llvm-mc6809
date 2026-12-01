@@ -3425,6 +3425,19 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
     int64_t LOff = ReadOff(2);
     Register HBase = MI.getOperand(3).getReg();
     int64_t HOff = ReadOff(4);
+    // The two slots laid out as one word, high byte first (frame layout
+    // puts them so where it can: see orderFrameObjects): this is a 16-bit
+    // load, which reaches any destination directly -- an index register or
+    // W without touching D, a direct-page register through whichever
+    // register is free.
+    if (LBase == HBase && LOff == HOff + 1) {
+      MI.setDesc(get(MC6809::Load_i16_Mem));
+      MI.getOperand(4).ChangeToImmediate(HOff);
+      MI.removeOperand(2);
+      MI.removeOperand(1);
+      expandLoadIdx(Builder, MI);
+      return true;
+    }
     Register OrigDst = DstReg;
     // Bracket real non-AD dsts too -- the LDA/LDB below mutate $aa/$ab,
     // undeclared for an AW destination (see MERGE_LOHI_i16).

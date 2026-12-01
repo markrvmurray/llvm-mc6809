@@ -111,15 +111,11 @@ define i64 @neg_i64(i64 %x) {
 ; O2-NEXT:    sbca 9,s
 ; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
 ; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 6,s
+; O2-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 4,s
+; O2-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs1
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 2,s
+; O2-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs2
 ; O2-NEXT:    puls d
 ; O2-NEXT:    lda 6,s
@@ -209,15 +205,11 @@ define i64 @mul_neg1(i64 %x) {
 ; O2-NEXT:    sbca 9,s
 ; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
 ; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 6,s
+; O2-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 4,s
+; O2-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs1
-; O2-NEXT:    puls d
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 2,s
+; O2-NEXT:    ldd 2,s ; 2-byte Folded Reload
 ; O2-NEXT:    std <__rs2
 ; O2-NEXT:    puls d
 ; O2-NEXT:    lda 6,s

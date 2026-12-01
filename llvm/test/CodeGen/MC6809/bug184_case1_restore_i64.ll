@@ -64,15 +64,11 @@ define void @sext_i32_to_i64_then_store(ptr %out, i32 %x) {
 ; CHECK-NEXT:    pshs b
 ; CHECK-NEXT:    sbca ,s+
 ; CHECK-NEXT:    pshs d
-; CHECK-NEXT:    ldd 7,s
+; CHECK-NEXT:    ldd 7,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    std <__rs0
-; CHECK-NEXT:    puls d
-; CHECK-NEXT:    pshs d
-; CHECK-NEXT:    ldd 5,s
+; CHECK-NEXT:    ldd 5,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    std <__rs1
-; CHECK-NEXT:    puls d
-; CHECK-NEXT:    pshs d
-; CHECK-NEXT:    ldd 3,s
+; CHECK-NEXT:    ldd 3,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    std <__rs2
 ; CHECK-NEXT:    puls d
 ; CHECK-NEXT:    ldb 0,s

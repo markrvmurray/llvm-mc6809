@@ -72,12 +72,8 @@ define void @sext_i16_to_i32_then_store(ptr %out, i16 %x) {
 ; CHECK-NEXT:    lda 3,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    sbca ,s
 ; CHECK-NEXT:    sta 3,s ; 1-byte Folded Spill
-; CHECK-NEXT:    pshs d
-; CHECK-NEXT:    ldd 3,s
-; CHECK-NEXT:    std <__rs0
-; CHECK-NEXT:    puls d
+; CHECK-NEXT:    ldu 1,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    lda 3,s
-; CHECK-NEXT:    ldu <__rs0
 ; CHECK-NEXT:    stu 2,x
 ; CHECK-NEXT:    std ,x
 ; CHECK-NEXT:    leas 4,s

@@ -42,6 +42,8 @@ public:
 
   void processFunctionBeforeFrameFinalized(MachineFunction &MF, RegScavenger *RS = nullptr) const override;
 
+  void orderFrameObjects(const MachineFunction &MF, SmallVectorImpl<int> &ObjectsToAllocate) const override;
+
   MachineBasicBlock::iterator eliminateCallFramePseudoInstr(MachineFunction &MF, MachineBasicBlock &MBB, MachineBasicBlock::iterator MI) const override;
 
   void emitPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const override;

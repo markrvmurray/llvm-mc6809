@@ -22,6 +22,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/CodeGen/RegisterScavenging.h"
 
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/CodeGen/GlobalISel/CallLowering.h"
 #include "llvm/CodeGen/GlobalISel/MachineIRBuilder.h"
@@ -449,6 +450,71 @@ void MC6809FrameLowering::determineCalleeSaves(MachineFunction &MF, BitVector &S
   }
 }
 
+// The byte slots that hold the two halves of one 16-bit value, as (low,
+// high) pairs. Narrowed 16-bit arithmetic gives its result as two byte
+// values; when both are spilled they get a slot each, and the merge that
+// puts the word together again reads both (MERGE_LOHI_i16_Mem2). A slot is
+// in at most one pair: the first merge that names it decides.
+static SmallVector<std::pair<int, int>, 8> halfWordSlotPairs(const MachineFunction &MF) {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  SmallVector<std::pair<int, int>, 8> Pairs;
+  SmallSet<int, 16> Paired;
+  auto ByteSlot = [&](const MachineOperand &MO) { return MO.isFI() && MO.getIndex() >= 0 && !MFI.isDeadObjectIndex(MO.getIndex()) && MFI.getObjectSize(MO.getIndex()) == 1 && MFI.getStackID(MO.getIndex()) == TargetStackID::Default; };
+  for (const MachineBasicBlock &MBB : MF)
+    for (const MachineInstr &MI : MBB) {
+      if (MI.getOpcode() != MC6809::MERGE_LOHI_i16_Mem2 || !ByteSlot(MI.getOperand(1)) || !ByteSlot(MI.getOperand(3)))
+        continue;
+      int Lo = MI.getOperand(1).getIndex(), Hi = MI.getOperand(3).getIndex();
+      if (Lo == Hi || Paired.count(Lo) || Paired.count(Hi))
+        continue;
+      Paired.insert(Lo);
+      Paired.insert(Hi);
+      Pairs.push_back({Lo, Hi});
+    }
+  return Pairs;
+}
+
+// Lay the two byte slots of a 16-bit value next to each other, high byte at
+// the lower address, as the processor stores a word. The byte stores that
+// fill them and the byte loads that read them are then accesses to one
+// 16-bit location, which the late pass makes into `std` and `ldd` (or a load
+// straight into an index register), where slots laid out apart cost two
+// instructions each way and a merge through D.
+//
+// The stack grows down and the objects are given addresses in the order of
+// this list, each below the one before: so the low byte's slot goes directly
+// ahead of the high byte's.
+void MC6809FrameLowering::orderFrameObjects(const MachineFunction &MF, SmallVectorImpl<int> &ObjectsToAllocate) const {
+  auto Pairs = halfWordSlotPairs(MF);
+  if (Pairs.empty())
+    return;
+  DenseMap<int, std::pair<int, int>> PairOf;
+  SmallSet<int, 16> ToAllocate;
+  for (int Obj : ObjectsToAllocate)
+    ToAllocate.insert(Obj);
+  for (auto &P : Pairs)
+    if (ToAllocate.count(P.first) && ToAllocate.count(P.second)) {
+      PairOf[P.first] = P;
+      PairOf[P.second] = P;
+    }
+  SmallVector<int, 16> Ordered;
+  SmallSet<int, 16> Done;
+  for (int Obj : ObjectsToAllocate) {
+    if (Done.count(Obj))
+      continue;
+    auto It = PairOf.find(Obj);
+    if (It == PairOf.end()) {
+      Ordered.push_back(Obj);
+      continue;
+    }
+    Ordered.push_back(It->second.first);  // low byte: the higher address
+    Ordered.push_back(It->second.second); // high byte: just below it
+    Done.insert(It->second.first);
+    Done.insert(It->second.second);
+  }
+  ObjectsToAllocate.assign(Ordered.begin(), Ordered.end());
+}
+
 void MC6809FrameLowering::processFunctionBeforeFrameFinalized(MachineFunction &MF, RegScavenger *RS) const {
   // No emergency spill slot is reserved for the register scavenger: frame
   // index elimination on this target creates no virtual registers, so PEI's
@@ -493,13 +559,33 @@ void MC6809FrameLowering::processFunctionBeforeFrameFinalized(MachineFunction &M
     // be moved to the static frame when the _Sym-capable access is rewritten
     // first — the non-lowerable accessor would then hit the static assert.
     FuncInfo.StaticNotLowerable = NotLowerable;
+    // The two byte slots of a 16-bit value go next to each other here too
+    // (see orderFrameObjects): the high byte first, since this region grows
+    // up.
+    DenseMap<int, int> LoOfHi, HiOfLo;
+    for (auto &P : halfWordSlotPairs(MF))
+      if (!NotLowerable.count(P.first) && !NotLowerable.count(P.second)) {
+        HiOfLo[P.first] = P.second;
+        LoOfHi[P.second] = P.first;
+      }
     int64_t Offset = 0;
-    for (int Idx : seq(0, MFI.getObjectIndexEnd())) {
-      if (MFI.isDeadObjectIndex(Idx) || MFI.isVariableSizedObjectIndex(Idx) || MFI.getStackID(Idx) != TargetStackID::Default || NotLowerable.count(Idx))
-        continue;
+    auto Place = [&](int Idx) {
       MFI.setStackID(Idx, TargetStackID::Mc6809Static);
       MFI.setObjectOffset(Idx, Offset);
       Offset += MFI.getObjectSize(Idx); // Static stack grows up.
+    };
+    for (int Idx : seq(0, MFI.getObjectIndexEnd())) {
+      if (MFI.isDeadObjectIndex(Idx) || MFI.isVariableSizedObjectIndex(Idx) || MFI.getStackID(Idx) != TargetStackID::Default || NotLowerable.count(Idx))
+        continue;
+      if (auto It = HiOfLo.find(Idx); It != HiOfLo.end()) {
+        Place(It->second);
+        Place(Idx);
+      } else if (auto It = LoOfHi.find(Idx); It != LoOfHi.end()) {
+        Place(Idx);
+        Place(It->second);
+      } else {
+        Place(Idx);
+      }
     }
     // Seed the running offset so slots created after frame finalisation
     // (markSpillSlotStatic from eliminateFrameIndex) land in the same

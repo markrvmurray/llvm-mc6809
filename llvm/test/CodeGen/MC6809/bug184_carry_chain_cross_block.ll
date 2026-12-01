@@ -58,10 +58,8 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    sbcb #0
 ; CHECK-NEXT:    sbca #0
-; CHECK-NEXT:    pshs d
-; CHECK-NEXT:    ldd 19,s
-; CHECK-NEXT:    std <__rs0
-; CHECK-NEXT:    puls d
+; CHECK-NEXT:    ldx 17,s ; 2-byte Folded Reload
+; CHECK-NEXT:    stx <__rs0
 ; CHECK-NEXT:    std 10,s
 ; CHECK-NEXT:    std <__rs1
 ; CHECK-NEXT:    bra .LBB0_4
