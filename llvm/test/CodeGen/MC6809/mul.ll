@@ -35,12 +35,8 @@ define dso_local signext i8 @mul_s_i8(i8 noundef signext %a, i8 noundef signext 
 ; O0:       ; %bb.0: ; %entry
 ; O0-NEXT:    pshs u
 ; O0-NEXT:    tfr s,u
-; O0-NEXT:    tfr b,a
-; O0-NEXT:    ldb 4,u
-; O0-NEXT:    std <__rs0
+; O0-NEXT:    lda 4,u
 ; O0-NEXT:    mul
-; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -48,12 +44,8 @@ define dso_local signext i8 @mul_s_i8(i8 noundef signext %a, i8 noundef signext 
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    tfr s,u
-; O1-NEXT:    tfr b,a
-; O1-NEXT:    ldb 4,u
-; O1-NEXT:    std <__rs0
+; O1-NEXT:    lda 4,u
 ; O1-NEXT:    mul
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldb <__rs0lo
 ; O1-NEXT:    tfr u,s
 ; O1-NEXT:    puls u,pc
 ;
@@ -61,12 +53,8 @@ define dso_local signext i8 @mul_s_i8(i8 noundef signext %a, i8 noundef signext 
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    tfr s,u
-; O2-NEXT:    tfr b,a
-; O2-NEXT:    ldb 4,u
-; O2-NEXT:    std <__rs0
+; O2-NEXT:    lda 4,u
 ; O2-NEXT:    mul
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldb <__rs0lo
 ; O2-NEXT:    tfr u,s
 ; O2-NEXT:    puls u,pc
 ;
@@ -74,12 +62,8 @@ define dso_local signext i8 @mul_s_i8(i8 noundef signext %a, i8 noundef signext 
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    tfr s,u
-; O3-NEXT:    tfr b,a
-; O3-NEXT:    ldb 4,u
-; O3-NEXT:    std <__rs0
+; O3-NEXT:    lda 4,u
 ; O3-NEXT:    mul
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldb <__rs0lo
 ; O3-NEXT:    tfr u,s
 ; O3-NEXT:    puls u,pc
 entry:
@@ -254,15 +238,9 @@ define dso_local signext i8 @mul_s_i8_consts(i8 noundef signext %a, i8 noundef s
 ; O0-NEXT:    pshs u
 ; O0-NEXT:    tfr s,u
 ; O0-NEXT:    lda #12
-; O0-NEXT:    std <__rs0
 ; O0-NEXT:    mul
-; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    lda 4,u
-; O0-NEXT:    std <__rs0
 ; O0-NEXT:    mul
-; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -271,15 +249,9 @@ define dso_local signext i8 @mul_s_i8_consts(i8 noundef signext %a, i8 noundef s
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    tfr s,u
 ; O1-NEXT:    lda #12
-; O1-NEXT:    std <__rs0
 ; O1-NEXT:    mul
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldb <__rs0lo
 ; O1-NEXT:    lda 4,u
-; O1-NEXT:    std <__rs0
 ; O1-NEXT:    mul
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldb <__rs0lo
 ; O1-NEXT:    tfr u,s
 ; O1-NEXT:    puls u,pc
 ;
@@ -288,15 +260,9 @@ define dso_local signext i8 @mul_s_i8_consts(i8 noundef signext %a, i8 noundef s
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    tfr s,u
 ; O2-NEXT:    lda #12
-; O2-NEXT:    std <__rs0
 ; O2-NEXT:    mul
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldb <__rs0lo
 ; O2-NEXT:    lda 4,u
-; O2-NEXT:    std <__rs0
 ; O2-NEXT:    mul
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldb <__rs0lo
 ; O2-NEXT:    tfr u,s
 ; O2-NEXT:    puls u,pc
 ;
@@ -305,15 +271,9 @@ define dso_local signext i8 @mul_s_i8_consts(i8 noundef signext %a, i8 noundef s
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    tfr s,u
 ; O3-NEXT:    lda #12
-; O3-NEXT:    std <__rs0
 ; O3-NEXT:    mul
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldb <__rs0lo
 ; O3-NEXT:    lda 4,u
-; O3-NEXT:    std <__rs0
 ; O3-NEXT:    mul
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldb <__rs0lo
 ; O3-NEXT:    tfr u,s
 ; O3-NEXT:    puls u,pc
 entry:
@@ -353,12 +313,8 @@ define dso_local zeroext i8 @mul_u_i8(i8 noundef zeroext %a, i8 noundef zeroext 
 ; O0:       ; %bb.0: ; %entry
 ; O0-NEXT:    pshs u
 ; O0-NEXT:    tfr s,u
-; O0-NEXT:    tfr b,a
-; O0-NEXT:    ldb 4,u
-; O0-NEXT:    std <__rs0
+; O0-NEXT:    lda 4,u
 ; O0-NEXT:    mul
-; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -366,12 +322,8 @@ define dso_local zeroext i8 @mul_u_i8(i8 noundef zeroext %a, i8 noundef zeroext 
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    tfr s,u
-; O1-NEXT:    tfr b,a
-; O1-NEXT:    ldb 4,u
-; O1-NEXT:    std <__rs0
+; O1-NEXT:    lda 4,u
 ; O1-NEXT:    mul
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldb <__rs0lo
 ; O1-NEXT:    tfr u,s
 ; O1-NEXT:    puls u,pc
 ;
@@ -379,12 +331,8 @@ define dso_local zeroext i8 @mul_u_i8(i8 noundef zeroext %a, i8 noundef zeroext 
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    tfr s,u
-; O2-NEXT:    tfr b,a
-; O2-NEXT:    ldb 4,u
-; O2-NEXT:    std <__rs0
+; O2-NEXT:    lda 4,u
 ; O2-NEXT:    mul
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldb <__rs0lo
 ; O2-NEXT:    tfr u,s
 ; O2-NEXT:    puls u,pc
 ;
@@ -392,12 +340,8 @@ define dso_local zeroext i8 @mul_u_i8(i8 noundef zeroext %a, i8 noundef zeroext 
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    tfr s,u
-; O3-NEXT:    tfr b,a
-; O3-NEXT:    ldb 4,u
-; O3-NEXT:    std <__rs0
+; O3-NEXT:    lda 4,u
 ; O3-NEXT:    mul
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldb <__rs0lo
 ; O3-NEXT:    tfr u,s
 ; O3-NEXT:    puls u,pc
 entry:
@@ -447,12 +391,9 @@ define dso_local i16 @mul_u_i8_i16(i8 noundef zeroext %a, i8 noundef zeroext %b)
 ; O0:       ; %bb.0: ; %entry
 ; O0-NEXT:    pshs u
 ; O0-NEXT:    tfr s,u
-; O0-NEXT:    tfr b,a
-; O0-NEXT:    ldb 4,u
-; O0-NEXT:    std <__rs0
+; O0-NEXT:    lda 4,u
 ; O0-NEXT:    mul
-; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldx <__rs0
+; O0-NEXT:    tfr d,x
 ; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -460,12 +401,9 @@ define dso_local i16 @mul_u_i8_i16(i8 noundef zeroext %a, i8 noundef zeroext %b)
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    tfr s,u
-; O1-NEXT:    tfr b,a
-; O1-NEXT:    ldb 4,u
-; O1-NEXT:    std <__rs0
+; O1-NEXT:    lda 4,u
 ; O1-NEXT:    mul
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldx <__rs0
+; O1-NEXT:    tfr d,x
 ; O1-NEXT:    tfr u,s
 ; O1-NEXT:    puls u,pc
 ;
@@ -473,12 +411,9 @@ define dso_local i16 @mul_u_i8_i16(i8 noundef zeroext %a, i8 noundef zeroext %b)
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    tfr s,u
-; O2-NEXT:    tfr b,a
-; O2-NEXT:    ldb 4,u
-; O2-NEXT:    std <__rs0
+; O2-NEXT:    lda 4,u
 ; O2-NEXT:    mul
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldx <__rs0
+; O2-NEXT:    tfr d,x
 ; O2-NEXT:    tfr u,s
 ; O2-NEXT:    puls u,pc
 ;
@@ -486,12 +421,9 @@ define dso_local i16 @mul_u_i8_i16(i8 noundef zeroext %a, i8 noundef zeroext %b)
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    tfr s,u
-; O3-NEXT:    tfr b,a
-; O3-NEXT:    ldb 4,u
-; O3-NEXT:    std <__rs0
+; O3-NEXT:    lda 4,u
 ; O3-NEXT:    mul
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldx <__rs0
+; O3-NEXT:    tfr d,x
 ; O3-NEXT:    tfr u,s
 ; O3-NEXT:    puls u,pc
 entry:
@@ -543,15 +475,9 @@ define dso_local zeroext i8 @mul_u_i8_consts(i8 noundef zeroext %a, i8 noundef z
 ; O0-NEXT:    pshs u
 ; O0-NEXT:    tfr s,u
 ; O0-NEXT:    lda #13
-; O0-NEXT:    std <__rs0
 ; O0-NEXT:    mul
-; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    lda 4,u
-; O0-NEXT:    std <__rs0
 ; O0-NEXT:    mul
-; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldb <__rs0lo
 ; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -560,15 +486,9 @@ define dso_local zeroext i8 @mul_u_i8_consts(i8 noundef zeroext %a, i8 noundef z
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    tfr s,u
 ; O1-NEXT:    lda #13
-; O1-NEXT:    std <__rs0
 ; O1-NEXT:    mul
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldb <__rs0lo
 ; O1-NEXT:    lda 4,u
-; O1-NEXT:    std <__rs0
 ; O1-NEXT:    mul
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldb <__rs0lo
 ; O1-NEXT:    tfr u,s
 ; O1-NEXT:    puls u,pc
 ;
@@ -577,15 +497,9 @@ define dso_local zeroext i8 @mul_u_i8_consts(i8 noundef zeroext %a, i8 noundef z
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    tfr s,u
 ; O2-NEXT:    lda #13
-; O2-NEXT:    std <__rs0
 ; O2-NEXT:    mul
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldb <__rs0lo
 ; O2-NEXT:    lda 4,u
-; O2-NEXT:    std <__rs0
 ; O2-NEXT:    mul
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldb <__rs0lo
 ; O2-NEXT:    tfr u,s
 ; O2-NEXT:    puls u,pc
 ;
@@ -594,15 +508,9 @@ define dso_local zeroext i8 @mul_u_i8_consts(i8 noundef zeroext %a, i8 noundef z
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    tfr s,u
 ; O3-NEXT:    lda #13
-; O3-NEXT:    std <__rs0
 ; O3-NEXT:    mul
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldb <__rs0lo
 ; O3-NEXT:    lda 4,u
-; O3-NEXT:    std <__rs0
 ; O3-NEXT:    mul
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldb <__rs0lo
 ; O3-NEXT:    tfr u,s
 ; O3-NEXT:    puls u,pc
 entry:

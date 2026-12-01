@@ -2206,52 +2206,46 @@ bool MC6809InstructionSelector::select(MachineInstr &MI) {
   }
 skip_globalvalue_fold:
 
-  // Intercept G_MUL / G_UMULH on i8
-  // BEFORE selectImpl matches the TableGen MulPat_i8 / MulHUPat_i8
-  // patterns.  Those autogen-emit
-  // `MERGE_LOHI_i16 ACC8:$b, ACC8:$a` with the inputs in their
-  // existing classes — if both inputs happen to be in ABc (a common
-  // shape: EXTRACT_LO_i16 + PHI-of-ACC8 / SEX8Implicit outputs),
-  // constrainSelectedInstRegOperands can't narrow `$a` from ABc to
-  // AAc (disjoint sibling sub-classes) and the verifier rejects.
-  //
-  // Manifest at -Og-hd6309-mame: test-fread-fwrite fails to BUILD
-  // with `Expected a AAc register, but got a ABc register`.  Other
-  // tiers don't hit this because the producer-side class assignments
-  // come out differently under their pass pipelines.
-  //
-  // Fix: emit the MERGE+MUL+EXTRACT chain manually with explicit
-  // narrowing COPYs.  Bypasses the autogen pattern for the i8
-  // multiply shapes; semantically identical otherwise.
-  // A byte times a byte, all 16 bits: the factors into A and B, one MUL.
-  if (MI.getOpcode() == MC6809::G_EXPAND_MUL) {
+  // A byte times a byte is one MUL: the factors go into B and A, the product
+  // comes back in D. All three are copies to and from the physical
+  // registers round a MUL_D that names no operand (see MC6809MultiplyD), so
+  // the allocator can keep factors and product in the accumulator.
+  // G_EXPAND_MUL wants all 16 bits; an 8-bit G_MUL the low byte, which MUL
+  // leaves in B; G_UMULH the high byte, in A.
+  if (MI.getOpcode() == MC6809::G_EXPAND_MUL || ((MI.getOpcode() == TargetOpcode::G_MUL || MI.getOpcode() == TargetOpcode::G_UMULH) && MRI->getType(MI.getOperand(0).getReg()) == LLT::scalar(8))) {
+    Register DstReg = MI.getOperand(0).getReg();
+    bool Wide = MI.getOpcode() == MC6809::G_EXPAND_MUL;
+    const TargetRegisterClass &DstRC = Wide ? MC6809::ACC16RegClass : MC6809::ACC8RegClass;
+    for (unsigned I : {1u, 2u}) {
+      Register Factor = MI.getOperand(I).getReg();
+      if (!MRI->getRegClassOrNull(Factor))
+        MRI->setRegClass(Factor, &MC6809::ACC8RegClass);
+      else if (!RBI.constrainGenericRegister(Factor, MC6809::ACC8RegClass, *MRI))
+        return false;
+    }
+    // Constrain, don't set: the selector works bottom-up, and a consumer
+    // already selected may have narrowed the result's class. A 16-bit
+    // result that already has a class keeps it: the copy out of $ad reaches
+    // an index register as well as an accumulator.
+    if (!MRI->getRegClassOrNull(DstReg))
+      MRI->setRegClass(DstReg, &DstRC);
+    else if (!Wide && !RBI.constrainGenericRegister(DstReg, DstRC, *MRI))
+      return false;
+    // MUL commutes, so a factor that arrives in B (an argument) stays there.
+    Register ForB = MI.getOperand(1).getReg(), ForA = MI.getOperand(2).getReg();
+    auto ArrivesInB = [&](Register R) {
+      const MachineInstr *Def = MRI->getVRegDef(R);
+      return Def && Def->isCopy() && Def->getOperand(1).getReg() == MC6809::AB;
+    };
+    if (ArrivesInB(ForA) && !ArrivesInB(ForB))
+      std::swap(ForA, ForB);
     MachineIRBuilder Builder(MI);
-    Register Merged = MRI->createVirtualRegister(&MC6809::ADcRegClass);
-    auto MergeMI = Builder.buildInstr(MC6809::MERGE_LOHI_i16).addDef(Merged).addUse(MI.getOperand(1).getReg()).addUse(MI.getOperand(2).getReg());
-    auto MulMI = Builder.buildInstr(MC6809::MUL_D).addDef(MI.getOperand(0).getReg()).addUse(Merged);
-    constrainSelectedInstRegOperands(*MergeMI, TII, TRI, RBI);
-    constrainSelectedInstRegOperands(*MulMI, TII, TRI, RBI);
+    Builder.buildCopy(Register(MC6809::AB), ForB);
+    Builder.buildCopy(Register(MC6809::AA), ForA);
+    Builder.buildInstr(MC6809::MUL_D);
+    Builder.buildCopy(DstReg, Register(Wide ? MC6809::AD : MI.getOpcode() == TargetOpcode::G_MUL ? MC6809::AB : MC6809::AA));
     MI.eraseFromParent();
     return true;
-  }
-  if (MI.getOpcode() == TargetOpcode::G_MUL || MI.getOpcode() == TargetOpcode::G_UMULH) {
-    Register DstReg = MI.getOperand(0).getReg();
-    if (MRI->getType(DstReg) == LLT::scalar(8)) {
-      Register Lo = MI.getOperand(1).getReg();
-      Register Hi = MI.getOperand(2).getReg();
-      MachineIRBuilder Builder(MI);
-      Register Merged = MRI->createVirtualRegister(&MC6809::ADcRegClass);
-      Register Prod = MRI->createVirtualRegister(&MC6809::ADcRegClass);
-      auto MergeMI = Builder.buildInstr(MC6809::MERGE_LOHI_i16).addDef(Merged).addUse(Lo).addUse(Hi);
-      auto MulMI = Builder.buildInstr(MC6809::MUL_D).addDef(Prod).addUse(Merged);
-      unsigned ExtractOp = (MI.getOpcode() == TargetOpcode::G_MUL) ? MC6809::EXTRACT_LO_i16 : MC6809::EXTRACT_HI_i16;
-      auto ExtractMI = Builder.buildInstr(ExtractOp).addDef(DstReg).addUse(Prod);
-      constrainSelectedInstRegOperands(*MergeMI, TII, TRI, RBI);
-      constrainSelectedInstRegOperands(*MulMI, TII, TRI, RBI);
-      constrainSelectedInstRegOperands(*ExtractMI, TII, TRI, RBI);
-      MI.eraseFromParent();
-      return true;
-    }
   }
 
   // Fuse a pointer advance with an adjacent same-base load/store into an
@@ -3328,8 +3322,7 @@ skip_globalvalue_fold:
   case TargetOpcode::G_SSUBE:
     return selectSubE(MI);
 
-    // G_MUL/G_UMULH i8: handled by TableGen patterns via
-    // REG_SEQUENCE + MUL_D + EXTRACT_SUBREG (no hand-lowering needed).
+    // G_MUL/G_UMULH i8: selected above, round MUL_D.
 
   case MC6809::G_SHLE:
   case MC6809::G_LSHRE:

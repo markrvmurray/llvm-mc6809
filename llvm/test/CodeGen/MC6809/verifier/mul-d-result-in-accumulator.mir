@@ -1,37 +1,34 @@
 # RUN: llc -mtriple=mc6809 -run-pass=mc6809-expand-pseudos -verify-machineinstrs \
 # RUN:     %s -o - 2>&1 | FileCheck %s
 
-# The allocator puts the multiply's result in an imaginary register and marks
-# the accumulator it clobbers dead. The expansion then computes the result in
-# that accumulator and copies it out, so the accumulator is live after MUL and
-# no dead def of it, or of its bytes, may survive onto the instruction.
+# MUL_D names no operand: the selector copies its factors into A and B and
+# reads the product from D, and the allocator marks dead whichever of the
+# product's registers nothing reads. It carries the same registers as MULx,
+# so the expansion changes the opcode and nothing else.
 
-# CHECK-LABEL: name: mul_result_in_imaginary_register
-# CHECK:      MULx implicit-def $ad, implicit killed $ad
-# CHECK-NOT:  dead $ad
-# CHECK-NOT:  dead $aa
-# CHECK-NOT:  dead $ab
-# CHECK:      RTSr
+# CHECK-LABEL: name: mul_whole_product
+# CHECK:      MULx implicit-def dead $z, implicit-def dead $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit $aa, implicit $ab
+# CHECK-NEXT: $ix = TFRp $ad
 ---
-name: mul_result_in_imaginary_register
+name: mul_whole_product
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $rs0
-    $rs0 = MUL_D killed $rs0, implicit-def dead $z, implicit-def dead $c, implicit-def dead $aa, implicit-def dead $ab, implicit-def dead $ad
-    RTSr implicit $rs0
+    liveins: $aa, $ab
+    MUL_D implicit-def dead $z, implicit-def dead $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit $aa, implicit $ab
+    $ix = COPY killed $ad
+    RTSr implicit $ix
 ...
 
-# CHECK-LABEL: name: mul_result_in_accumulator
-# CHECK:      MULx implicit-def $ad, implicit killed $ad
-# CHECK-NOT:  dead $ad
-# CHECK:      RTSr
+# CHECK-LABEL: name: mul_low_byte
+# CHECK:      MULx implicit-def dead $z, implicit-def dead $c, implicit-def dead $aa, implicit-def $ab, implicit-def $ad, implicit $aa, implicit $ab
+# CHECK-NEXT: RTSr implicit $ab
 ---
-name: mul_result_in_accumulator
+name: mul_low_byte
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $ad
-    $ad = MUL_D killed $ad, implicit-def dead $z, implicit-def dead $c, implicit-def $aa, implicit-def $ab, implicit-def $ad
-    RTSr implicit $ad
+    liveins: $aa, $ab
+    MUL_D implicit-def dead $z, implicit-def dead $c, implicit-def dead $aa, implicit-def $ab, implicit-def $ad, implicit $aa, implicit $ab
+    RTSr implicit $ab
 ...

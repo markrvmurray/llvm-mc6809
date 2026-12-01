@@ -1474,41 +1474,23 @@ let Predicates = [IsHD6309] in {
 //===----------------------------------------------------------------------===//
 
 // --- 8-bit multiply pseudo-instruction ---
-// The 6809 MUL instruction multiplies A × B → D (16-bit result).
-// We model this as a single pseudo taking D as input/output to avoid
-// the D/A/B register aliasing problem: if A and B are separate operands,
-// the register allocator can't handle the fact that loading one (via LDD
-// or TFR) clobbers the other through D.
-//
-// Patterns use REG_SEQUENCE to pack the two i8 operands into D, then
-// EXTRACT_SUBREG to pull the result byte out.
+// The 6809 MUL instruction multiplies A by B into D. MUL_D names no operand:
+// the selector copies the two factors into $ab and $aa before it and the
+// product out of $ad (or one of its bytes) after it. With the registers
+// fixed on the instruction, the allocator is free to keep the factors and
+// the product in the accumulator, which is where MUL wants them. (An
+// earlier form took and gave a tied ADc operand and declared A, B and D
+// clobbered as well; a result can never be given a register its own
+// instruction clobbers, so every product went by way of a direct-page
+// register.)
 
 class MC6809MultiplyD : MC6809LogicalInstr {
-  // Always clobbers the real accumulator (AA, AB, AD) because the expansion
-  // loads into D, does MUL, then stores back — even when the operand is a
-  // spill register. Without these implicit defs, the allocator could leave
-  // values in A/B that get destroyed during the MUL expansion.
+  // The same registers as MULx, so the expansion only changes the opcode.
+  let Uses = [AA, AB];
   let Defs = [Z, C, AA, AB, AD];
-  dag OutOperandList = (outs ADc:$dst);
-  dag InOperandList = (ins ADc:$src);
-  let Constraints = "$dst = $src";
 }
 
 def MUL_D : MC6809MultiplyD;
-
-// --- 8-bit multiply patterns ---
-// Pack two i8 operands into D via MERGE_LOHI_i16, multiply (MUL_D reads
-// and writes AD — constrained to ADc), extract result via EXTRACT_LO/HI_i16.
-// Going through the byte-composition pseudos avoids sub-register COPY edges
-// between ACC8 and ACC16 in the virtual-register graph — bug #118 Layer 1,
-// approach b.
-// mul  → low byte of the product
-// mulhu → high byte of the product (MUL is unsigned, so mulhs is lowered)
-def MulPat_i8 : Pat<(i8 (mul ACC8:$b, ACC8:$a)),
-  (EXTRACT_LO_i16 (MUL_D (MERGE_LOHI_i16 ACC8:$b, ACC8:$a)))>;
-
-def MulHUPat_i8 : Pat<(i8 (mulhu ACC8:$b, ACC8:$a)),
-  (EXTRACT_HI_i16 (MUL_D (MERGE_LOHI_i16 ACC8:$b, ACC8:$a)))>;
 
 // --- 16-bit multiply pseudo-instructions (6309 only) ---
 
