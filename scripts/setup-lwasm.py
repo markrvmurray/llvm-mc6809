@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 VERSION = '4.24'
@@ -25,6 +27,18 @@ def sources(makefile, variable, directory):
     return [directory + '/' + name for name in match[1].split()]
 
 
+def download(archive):
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(URL, timeout=60) as response:
+                archive.write_bytes(response.read())
+            return
+        except (urllib.error.URLError, OSError):
+            if attempt == 3:
+                raise
+            time.sleep(2 ** attempt)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prefix', type=Path, required=True)
@@ -38,14 +52,16 @@ def main():
         if args.archive:
             shutil.copyfile(args.archive, archive)
         else:
-            with urllib.request.urlopen(URL, timeout=120) as response:
-                archive.write_bytes(response.read())
+            download(archive)
         actual = hashlib.sha256(archive.read_bytes()).hexdigest()
         if actual != SHA256:
             raise SystemExit(f'LWTOOLS checksum mismatch: expected {SHA256}, got {actual}')
         # The hash identifies the complete trusted release before extraction.
         with tarfile.open(archive) as tar:
-            tar.extractall(work)
+            if hasattr(tarfile, 'data_filter'):
+                tar.extractall(work, filter='data')
+            else:
+                tar.extractall(work)  # Python versions predating extraction filters.
         source = work / ('lwtools-' + VERSION)
         makefile = (source / 'Makefile').read_text()
         units = sources(makefile, 'lwasm_srcs', 'lwasm') + sources(makefile, 'lwlib_srcs', 'lwlib')

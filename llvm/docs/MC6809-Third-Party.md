@@ -1,8 +1,10 @@
 # Third-party code in an MC6809 toolchain
 
-The toolchain bundles third-party components. This records their provenance
-and known notices without assigning licenses to inherited code whose terms
-have not been established.
+Two pieces of this toolchain were not written for it, and travel in every
+bundle. This says what they are, where they came from and on what footing,
+so that nobody has to work it out from a hex dump. LLVM and picolibc, which
+the toolchain is built from, carry their own licences: a bundle has them in
+`share/doc/mc6809/licenses/`.
 
 ## The MC6839 floating-point ROM
 
@@ -98,5 +100,4 @@ is not itself a grant; no blanket Apache or public-domain status is asserted.
 The bundle carries the upstream scoped `os9/NOTICE` as
 `share/doc/mc6809/licenses/NOTICE-nitros9-c-libs.txt`, beside the existing LLVM,
 compiler-rt and picolibc licenses. That notice records known scope and the
-unresolved units; it is not a substitute license for them. The license issue
-raised in PR #8's review remains open pending authoritative provenance.
+unresolved units; it is not a substitute license for them.

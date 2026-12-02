@@ -58,7 +58,8 @@ The test-only `tests/host-syscalls.c` includes the real adapters, renames
 error storage, and removes attributes so the OS-9 ELF aliases become unused
 declarations on any host, including non-ELF hosts. Production source has no
 test switches. CI runs this check against the checkout fetched by CMake.
-This host check does not establish target execution; `tests/kernel-smoke.c`
+This host check does not establish target execution;
+`compiler-rt/test/mc6809-os9-runtime/TestCases/native-archive.c`
 is a linked-program probe for a real NitrOS-9 kernel.
 
 `OS9_SYSCALL` and `OS9_SYSCALL_BERR` remain public inline-assembly escape

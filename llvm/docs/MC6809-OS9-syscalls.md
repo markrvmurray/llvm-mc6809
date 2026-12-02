@@ -13,7 +13,7 @@ than only what looked useful at the time.
 **On the Level 1 column**: the native entries are level-agnostic -- an
 unticked L1 box beside a ticked L2 one means "never run there", not "not
 written".  What is ticked there comes from two suites: the runtime cases
-(24, green, three of them pinned to Level 1 -- argv[0] is only really tested
+(25, green, three of them pinned to Level 1 -- argv[0] is only really tested
 where the data area does not start at zero, the directory calls are worth
 running in the address space everything shares, and so is growing the heap),
 which cover start-up, the module calls and the console; and the picolibc

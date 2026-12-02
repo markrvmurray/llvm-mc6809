@@ -20,9 +20,11 @@ how to know whether what came out works.  For using the result, see
 <prefix>/share/doc/mc6809/                    the guides, including the note
                                               on the MC6839 ROM
 <prefix>/share/doc/mc6809/licenses/           the licences of LLVM, clang,
-                                              lld, compiler-rt and picolibc
+                                              lld, compiler-rt and picolibc, plus
+                                              the scoped nitros9-c-libs notice
 <prefix>/README.md                            what it is, in one page
-<prefix>/VERSION                              the compiler's own version line
+<prefix>/VERSION                              the compiler version, requested native-call
+                                              revision and source-manifest SHA-256
 ```
 
 Three triples are built:
@@ -223,7 +225,8 @@ Every roll, packed or not, also makes the prefix explain itself away from
 this source tree.  It:
 
 * stages the guides into `<prefix>/share/doc/mc6809/`;
-* copies the licences of LLVM, clang, lld, compiler-rt and picolibc into
+* copies the licences of LLVM, clang, lld, compiler-rt and picolibc, plus
+  the scoped nitros9-c-libs notice into
   `<prefix>/share/doc/mc6809/licenses/`, and stops if one is missing;
 * writes `<prefix>/README.md` and `<prefix>/VERSION`, taking the version from
   the compiler's own banner rather than from a number kept in the script;
