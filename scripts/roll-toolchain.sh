@@ -269,8 +269,17 @@ esac
 RUNNER
 chmod +x "$PREFIX/bin/mc6809-run"
 
+# This script consumes a completed LLVM build; it does not compile the OS-9
+# runtime or need lwasm itself. Reject an old/incomplete runtime up front.
 say "staging the compiler's own runtime directory"
 resdir=$("$LLVM_BUILD/bin/clang" -print-resource-dir)
+os9_runtime=$resdir/lib/mc6809-unknown-os9
+for required in libclang_rt.os9.a nitros9-os-calls.json nitros9-os-calls.NOTICE; do
+  [ -f "$os9_runtime/$required" ] || {
+    echo "$0: missing $os9_runtime/$required; install lwasm with scripts/setup-lwasm.py and rebuild LLVM's OS-9 runtime" >&2
+    exit 1
+  }
+done
 mkdir -p "$PREFIX/lib/clang"
 cp -R "$resdir" "$PREFIX/lib/clang/"
 # Copied from the build tree rather than installed, so the build's own
@@ -294,6 +303,14 @@ esac
 # here: two records of a version disagree eventually, and the one the user
 # gets is the one the compiler prints.
 "$PREFIX/bin/clang" --version | head -1 > "$PREFIX/VERSION"
+metadata_python=$(command -v python3 || command -v python) || {
+  echo "$0: Python 3 is required to record OS-call provenance" >&2; exit 1; }
+"$metadata_python" - "$os9_runtime/nitros9-os-calls.json" >> "$PREFIX/VERSION" <<'PYMETA'
+import hashlib, json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+print('nitros9-c-libs-requested=' + json.loads(path.read_bytes())['revision'])
+print('nitros9-os-calls-manifest-sha256=' + hashlib.sha256(path.read_bytes()).hexdigest())
+PYMETA
 say "this is $(cat "$PREFIX/VERSION")"
 
 say "generating cross files against $PREFIX"
@@ -531,6 +548,10 @@ done
 # --picolibc is a drive path such as D:\a\..., which no test for a leading
 # '/' recognises; and only the last ':' separates source from name.
 mkdir -p "$PREFIX/share/doc/mc6809/licenses"
+# This records the exact scope of known notices and the unresolved inherited
+# units. It is not represented as a license grant for those units.
+cp "$os9_runtime/nitros9-os-calls.NOTICE" \
+    "$PREFIX/share/doc/mc6809/licenses/NOTICE-nitros9-c-libs.txt"
 for lic in "$REPO/llvm/LICENSE.TXT:LICENSE-llvm.TXT" \
            "$REPO/clang/LICENSE.TXT:LICENSE-clang.TXT" \
            "$REPO/lld/LICENSE.TXT:LICENSE-lld.TXT" \
@@ -548,7 +569,7 @@ done
 #   llvm-mc6809 clang version 24.0.0git (git@github...git <rev>)  -> 24.0.0git
 #
 # A working tree has no release number, so its LLVM version stands in.
-banner=$(cat "$PREFIX/VERSION")
+banner=$(head -1 "$PREFIX/VERSION")
 version=$(echo "$banner" | sed -n 's/.*(llvm-mc6809 \([^ )]*\).*/\1/p')
 [ -n "$version" ] ||
   version=$(echo "$banner" | sed -n 's/.*clang version \([^ ]*\).*/\1/p')
@@ -595,7 +616,8 @@ Full documentation is in \`share/doc/mc6809/\`:
     written for it: Motorola's MC6839 floating-point ROM, which does all the
     floating-point arithmetic, where it came from and on what footing.
   * \`licenses/\` -- the licences of LLVM, clang, lld and compiler-rt
-    (Apache 2.0 with LLVM exceptions) and of picolibc, which cover what is
+    (Apache 2.0 with LLVM exceptions), picolibc, and the scoped nitros9-c-libs
+    notice (including unresolved inherited units). These describe what is
     here.
 
 This is \`$banner\`, built from

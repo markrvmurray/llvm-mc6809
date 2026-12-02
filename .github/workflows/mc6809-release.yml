@@ -140,6 +140,9 @@ jobs:
             brew list --formula "$f" >/dev/null 2>&1 || brew install "$f"
           done
 
+      - name: Install pinned lwasm
+        uses: ./.github/actions/setup-lwasm
+
       - name: Build the simulators
         shell: bash
         run: |

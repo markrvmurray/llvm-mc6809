@@ -1,8 +1,8 @@
 # Third-party code in an MC6809 toolchain
 
-One piece of this toolchain was not written for it, and travels in every
-bundle.  This says what it is, where it came from and on what footing, so
-that nobody has to work it out from a hex dump.  LLVM and picolibc, which
+Two pieces of this toolchain were not written for it, and travel in every
+bundle. This says what they are, where they came from and on what footing,
+so that nobody has to work it out from a hex dump. LLVM and picolibc, which
 the toolchain is built from, carry their own licences: a bundle has them in
 `share/doc/mc6809/licenses/`.
 
@@ -80,3 +80,24 @@ above, and they reach the ROM, whether the C library was built with
 would mean building compiler-rt's portable C soft-float for this target
 instead — which is a real piece of work, and slower and larger on a machine
 where both matter.
+
+## Canonical native OS-9 calls
+
+`libclang_rt.os9.a` contains native calls selected from
+[nitros9-c-libs](https://github.com/nitros9project/nitros9-c-libs), in addition
+to compiler-rt's startup and standalone adapters. The exact requested commit
+is in `compiler-rt/lib/builtins/mc6809-os9/nitros9-c-libs.revision`; bundled
+VERSION repeats it and hashes the installed `nitros9-os-calls.json`, which
+records individual source hashes even for a development checkout override.
+
+The selector uses `lib/{io,process,mod,os_gs_ss,attr,id,time,sleep,stat,syscall,
+syscommon,os9raw}.as`. `lib/os9raw.as` and `os9/include/os9.h` explicitly carry
+Apache-2.0 WITH LLVM-exception notices. **The other eleven inherited assembly
+units have no identified copyright-holder license grant. Their licensing
+remains unresolved.** The project's historical Kreider-library provenance
+is not itself a grant; no blanket Apache or public-domain status is asserted.
+
+The bundle carries the upstream scoped `os9/NOTICE` as
+`share/doc/mc6809/licenses/NOTICE-nitros9-c-libs.txt`, beside the existing LLVM,
+compiler-rt and picolibc licenses. That notice records known scope and the
+unresolved units; it is not a substitute license for them.

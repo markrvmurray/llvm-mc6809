@@ -8,7 +8,7 @@
 //
 // The out-of-line half of the OS-9 system-call layer: errno, the POSIX-style
 // _exit/_read/_write, and their NitrOS-9 names. The calls themselves are the
-// inline shims in os9.h; nothing here touches a register by hand.
+// native assembly entries from nitros9-c-libs; nothing here touches a register by hand.
 //
 //===----------------------------------------------------------------------===//
 
@@ -32,21 +32,25 @@ __attribute__((noreturn)) void _exit(int status) {
     __os9_fp_module = 0;
     __os9_unlink(fp);
   }
-  OS9_SYSCALL(OS9_F_EXIT, (), ("d"(status)));
+  n9_exit(status);
   __builtin_unreachable();
 }
 
 // Bytes written, or -1 with errno set.
 int _write(int fd, const void *buf, int n) {
-  return _os_write(fd, buf, &n) ? -1 : n;
+  int error = _os_write(fd, buf, &n);
+  if (error) { errno = error; return -1; }
+  return n;
 }
 
 // Bytes read (0 at end of file), or -1 with errno set.
 int _read(int fd, void *buf, int n) {
-  return _os_read(fd, buf, &n) ? -1 : n;
+  int error = _os_read(fd, buf, &n);
+  if (error) { errno = error; return -1; }
+  return n;
 }
 
-// The same functions under their OS-9 names.
+// The same functions under their OS-9 names (ELF aliases).
 __attribute__((noreturn, alias("_exit"))) void F$Exit(int status);
 __attribute__((alias("_write"))) int I$Write(int fd, const void *buf, int n);
 __attribute__((alias("_read"))) int I$Read(int fd, void *buf, int n);

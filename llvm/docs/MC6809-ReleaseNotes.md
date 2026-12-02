@@ -20,6 +20,19 @@ tag with no section here is not published.
   bundle is the nearest: the compiler and C library are the same as
   1.1.0's.
 
+### Shared native OS-9 calls
+
+* OS-9 native `_os_*` and `n9_*` calls are built from pinned nitros9-c-libs
+  assembly and no longer set errno. Handle their returned OS-9 error code.
+  Standalone `_read`/`_write` still set raw OS-9 errno values; picolibc's
+  POSIX adapters map to POSIX errno. Rebuild callers that assumed native
+  calls updated errno.
+* Building the OS-9 runtime now requires Python 3 and lwasm. CI, Linux/macOS
+  releases and Windows use the same checksum-verified LWTOOLS 4.24 installer.
+  CMake fetches the pinned library at configure time; an existing checkout
+  supplied with `NITROS9_C_LIBS_SOURCE_DIR` permits offline configuration.
+  Bundles record the requested revision and source-manifest hash in VERSION.
+
 ## 1.1.0
 
 llvm-mc6809 1.1.0.  The compiler and C library are those of 1.1.0-rc3; the

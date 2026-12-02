@@ -39,6 +39,7 @@ jobs:
       contents: read
 
     env:
+      PYTHONUTF8: 1
       MC6809_CHECK_ALLOW_UNRUNNABLE: 1
       # What the check gives on Windows: every case that compiles and links
       # passes, and every case that would run a program is not run.  Held
@@ -123,6 +124,9 @@ jobs:
         uses: llvm/actions/setup-windows@main
         with:
           arch: amd64
+
+      - name: Install pinned lwasm
+        uses: ./.github/actions/setup-lwasm
 
       # PowerShell, not bash: git-bash has its own /usr/bin/link, which
       # shadows MSVC's link.exe for anything that looks it up by name.

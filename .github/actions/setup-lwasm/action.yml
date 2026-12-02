@@ -1,0 +1,13 @@
+name: Pinned LWTOOLS assembler
+description: Build checksum-verified LWTOOLS 4.24 with the native host compiler.
+runs:
+  using: composite
+  steps:
+    - name: Build lwasm (Linux and macOS)
+      if: runner.os != 'Windows'
+      shell: bash
+      run: python3 scripts/setup-lwasm.py --prefix "$RUNNER_TEMP/lwtools" --github-path
+    - name: Build lwasm (Windows MSVC)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: python scripts/setup-lwasm.py --prefix "$env:RUNNER_TEMP/lwtools" --github-path
