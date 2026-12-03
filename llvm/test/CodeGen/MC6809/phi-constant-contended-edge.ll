@@ -42,7 +42,7 @@ return:
 define i16 @has(ptr %p) {
 ; CHECK-LABEL: has:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    cmpx #0
+; CHECK-NEXT:    leax ,x
 ; CHECK-NEXT:    beq .LBB1_2
 ; CHECK-NEXT:  ; %bb.1: ; %if.end
 ; CHECK-NEXT:    ldx 1,x

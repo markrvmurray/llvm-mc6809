@@ -70,10 +70,11 @@ body: |
     RTSr
 ...
 
-# mul leaves N alone, so a branch on the product's sign needs the compare.
+# mul leaves N alone, so a branch on the product's sign needs a test: of A,
+# whose sign is the product's.
 # CHECK-LABEL: name: mul_product_sign
 # CHECK:      MULx
-# CHECK-NEXT: CMPDi16
+# CHECK-NEXT: TSTAa
 # CHECK-NEXT: Bbc_NoC
 ---
 name: mul_product_sign
@@ -200,10 +201,10 @@ body: |
 ...
 
 # `ldx ,x++` loads X and then steps it, so the flags are no longer those of
-# what X holds.
+# what X holds. The test stays (as the LEA that sets Z alone).
 # CHECK-LABEL: name: load_steps_its_own_register
 # CHECK:      LDXi_Inc2
-# CHECK-NEXT: CMPXi16
+# CHECK-NEXT: LEAXi_o0 $ix
 # CHECK-NEXT: Bbc_OnlyZ
 ---
 name: load_steps_its_own_register

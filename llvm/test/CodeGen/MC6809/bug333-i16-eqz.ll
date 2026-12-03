@@ -4,6 +4,9 @@
 ; native 16-bit compare (the Z flag already covers all 16 bits after a
 ; 16-bit load/op), NOT a split into two byte compares + AND/OR.
 ;
+; (That compare is spelt `subd #0` or `leax ,x`, the shorter forms of
+; `cmpd #0` and `cmpx #0` when only Z is wanted.)
+;
 ; The old `narrow_i16_eq_ne_icmp` combine rewrote `icmp eq/ne i16 %x, 0`
 ; into `unmerge %x -> lo,hi; icmp lo==0; icmp hi==0; and/or`. That was
 ; both larger than the native path and miscompiled the inlined scanf
@@ -12,7 +15,7 @@
 
 define void @brz_i16(i16 %x, ptr %p) {
 ; CHECK-LABEL: brz_i16:
-; CHECK:       cmp{{[dx]}} #0
+; CHECK:       {{subd #0|leax ,x}}
 ; CHECK-NOT:   orb
 ; CHECK-NOT:   anda
 entry:
@@ -30,7 +33,7 @@ done:
 
 define void @brnz_i16(i16 %x, ptr %p) {
 ; CHECK-LABEL: brnz_i16:
-; CHECK:       cmp{{[dx]}} #0
+; CHECK:       {{subd #0|leax ,x}}
 ; CHECK-NOT:   orb
 ; CHECK-NOT:   anda
 entry:

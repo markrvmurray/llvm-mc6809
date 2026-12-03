@@ -24,7 +24,7 @@ define i16 @cond_skip_join(i16 %x, i16 %a, i16 %b) {
 ; O0-NEXT:    ldd 2,s
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldd 4,s
-; O0-NEXT:    cmpx #0
+; O0-NEXT:    leax ,x
 ; O0-NEXT:    bne .LBB0_2
 ; O0-NEXT:  ; %bb.1: ; %if.then
 ; O0-NEXT:    ldx <__rs0
@@ -39,7 +39,7 @@ define i16 @cond_skip_join(i16 %x, i16 %a, i16 %b) {
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    ldu 6,s
-; O2-NEXT:    cmpx #0
+; O2-NEXT:    leax ,x
 ; O2-NEXT:    beq .LBB0_2
 ; O2-NEXT:  ; %bb.1: ; %if.end
 ; O2-NEXT:    tfr u,x

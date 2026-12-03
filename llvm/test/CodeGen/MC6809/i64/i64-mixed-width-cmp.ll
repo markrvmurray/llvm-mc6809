@@ -25,7 +25,6 @@ define i1 @eq_i64_sext_i32(i64 %a, i32 %b) {
 ; O0-NEXT:    ldd 33,s
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldb <__rs0hi
-; O0-NEXT:    cmpb #0
 ; O0-NEXT:    blt .LBB0_2
 ; O0-NEXT:  ; %bb.1:
 ; O0-NEXT:    clrb
@@ -81,7 +80,6 @@ define i1 @eq_i64_sext_i32(i64 %a, i32 %b) {
 ; O2-NEXT:    ldd 33,s
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldb <__rs0hi
-; O2-NEXT:    cmpb #0
 ; O2-NEXT:    blt .LBB0_2
 ; O2-NEXT:  ; %bb.1:
 ; O2-NEXT:    clrb
@@ -153,7 +151,7 @@ define i1 @ult_i64_zext_i16(i64 %a, i16 %b) {
 ; O0-NEXT:    tfr u,x
 ; O0-NEXT:    lbsr __ucmpdi2
 ; O0-NEXT:    ldd 2,u
-; O0-NEXT:    cmpb #0
+; O0-NEXT:    tstb
 ; O0-NEXT:    beq .LBB1_2
 ; O0-NEXT:  ; %bb.1:
 ; O0-NEXT:    clrb
@@ -190,7 +188,7 @@ define i1 @ult_i64_zext_i16(i64 %a, i16 %b) {
 ; O2-NEXT:    tfr u,x
 ; O2-NEXT:    lbsr __ucmpdi2
 ; O2-NEXT:    ldd 2,u
-; O2-NEXT:    cmpb #0
+; O2-NEXT:    tstb
 ; O2-NEXT:    beq .LBB1_2
 ; O2-NEXT:  ; %bb.1:
 ; O2-NEXT:    clrb
@@ -218,7 +216,7 @@ define i1 @sgt_i64_sext_i8(i64 %a, i8 %b) {
 ; O0-NEXT:    stx <__rs2
 ; O0-NEXT:    ldx 24,s
 ; O0-NEXT:    stx <__rs3
-; O0-NEXT:    cmpb #0
+; O0-NEXT:    tstb
 ; O0-NEXT:    blt .LBB2_2
 ; O0-NEXT:  ; %bb.1:
 ; O0-NEXT:    clra
@@ -280,7 +278,7 @@ define i1 @sgt_i64_sext_i8(i64 %a, i8 %b) {
 ; O2-NEXT:    stx <__rs2
 ; O2-NEXT:    ldx 25,s
 ; O2-NEXT:    stx <__rs3
-; O2-NEXT:    cmpb #0
+; O2-NEXT:    tstb
 ; O2-NEXT:    blt .LBB2_2
 ; O2-NEXT:  ; %bb.1:
 ; O2-NEXT:    clra

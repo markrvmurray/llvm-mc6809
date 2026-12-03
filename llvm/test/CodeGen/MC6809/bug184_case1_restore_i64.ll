@@ -27,7 +27,7 @@ define void @sext_i32_to_i64_then_store(ptr %out, i32 %x) {
 ; CHECK-NEXT:    leas -1,s
 ; CHECK-NEXT:    ldd 3,s
 ; CHECK-NEXT:    tfr a,b
-; CHECK-NEXT:    cmpb #0
+; CHECK-NEXT:    tstb
 ; CHECK-NEXT:    blt .LBB0_2
 ; CHECK-NEXT:  ; %bb.1:
 ; CHECK-NEXT:    clrb

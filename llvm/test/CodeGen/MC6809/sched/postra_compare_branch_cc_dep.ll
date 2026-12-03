@@ -24,7 +24,7 @@ define i16 @cmp_eq_branch(i16 %x, i16 %y, i16 %z) {
 ; MC6809-O2-LABEL: cmp_eq_branch:
 ; MC6809-O2:       ; %bb.0: ; %entry
 ; MC6809-O2-NEXT:    pshs u
-; MC6809-O2-NEXT:    cmpx #0
+; MC6809-O2-NEXT:    leax ,x
 ; MC6809-O2-NEXT:    beq .LBB0_2
 ; MC6809-O2-NEXT:  ; %bb.1: ; %else
 ; MC6809-O2-NEXT:    ldu 6,s

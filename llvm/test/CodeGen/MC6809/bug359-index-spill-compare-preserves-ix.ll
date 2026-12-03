@@ -24,8 +24,10 @@ define i16 @two_ptr_store(ptr %pwc, ptr %s, i16 %n) {
 ; CHECK:       ldy {{[0-9]+}},s
 ; CHECK-NEXT:  beq
 ; %pwc is the incoming arg in X and stays there: its own null-check is a
-; direct CMPX and the store addresses through X.
-; CHECK:       cmpx #0
+; direct test of X (`leax ,x` sets Z and leaves X as it was) and the store
+; addresses through X.
+; CHECK:       leax ,x
+; CHECK-NEXT:  beq
 ; CHECK:       std ,x
 entry:
   %sn = icmp eq ptr %s, null

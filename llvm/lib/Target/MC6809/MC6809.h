@@ -223,6 +223,41 @@ inline static bool doesOnlyReadCarry(int64_t CC) {
   }
 }
 
+/// The arithmetic flags, as a set.
+enum Flags : unsigned { FlagC = 1, FlagV = 2, FlagZ = 4, FlagN = 8, FlagsNZV = FlagN | FlagZ | FlagV, FlagsAll = FlagsNZV | FlagC };
+
+/// The flags a condition tests. A branch may list more among its operands
+/// than its condition tests (`bmi` lists Z and V beside N), so this, not the
+/// operand list, says what the flags must hold for the branch to go the
+/// right way.
+inline static unsigned flagsTested(int64_t CC) {
+  switch (CC) {
+  case HI:
+  case LS:
+    return FlagC | FlagZ;
+  case HS:
+  case LO:
+    return FlagC;
+  case NE:
+  case EQ:
+    return FlagZ;
+  case VC:
+  case VS:
+    return FlagV;
+  case PL:
+  case MI:
+    return FlagN;
+  case GE:
+  case LT:
+    return FlagN | FlagV;
+  case GT:
+  case LE:
+    return FlagN | FlagZ | FlagV;
+  default: // RA, RN
+    return 0;
+  }
+}
+
 /// Condition codes that consume only Z at runtime (EQ, NE): a Z-only
 /// producer such as LEAX/LEAY is a complete flag source for them.
 inline static bool doesOnlyReadZero(int64_t CC) { return CC == EQ || CC == NE; }

@@ -47,7 +47,6 @@ define void @sext_i16_to_i32_then_store(ptr %out, i16 %x) {
 ; CHECK-NEXT:    pshs u
 ; CHECK-NEXT:    leas -1,s
 ; CHECK-NEXT:    ldu 5,s
-; CHECK-NEXT:    cmpu #0
 ; CHECK-NEXT:    blt .LBB0_2
 ; CHECK-NEXT:  ; %bb.1:
 ; CHECK-NEXT:    clrb

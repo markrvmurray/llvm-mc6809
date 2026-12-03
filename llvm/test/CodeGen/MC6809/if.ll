@@ -288,7 +288,7 @@ define dso_local i16 @if_u16(i16 noundef %a, i16 noundef %b) local_unnamed_addr 
 ; O0-LABEL: if_u16:
 ; O0:       ; %bb.0: ; %entry
 ; O0-NEXT:    ldd 2,s
-; O0-NEXT:    cmpx #0
+; O0-NEXT:    leax ,x
 ; O0-NEXT:    bne .LBB3_2
 ; O0-NEXT:  ; %bb.1: ; %if.end
 ; O0-NEXT:    ldd #-1
@@ -302,7 +302,7 @@ define dso_local i16 @if_u16(i16 noundef %a, i16 noundef %b) local_unnamed_addr 
 ; O1-LABEL: if_u16:
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    ldd 2,s
-; O1-NEXT:    cmpx #0
+; O1-NEXT:    leax ,x
 ; O1-NEXT:    beq .LBB3_2
 ; O1-NEXT:  ; %bb.1: ; %return
 ; O1-NEXT:    tfr d,x
@@ -317,7 +317,7 @@ define dso_local i16 @if_u16(i16 noundef %a, i16 noundef %b) local_unnamed_addr 
 ; O2-LABEL: if_u16:
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    ldd 2,s
-; O2-NEXT:    cmpx #0
+; O2-NEXT:    leax ,x
 ; O2-NEXT:    beq .LBB3_2
 ; O2-NEXT:  ; %bb.1: ; %return
 ; O2-NEXT:    tfr d,x
@@ -332,7 +332,7 @@ define dso_local i16 @if_u16(i16 noundef %a, i16 noundef %b) local_unnamed_addr 
 ; O3-LABEL: if_u16:
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    ldd 2,s
-; O3-NEXT:    cmpx #0
+; O3-NEXT:    leax ,x
 ; O3-NEXT:    beq .LBB3_2
 ; O3-NEXT:  ; %bb.1: ; %return
 ; O3-NEXT:    tfr d,x
@@ -660,7 +660,7 @@ define dso_local i32 @if_u32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O0-NEXT:    puls d
 ; O0-NEXT:    orb <__rs2lo
 ; O0-NEXT:    ora <__rs2hi
-; O0-NEXT:    cmpd #0
+; O0-NEXT:    subd #0
 ; O0-NEXT:    bne .LBB5_2
 ; O0-NEXT:  ; %bb.1: ; %if.end
 ; O0-NEXT:    ldd #-1
@@ -691,7 +691,7 @@ define dso_local i32 @if_u32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O1-NEXT:    puls d
 ; O1-NEXT:    orb 5,s
 ; O1-NEXT:    ora 4,s
-; O1-NEXT:    cmpd #0
+; O1-NEXT:    subd #0
 ; O1-NEXT:    bne .LBB5_2
 ; O1-NEXT:  ; %bb.1: ; %if.end
 ; O1-NEXT:    ldd #-1
@@ -721,7 +721,7 @@ define dso_local i32 @if_u32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O2-NEXT:    puls d
 ; O2-NEXT:    orb 5,s
 ; O2-NEXT:    ora 4,s
-; O2-NEXT:    cmpd #0
+; O2-NEXT:    subd #0
 ; O2-NEXT:    bne .LBB5_2
 ; O2-NEXT:  ; %bb.1: ; %if.end
 ; O2-NEXT:    ldd #-1
@@ -751,7 +751,7 @@ define dso_local i32 @if_u32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O3-NEXT:    puls d
 ; O3-NEXT:    orb 5,s
 ; O3-NEXT:    ora 4,s
-; O3-NEXT:    cmpd #0
+; O3-NEXT:    subd #0
 ; O3-NEXT:    bne .LBB5_2
 ; O3-NEXT:  ; %bb.1: ; %if.end
 ; O3-NEXT:    ldd #-1

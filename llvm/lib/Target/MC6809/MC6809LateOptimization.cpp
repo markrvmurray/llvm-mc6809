@@ -42,6 +42,7 @@
 #define DEBUG_TYPE "mc6809-late-opt"
 
 STATISTIC(NumCompareZeroElided, "Redundant compares with zero removed");
+STATISTIC(NumCompareZeroShortened, "Compares with zero replaced by a shorter test");
 STATISTIC(NumPullPushElided, "puls r; pshs r pairs removed where r is rewritten next");
 STATISTIC(NumDPReloadsElided, "Redundant direct-page reloads removed");
 STATISTIC(NumBytePairsFused, "Byte pairs on one 16-bit location fused into a 16-bit instruction");
@@ -81,7 +82,9 @@ public:
   bool elideKnownConstants(MachineFunction &MF) const;
   bool removeEmptyBlocks(MachineFunction &MF) const;
   bool elidePullPush(MachineBasicBlock &MBB) const;
+  bool narrowZeroExtendedTest(MachineBasicBlock &MBB) const;
   bool elideCompareZero(MachineBasicBlock &MBB) const;
+  bool shortenCompareZero(MachineBasicBlock &MBB) const;
   bool fuseBytePairs(MachineBasicBlock &MBB) const;
   bool elideRedundantLoad(MachineBasicBlock &MBB) const;
   bool elideDeadDPStore(MachineBasicBlock &MBB) const;
@@ -99,6 +102,8 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
   bool Changed = elideKnownConstants(MF);
   for (MachineBasicBlock &MBB : MF) {
     Changed |= elidePullPush(MBB);
+    // First, so that the byte test it makes can be found redundant.
+    Changed |= narrowZeroExtendedTest(MBB);
     Changed |= elideCompareZero(MBB);
     // The pairs first, so that the reload elision sees the 16-bit loads
     // and stores they make.
@@ -115,6 +120,9 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
   }
   // Once more, for the constants the block passes moved.
   Changed |= elideKnownConstants(MF);
+  // Last, so that everything above sees a compare with zero as one.
+  for (MachineBasicBlock &MBB : MF)
+    Changed |= shortenCompareZero(MBB);
   if (Changed)
     removeEmptyBlocks(MF);
   return Changed;
@@ -837,6 +845,101 @@ bool MC6809LateOptimization::formPostIncrement(MachineBasicBlock &MBB) const {
 //     ldb #7 ; anda #16 ; beq
 static bool flagDeadAfter(MachineBasicBlock &MBB, MachineInstr &MI, Register F, const TargetRegisterInfo &TRI);
 static Register constantLoadReg(const MachineInstr &MI);
+static bool accumulatorDeadAfter(const MachineBasicBlock &MBB, MachineBasicBlock::const_iterator From, const TargetRegisterInfo &TRI, bool TrustLiveOuts = false);
+
+namespace {
+// What the code after an instruction does with the flags it leaves.
+struct FlagUse {
+  // The flags something tests before anything sets them again: for a
+  // conditional branch, the ones its condition tests.
+  unsigned Tested = 0;
+  // Those, and the flags an instruction lists as read without testing them
+  // (`bmi` lists Z and V beside N). They need not hold the right value, but
+  // must have been set by something.
+  unsigned Named = 0;
+};
+const std::pair<MCRegister, unsigned> FlagRegs[] = {{MC6809::N, MC6809CC::FlagN}, {MC6809::Z, MC6809CC::FlagZ}, {MC6809::V, MC6809CC::FlagV}, {MC6809::C, MC6809CC::FlagC}};
+} // namespace
+
+static FlagUse flagUseAfter(MachineBasicBlock &MBB, MachineInstr &MI, const TargetRegisterInfo &TRI) {
+  FlagUse Use;
+  unsigned Pending = MC6809CC::FlagsAll;
+  for (auto It = std::next(MI.getIterator()); It != MBB.end() && Pending; ++It) {
+    if (It->isDebugInstr())
+      continue;
+    unsigned Reads = 0, Writes = 0;
+    for (auto [Reg, Bit] : FlagRegs) {
+      if (It->readsRegister(Reg, &TRI))
+        Reads |= Bit;
+      if (It->modifiesRegister(Reg, &TRI))
+        Writes |= Bit;
+    }
+    Use.Named |= Reads & Pending;
+    if (It->isConditionalBranch() && It->getNumExplicitOperands() && It->getOperand(0).isImm())
+      Reads &= MC6809CC::flagsTested(It->getOperand(0).getImm());
+    Use.Tested |= Reads & Pending;
+    // Nothing survives a call.
+    Pending &= It->isCall() ? 0 : ~Writes;
+  }
+  if (Pending) {
+    LivePhysRegs LiveOut(TRI);
+    LiveOut.addLiveOuts(MBB);
+    for (auto [Reg, Bit] : FlagRegs) {
+      if (!(Pending & Bit))
+        continue;
+      for (MCRegAliasIterator AI(Reg, &TRI, /*IncludeSelf=*/true); AI.isValid(); ++AI)
+        if (LiveOut.contains(*AI)) {
+          Use.Tested |= Bit;
+          Use.Named |= Bit;
+          break;
+        }
+    }
+  }
+  return Use;
+}
+
+// A 16-bit test of a byte that was widened with a zero:
+//
+//     andb #2 ; clra ; cmpd #0 ; bne
+//
+// A is zero, so D is zero exactly when B is, and when Z is all that is wanted
+// the test is one of B: a byte long instead of three or four, and usually
+// redundant after the instruction that made B. (N is another matter: it is
+// clear for D and B's sign for B.)
+bool MC6809LateOptimization::narrowZeroExtendedTest(MachineBasicBlock &MBB) const {
+  const auto &STI = MBB.getParent()->getSubtarget<MC6809Subtarget>();
+  const TargetInstrInfo &TII = *STI.getInstrInfo();
+  const TargetRegisterInfo &TRI = *STI.getRegisterInfo();
+  bool Changed = false;
+  for (auto It = MBB.begin(); It != MBB.end();) {
+    MachineInstr &MI = *It++;
+    if (MI.getOpcode() != MC6809::TSTDa && (MI.getOpcode() != MC6809::CMPDi16 || !MI.getOperand(0).isImm() || MI.getOperand(0).getImm() != 0))
+      continue;
+    // The last thing to write A, with no call between.
+    bool HighIsZero = false;
+    for (auto PIt = MI.getIterator(); PIt != MBB.begin();) {
+      const MachineInstr &P = *--PIt;
+      if (P.isDebugInstr())
+        continue;
+      if (P.getOpcode() == MC6809::CLRAa || (P.getOpcode() == MC6809::LDAi8 && P.getOperand(0).isImm() && P.getOperand(0).getImm() == 0)) {
+        HighIsZero = true;
+        break;
+      }
+      if (P.isCall() || P.isInlineAsm() || P.modifiesRegister(MC6809::AA, &TRI))
+        break;
+    }
+    if (!HighIsZero)
+      continue;
+    FlagUse Use = flagUseAfter(MBB, MI, TRI);
+    if ((Use.Tested & ~MC6809CC::FlagZ) || (Use.Named & MC6809CC::FlagC))
+      continue;
+    BuildMI(MBB, MI, MI.getDebugLoc(), TII.get(MC6809::TSTBa));
+    MI.eraseFromParent();
+    ++NumCompareZeroShortened;
+    Changed = true;
+  }
+  return Changed;
+}
 
 bool MC6809LateOptimization::elideCompareZero(MachineBasicBlock &MBB) const {
   const auto &TRI = *MBB.getParent()->getSubtarget().getRegisterInfo();
@@ -863,6 +966,18 @@ bool MC6809LateOptimization::elideCompareZero(MachineBasicBlock &MBB) const {
       break;
     case MC6809::CMPUi16:
       CmpReg = MC6809::SU;
+      break;
+    case MC6809::CMPAi8:
+      CmpReg = MC6809::AA;
+      break;
+    case MC6809::CMPBi8:
+      CmpReg = MC6809::AB;
+      break;
+    case MC6809::CMPEi8:
+      CmpReg = MC6809::AE;
+      break;
+    case MC6809::CMPFi8:
+      CmpReg = MC6809::AF;
       break;
     case MC6809::TSTAa:
       CmpReg = MC6809::AA;
@@ -921,6 +1036,13 @@ bool MC6809LateOptimization::elideCompareZero(MachineBasicBlock &MBB) const {
         Producer = &P;
         break;
       }
+      // A copy into the compared register, which sets no flags: the value
+      // is the source's, so what set the flags from the source has set
+      // them for this. `ldx m ; tfr x,d ; cmpd #0` needs no compare.
+      if (P.getOpcode() == MC6809::TFRp && P.getOperand(0).getReg() == CmpReg && TRI.getRegSizeInBits(*TRI.getMinimalPhysRegClass(P.getOperand(1).getReg())) == TRI.getRegSizeInBits(*TRI.getMinimalPhysRegClass(CmpReg))) {
+        CmpReg = P.getOperand(1).getReg();
+        continue;
+      }
       if (P.modifiesRegister(CmpReg, &TRI))
         break;
     }
@@ -959,62 +1081,37 @@ bool MC6809LateOptimization::elideCompareZero(MachineBasicBlock &MBB) const {
     if (!Flags || Flags->Value != CmpReg)
       continue;
 
-    // Consumer search: walk forward over flag-transparent instructions to the
-    // first that touches the flags. A flag reader there is the consuming
-    // branch (its flags come from the producer once the compare is gone); a
-    // flag writer means a different producer feeds the branch, so bail. The
-    // skip lets flag-transparent instructions sit between compare and branch:
-    //   ldd <rs0> ; tstd ; puls d ; puls d ; beq   (the puls preserve CC).
-    // CmpReg being rewritten in this span is fine — the branch reads flags,
-    // not CmpReg, and the producer's flags already captured its value.
-    auto ConsIt = std::next(MI.getIterator());
-    // Stop at the first instruction that touches ANY flag, whether it reads or
-    // writes it. Dropping the compare makes the producer's N/Z/V (and, for a
-    // CMPr#0, C) reach past this point instead of the compare's, so a skipped
-    // instruction may only be one that consults no flag at all — a reader of V
-    // or C, not just N/Z, would see the changed value.
-    while (ConsIt != MBB.end() && !ModifiesFlags(*ConsIt) && !ConsIt->readsRegister(MC6809::N, &TRI) && !ConsIt->readsRegister(MC6809::Z, &TRI) && !ConsIt->readsRegister(MC6809::V, &TRI) && !ConsIt->readsRegister(MC6809::C, &TRI))
-      ++ConsIt;
-    if (ConsIt == MBB.end() || ModifiesFlags(*ConsIt))
+    // With the compare gone, what follows reads the producer's flags. Z is
+    // the same; the others are the same only for some producers:
+    //   - N is the register's sign after anything but LEAX, LEAY and MUL,
+    //     which leave it alone;
+    //   - V is clear after the compare, and after a load, a store, a logical
+    //     operation or a test, but an addition sets it from the sum, and a
+    //     right shift leaves it alone;
+    //   - C is clear after a CMP #0. A TST leaves C alone, so removing one
+    //     changes nothing there; removing a CMP leaves whatever C was.
+    // So the compare can go when nothing afterwards tests a flag that would
+    // differ. After `ldd m` that is every signed condition as well as EQ and
+    // NE; after `addd` it is EQ, NE, MI and PL.
+    unsigned Differs = 0;
+    if (!Flags->Sign)
+      Differs |= MC6809CC::FlagN;
+    if (!Flags->ClearsV)
+      Differs |= MC6809CC::FlagV;
+    if (!IsTst)
+      Differs |= MC6809CC::FlagC;
+    FlagUse Use = flagUseAfter(MBB, MI, TRI);
+    if (Use.Tested & Differs)
       continue;
-    MachineInstr &Cons = *ConsIt;
-
-    // The consumer must be a conditional branch on an N/Z-only condition
-    // (EQ/NE test Z, MI/PL test N — exactly the flags a value op sets the same
-    // way a compare-with-0 would; V and C differ, so signed and unsigned
-    // conditions are excluded).
-    if (Cons.getNumOperands() == 0 || !Cons.getOperand(0).isImm())
-      continue;
-    int64_t CC = Cons.getOperand(0).getImm();
-    if (CC != MC6809CC::EQ && CC != MC6809CC::NE && CC != MC6809CC::MI && CC != MC6809CC::PL)
-      continue;
-    if (Cons.readsRegister(MC6809::C, &TRI))
-      continue;
-
-    // Every flag the condition actually consults (Z for EQ/NE, N for
-    // MI/PL) must be (re)defined by the producer, so dropping the compare
-    // leaves that flag reflecting the compared value. The branch's operand
-    // list may name more flags than the condition reads (a Bcc reads N/Z/V
-    // as a group); those may come from wherever they were last set -- a
-    // Z-only producer such as LEAX/LEAY feeds an EQ/NE branch just fine.
-    // Every flag the branch names must be (re)defined by the producer, so
-    // dropping the compare leaves no flag read undefined. An EQ/NE branch
-    // names only Z (the OnlyZ variant), so a Z-only producer such as
-    // LEAX/LEAY covers it.
-    bool ProducerCoversFlags = true;
-    bool ReadsNZ = false;
-    for (const MachineOperand &MO : Cons.operands()) {
-      if (!MO.isReg() || !MO.isUse())
-        continue;
-      Register R = MO.getReg();
-      if (R == MC6809::N || R == MC6809::Z)
-        ReadsNZ = true;
-      if ((R == MC6809::N || R == MC6809::Z || R == MC6809::V) && !Producer->definesRegister(R, &TRI)) {
-        ProducerCoversFlags = false;
-        break;
-      }
-    }
-    if (!ProducerCoversFlags || !ReadsNZ)
+    // A flag that is listed without being tested must still have been set
+    // by something, and what sets it now is the producer.
+    unsigned Defined = MC6809CC::FlagC;
+    for (auto [Reg, Bit] : FlagRegs)
+      if (Producer->definesRegister(Reg, &TRI))
+        Defined |= Bit;
+    if (!IsTst && !Producer->definesRegister(MC6809::C, &TRI))
+      Defined &= ~MC6809CC::FlagC;
+    if (Use.Named & ~Defined)
       continue;
 
     // The branch will now read the producer's flags; clear any stale dead
@@ -1032,6 +1129,132 @@ bool MC6809LateOptimization::elideCompareZero(MachineBasicBlock &MBB) const {
 
     MI.eraseFromParent();
     ++NumCompareZeroElided;
+    Changed = true;
+  }
+  return Changed;
+}
+
+// A test of D that was copied from X or Y a moment before, when only Z is
+// wanted:
+//
+//     lbsr f ; tfr x,d ; cmpd #0 ; beq
+//
+// The value is still in the index register, where `leax ,x` tests it in two
+// bytes; and if D was copied only to be tested, the copy goes too. On the
+// 6309, where the test of D is two bytes as well, it is done only when the
+// copy goes.
+static bool testCopySource(MachineBasicBlock &MBB, MachineInstr &MI, bool Is6309, const TargetInstrInfo &TII, const TargetRegisterInfo &TRI) {
+  if (MI.getOpcode() != MC6809::TSTDa && (MI.getOpcode() != MC6809::CMPDi16 || !MI.getOperand(0).isImm() || MI.getOperand(0).getImm() != 0))
+    return false;
+  MachineInstr *Copy = nullptr;
+  bool ReadBetween = false;
+  for (auto PIt = MI.getIterator(); PIt != MBB.begin();) {
+    MachineInstr &P = *--PIt;
+    if (P.isDebugInstr())
+      continue;
+    if (P.getOpcode() == MC6809::TFRp && P.getOperand(0).getReg() == MC6809::AD) {
+      if (P.getOperand(1).getReg() == MC6809::IX || P.getOperand(1).getReg() == MC6809::IY)
+        Copy = &P;
+      break;
+    }
+    // Anything that might change D or the register it came from.
+    if (P.isCall() || P.isInlineAsm() || P.modifiesRegister(MC6809::AD, &TRI) || P.modifiesRegister(MC6809::IX, &TRI) || P.modifiesRegister(MC6809::IY, &TRI))
+      break;
+    ReadBetween |= P.readsRegister(MC6809::AD, &TRI);
+  }
+  if (!Copy)
+    return false;
+  if (flagUseAfter(MBB, MI, TRI).Named & ~MC6809CC::FlagZ)
+    return false;
+  bool CopyDead = !ReadBetween && accumulatorDeadAfter(MBB, MachineBasicBlock::const_iterator(MI.getIterator()), TRI, /*TrustLiveOuts=*/true);
+  if (Is6309 && !CopyDead)
+    return false;
+  Register Src = Copy->getOperand(1).getReg();
+  BuildMI(MBB, MI, MI.getDebugLoc(), TII.get(Src == MC6809::IX ? MC6809::LEAXi_o0 : MC6809::LEAYi_o0)).addReg(Src);
+  MI.eraseFromParent();
+  if (CopyDead)
+    Copy->eraseFromParent();
+  return true;
+}
+
+// A compare with zero that has to stay need not be a compare. What the code
+// after it tests decides how little will do:
+//
+//     cmpb #0      tstb         when C is not tested (TST leaves C alone)
+//     cmpd #0      tsta         when only the sign is: N and V of D are A's
+//                  tstd         on the 6309, when C is not tested
+//                  subd #0      otherwise: the same four flags, D unchanged,
+//                               a byte and a cycle less than the compare
+//     cmpw #0      tstw         when C is not tested
+//     cmpx #0      leax ,x      when only Z is tested, which is all LEA sets
+//     cmpy #0      leay ,y      likewise; two bytes and a cycle less
+//
+// U and S have no shorter test: LEAU and LEAS set no flags.
+bool MC6809LateOptimization::shortenCompareZero(MachineBasicBlock &MBB) const {
+  const MachineFunction &MF = *MBB.getParent();
+  const auto &STI = MF.getSubtarget<MC6809Subtarget>();
+  const TargetInstrInfo &TII = *STI.getInstrInfo();
+  const TargetRegisterInfo &TRI = *STI.getRegisterInfo();
+  bool Changed = false;
+  for (auto It = MBB.begin(); It != MBB.end();) {
+    MachineInstr &MI = *It++;
+    if (testCopySource(MBB, MI, STI.has6309(), TII, TRI)) {
+      ++NumCompareZeroShortened;
+      Changed = true;
+      continue;
+    }
+    unsigned Tst = 0;  // the TST of the same register, if there is one
+    unsigned Lea = 0;  // the LEA of the register onto itself
+    Register Reg;
+    switch (MI.getOpcode()) {
+    case MC6809::CMPAi8:
+      Tst = MC6809::TSTAa;
+      break;
+    case MC6809::CMPBi8:
+      Tst = MC6809::TSTBa;
+      break;
+    case MC6809::CMPEi8:
+      Tst = MC6809::TSTEa;
+      break;
+    case MC6809::CMPFi8:
+      Tst = MC6809::TSTFa;
+      break;
+    case MC6809::CMPDi16:
+      Tst = STI.has6309() ? MC6809::TSTDa : 0;
+      break;
+    case MC6809::CMPWi16:
+      Tst = MC6809::TSTWa;
+      break;
+    case MC6809::CMPXi16:
+      Lea = MC6809::LEAXi_o0;
+      Reg = MC6809::IX;
+      break;
+    case MC6809::CMPYi16:
+      Lea = MC6809::LEAYi_o0;
+      Reg = MC6809::IY;
+      break;
+    default:
+      continue;
+    }
+    if (!MI.getOperand(0).isImm() || MI.getOperand(0).getImm() != 0)
+      continue;
+    FlagUse Use = flagUseAfter(MBB, MI, TRI);
+    const DebugLoc &DL = MI.getDebugLoc();
+    if (Lea) {
+      if (Use.Named & ~MC6809CC::FlagZ)
+        continue;
+      BuildMI(MBB, MI, DL, TII.get(Lea)).addReg(Reg);
+    } else if (MI.getOpcode() == MC6809::CMPDi16 && !(Use.Tested & ~(MC6809CC::FlagN | MC6809CC::FlagV)) && !(Use.Named & MC6809CC::FlagC)) {
+      BuildMI(MBB, MI, DL, TII.get(MC6809::TSTAa));
+    } else if (Tst && !(Use.Named & MC6809CC::FlagC)) {
+      BuildMI(MBB, MI, DL, TII.get(Tst));
+    } else if (MI.getOpcode() == MC6809::CMPDi16) {
+      BuildMI(MBB, MI, DL, TII.get(MC6809::SUBDi16)).addImm(0);
+    } else {
+      continue;
+    }
+    MI.eraseFromParent();
+    ++NumCompareZeroShortened;
     Changed = true;
   }
   return Changed;
@@ -2210,8 +2433,9 @@ static void extendKnownRegLiveness(MachineInstr &MI, unsigned I, const TargetReg
 // before the function returns. Reads are taken from the operands, which
 // name every register read; writes from knownRegsWritten, which does not
 // take a pair's definition on a byte operation for a write of the other
-// byte. The end of a block that goes on is taken as a read.
-static bool accumulatorDeadAfter(const MachineBasicBlock &MBB, MachineBasicBlock::const_iterator From, const TargetRegisterInfo &TRI) {
+// byte. The end of a block that goes on is taken as a read, unless the
+// caller trusts the successors' live-in lists to say.
+static bool accumulatorDeadAfter(const MachineBasicBlock &MBB, MachineBasicBlock::const_iterator From, const TargetRegisterInfo &TRI, bool TrustLiveOuts) {
   bool NeedA = true, NeedB = true;
   for (auto It = std::next(From); It != MBB.end(); ++It) {
     if (It->isDebugInstr())
@@ -2228,7 +2452,13 @@ static bool accumulatorDeadAfter(const MachineBasicBlock &MBB, MachineBasicBlock
     if ((!NeedA && !NeedB) || It->isReturn())
       return true;
   }
-  return MBB.succ_empty();
+  if (MBB.succ_empty())
+    return true;
+  if (!TrustLiveOuts)
+    return false;
+  LivePhysRegs LiveOut(TRI);
+  LiveOut.addLiveOuts(MBB);
+  return !(NeedA && LiveOut.contains(MC6809::AA)) && !(NeedB && LiveOut.contains(MC6809::AB));
 }
 
 bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {

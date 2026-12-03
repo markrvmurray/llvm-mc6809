@@ -56,12 +56,16 @@ body: |
     RTSr
 ...
 
-# Negative: a flag WRITER (addd) sits between the tst and the branch, so the
-# branch would read that writer's flags, not the load's. The tst must stay.
-# CHECK-LABEL: name: negative_flag_writer_between
-# CHECK:      TSTDa
+# A flag WRITER (addd) sits between the tst and the branch, so the branch
+# reads that writer's flags and nothing reads the tst's. The tst goes, and the
+# addd stays where it is.
+# CHECK-LABEL: name: flag_writer_between
+# CHECK:      LDDd $rs0
+# CHECK-NEXT: ADDDi16 -1
+# CHECK-NEXT: LBlbc_NoC
+# CHECK-NOT:  TSTDa
 ---
-name: negative_flag_writer_between
+name: flag_writer_between
 tracksRegLiveness: true
 body: |
   bb.0:
@@ -274,11 +278,12 @@ body: |
 ...
 
 # Negative: the producer addresses through the register the constant goes
-# into, so the load cannot move ahead of it.
+# into, so the load cannot move ahead of it. The test stays, in the shorter
+# form that sets Z alone.
 # CHECK-LABEL: name: negative_constant_register_read
 # CHECK:      STXi_o0 $iy
 # CHECK-NEXT: LDYi16 0
-# CHECK-NEXT: CMPXi16 0
+# CHECK-NEXT: LEAXi_o0 $ix
 ---
 name: negative_constant_register_read
 tracksRegLiveness: true

@@ -46,6 +46,20 @@ tag with no section here is not published.
   result loaded back from it. They are now two 16-bit operations, as on the
   6809. The C library for the 6309 made 98 such calls at `-Os` and 181 at
   `-O2`, and none now; it is 0.8% to 1.9% smaller.
+* **Fewer compares with zero, and shorter ones.** A compare with zero was
+  already left out after an instruction that had set the flags from the
+  same value, for `==`, `!=` and a plain sign test. The compiler now knows
+  what each instruction leaves in V and C too. After a load, a store or a
+  logical operation any signed condition follows directly (`ldd 4,s ;
+  blt`); after an addition, which sets V from the sum, the compare stays
+  for those. A compare that stays is the shortest instruction that sets
+  the flags its branch tests: `tstb` for `cmpb #0`; on the 6809 `tsta` for
+  the sign of D and `subd #0` otherwise, a byte and a cycle less than `cmpd
+  #0`; `leax ,x` and `leay ,y` for `cmpx #0` and `cmpy #0` when only
+  zero-ness is wanted. A 16-bit test of a byte widened with a zero (`andb
+  #2 ; clra ; cmpd #0`) is the byte's own, and a value copied from X to D
+  only to be tested is tested in X. The 6809 C library at `-Os` is 1,174
+  bytes smaller for it (0.8%), the 6309's 513 (0.4%).
 * **Constants loaded once, and where they are wanted.** A constant was
   loaded wherever it was used, whatever the register already held: a fresh
   `clra ; clrb` for each field zeroed, the start value of a guarded loop
