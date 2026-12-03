@@ -9,38 +9,40 @@
 /// \file
 /// This file defines the MC6809 direct page allocation pass.
 ///
+/// A program that has direct-page bytes to spare can say so (-dp-avail, from
+/// the driver's -mlto-dp), and this pass spends them on the global variables
+/// that gain most: an access in direct mode is two bytes and four cycles,
+/// against three and five extended, more than that PC-relative, and more
+/// again through the data pointer on OS-9.
+///
+/// It runs on the IR, before instruction selection, and does one thing to a
+/// variable it chooses: moves it to the direct-page address space, which is
+/// what __attribute__((directpage)) does. Everything after that is the path
+/// such a variable already takes: its section, its initialisation at start-up
+/// and its addressing on each target.
+///
+/// A variable is only taken if that path serves all of its uses well; see
+/// isEligible. The bytes are shared out between the program's entry points
+/// by how often, on a static estimate, each one's code reaches each variable.
+///
 //===----------------------------------------------------------------------===//
 
 #include "MC6809DirectPageAlloc.h"
 
 #include "MC6809.h"
 #include "MC6809CallGraphUtils.h"
-#include "MC6809MachineFunctionInfo.h"
 #include "MC6809Subtarget.h"
+#include "MC6809TargetMachine.h"
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/SetVector.h"
-#include "llvm/Analysis/BasicAliasAnalysis.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/CallGraph.h"
-#include "llvm/Analysis/DominanceFrontier.h"
-#include "llvm/Analysis/GlobalsModRef.h"
-#include "llvm/Analysis/IVUsers.h"
-#include "llvm/Analysis/LoopInfo.h"
-#include "llvm/Analysis/MemoryDependenceAnalysis.h"
-#include "llvm/Analysis/ScalarEvolution.h"
-#include "llvm/Analysis/ScalarEvolutionAliasAnalysis.h"
-#include "llvm/CodeGen/LazyMachineBlockFrequencyInfo.h"
-#include "llvm/CodeGen/MachineBasicBlock.h"
-#include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
-#include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/CodeGen/MachineModuleInfo.h"
-#include "llvm/CodeGen/MachineRegisterInfo.h"
-#include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include "llvm/IR/Dominators.h"
+#include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Support/BlockFrequency.h"
 #include "llvm/Support/Casting.h"
@@ -56,17 +58,17 @@ namespace {
 
 cl::opt<uint64_t> DPAvail("dp-avail",
                           cl::desc("Number of bytes of direct page available for "
-                                   "the compiler in the current TU"),
+                                   "the compiler to place global variables in"),
                           cl::value_desc("bytes"));
 
 // A global variable that could live in the direct page.
 //
-// Only globals are candidates. The pass this came from also offered a
-// function's stack slots, to be kept in fixed direct-page bytes. That is the
-// static stack's work here (MC6809StaticStackAlloc): it has the proof that a
-// function cannot be active twice, without which a fixed slot is wrong, and
-// the code that addresses the slots, and it can place them in the direct page
-// itself.
+// Only globals are candidates. The llvm-mos pass this grew from also offered
+// a function's stack slots, to be kept in fixed direct-page bytes. That is
+// the static stack's work here (MC6809StaticStackAlloc): it has the proof
+// that a function cannot be active twice, without which a fixed slot is
+// wrong, and the code that addresses the slots, and it can place them in the
+// direct page itself.
 struct Candidate {
   GlobalVariable *GV;
   size_t Size;
@@ -169,11 +171,15 @@ public:
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 
 private:
-  MachineModuleInfo *MMI;
-  unsigned ModuleDPAvail;
+  const MC6809TargetMachine *TM = nullptr;
+  unsigned ModuleDPAvail = 0;
+  DenseMap<const GlobalVariable *, bool> Eligibility;
+
+  bool isEligible(const GlobalVariable &GV);
+  bool computeEligibility(const GlobalVariable &GV) const;
   SCCGraph buildSCCGraph(Module &M);
 
-  void collectCandidates(MachineFunction &MF, std::vector<std::unique_ptr<Candidate>> &Candidates, SmallVectorImpl<LocalCandidate> &LocalCandidates, DenseMap<GlobalVariable *, Candidate *> &GVCandidates);
+  void collectCandidates(Function &F, std::vector<std::unique_ptr<Candidate>> &Candidates, SmallVectorImpl<LocalCandidate> &LocalCandidates, DenseMap<GlobalVariable *, Candidate *> &GVCandidates);
 
   std::vector<EntryGraph> buildEntryGraphs(Module &M, SCCGraph &SCCGraph);
   bool assignDPs(SCCGraph &SCCGraph, std::vector<EntryGraph>::iterator Begin, std::vector<EntryGraph>::iterator End);
@@ -183,43 +189,97 @@ private:
 
 void MC6809DirectPageAlloc::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();
-  AU.addRequired<MachineModuleInfoWrapperPass>();
-  AU.addPreserved<MachineModuleInfoWrapperPass>();
+  AU.addRequired<TargetPassConfig>();
   AU.addRequired<BlockFrequencyInfoWrapperPass>();
   AU.addRequired<CallGraphWrapperPass>();
-
-  AU.addPreserved<BasicAAWrapperPass>();
-  AU.addPreserved<DominanceFrontierWrapperPass>();
-  AU.addPreserved<DominatorTreeWrapperPass>();
-  AU.addPreserved<AAResultsWrapperPass>();
-  AU.addPreserved<GlobalsAAWrapperPass>();
-  AU.addPreserved<IVUsersWrapperPass>();
-  AU.addPreserved<LoopInfoWrapperPass>();
-  AU.addPreserved<MemoryDependenceWrapperPass>();
-  AU.addPreserved<ScalarEvolutionWrapperPass>();
-  AU.addPreserved<SCEVAAWrapperPass>();
 }
 
-static float getFreq(const BlockFrequencyInfo &BFI, MachineBasicBlock &MBB);
+static float getFreq(const BlockFrequencyInfo &BFI, const BasicBlock &BB);
+
+// Whether the direct page would serve every use of GV well.
+//
+// The variable must be this module's alone to move: defined here, with local
+// linkage, so that nothing outside can hold its address or expect it
+// elsewhere. Under LTO that is most of a program's variables; in a single
+// translation unit it is the static ones, which is the rule the directpage
+// attribute has. It must be writable data, in no section of its author's
+// choosing.
+//
+// And it must be one the code generator reaches in direct mode: read and
+// written whole, as a byte, a word or a pointer, or as 32 bits where every
+// function touching it is compiled for the 6309, which has the instructions.
+// Anything else -- an address taken or passed, an element or a field at an
+// offset, half of a 32-bit value on the 6809 -- has its address built at run
+// time from the direct page's base, and is better left where it is.
+bool MC6809DirectPageAlloc::computeEligibility(const GlobalVariable &GV) const {
+  if (GV.isDeclaration() || !GV.hasLocalLinkage() || GV.isConstant() || GV.isThreadLocal())
+    return false;
+  if (GV.hasSection() || GV.hasImplicitSection() || GV.getAddressSpace() != 0 || GV.getAlign().valueOrOne() != 1)
+    return false;
+
+  Type *Ty = GV.getValueType();
+  bool Needs6309 = false;
+  if (Ty->isIntegerTy(32))
+    Needs6309 = true;
+  else if (!Ty->isIntegerTy(8) && !Ty->isIntegerTy(16) && !(Ty->isPointerTy() && Ty->getPointerAddressSpace() == 0))
+    return false;
+
+  if (GV.use_empty())
+    return false;
+  for (const Use &U : GV.uses()) {
+    const Instruction *I;
+    if (const auto *LI = dyn_cast<LoadInst>(U.getUser())) {
+      if (LI->getType() != Ty || LI->isAtomic())
+        return false;
+      I = LI;
+    } else if (const auto *SI = dyn_cast<StoreInst>(U.getUser())) {
+      if (U.getOperandNo() != StoreInst::getPointerOperandIndex() || SI->getValueOperand()->getType() != Ty || SI->isAtomic())
+        return false;
+      I = SI;
+    } else {
+      return false;
+    }
+    if (Needs6309 && !TM->getSubtarget<MC6809Subtarget>(*I->getFunction()).has6309())
+      return false;
+  }
+  return true;
+}
+
+bool MC6809DirectPageAlloc::isEligible(const GlobalVariable &GV) {
+  auto It = Eligibility.find(&GV);
+  if (It == Eligibility.end())
+    It = Eligibility.try_emplace(&GV, computeEligibility(GV)).first;
+  return It->second;
+}
+
+// Move GV to the direct-page address space, with its loads and stores. They
+// are its only uses (isEligible), so nothing is left holding the old pointer.
+static void moveToDirectPage(GlobalVariable &GV) {
+  Module &M = *GV.getParent();
+  SmallVector<Instruction *, 8> Users;
+  for (User *U : GV.users())
+    Users.push_back(cast<Instruction>(U));
+
+  // The uses cannot simply be pointed at GV in its new type: each one is
+  // linked into GV's use list, and that list has to stay consistent while the
+  // type changes. So they are parked on a stand-in first.
+  auto *StandIn = new GlobalVariable(M, GV.getValueType(), /*isConstant=*/false, GlobalValue::ExternalLinkage, /*Initializer=*/nullptr);
+  GV.replaceAllUsesWith(StandIn);
+  GV.mutateType(PointerType::get(M.getContext(), MC6809::AS_DirectPage));
+  for (Instruction *I : Users)
+    I->replaceUsesOfWith(StandIn, &GV);
+  StandIn->eraseFromParent();
+}
 
 bool MC6809DirectPageAlloc::runOnModule(Module &M) {
   if (!DPAvail)
     return false;
 
-  // Bug #296 Phase 5: the prior `DPAvail <= 256 - 32` assertion
-  // reserved 32 bytes of DP for "imaginary registers" — but the
-  // imaginary-reg DP-symbol emission path is currently disabled
-  // (see MC6809AsmPrinter.cpp:220-225, "Direct page pseudo-registers
-  // (__rc0..__rc31) are not currently used by the GlobalISel
-  // backend").  Imaginary regs are fully allocated to real physregs
-  // upstream of AsmPrinter and never reach the lowering that would
-  // emit DP-relative symbols.  The reservation was defensive dead
-  // code; dropping it recovers ~32 bytes of DP for user
-  // `__attribute__((directpage))` storage.  If the underlying
-  // invariant ever breaks, the resulting failure is loud (the
-  // MCSymbolELF::setOther assertion the AsmPrinter comment cites,
-  // not this assert).
+  TM = &getAnalysis<TargetPassConfig>().getTM<MC6809TargetMachine>();
+  Eligibility.clear();
 
+  // What the program has already put in the direct page comes out of the
+  // bytes on offer.
   ModuleDPAvail = DPAvail;
   for (GlobalVariable &GV : M.globals()) {
     StringRef SecName = GV.getSection();
@@ -230,8 +290,6 @@ bool MC6809DirectPageAlloc::runOnModule(Module &M) {
       ModuleDPAvail -= Size;
     }
   }
-
-  MMI = &getAnalysis<MachineModuleInfoWrapperPass>().getMMI();
 
   LLVM_DEBUG(dbgs() << "*******************************************************"
                        "*************************\n");
@@ -261,13 +319,7 @@ bool MC6809DirectPageAlloc::runOnModule(Module &M) {
     if (Cand->AssignedSize < Cand->Size)
       continue;
     Changed = true;
-    // The dance here with Tmp avoids an infinite recursion in
-    // replaceAllUsesWith().
-    auto *Tmp = new GlobalVariable(M, Cand->GV->getValueType(), Cand->GV->isConstant(), Cand->GV->getLinkage(), Cand->GV->getInitializer());
-    Cand->GV->replaceAllUsesWith(Tmp);
-    Cand->GV->mutateType(PointerType::get(M.getContext(), MC6809::AS_DirectPage));
-    Tmp->replaceAllUsesWith(ConstantExpr::getAddrSpaceCast(Cand->GV, PointerType::get(M.getContext(), 0)));
-    Tmp->eraseFromParent();
+    moveToDirectPage(*Cand->GV);
     LLVM_DEBUG(dbgs() << "  " << *Cand->GV << '\n');
   }
 
@@ -279,7 +331,9 @@ bool MC6809DirectPageAlloc::runOnModule(Module &M) {
 SCCGraph MC6809DirectPageAlloc::buildSCCGraph(Module &M) {
   auto &CG = getAnalysis<CallGraphWrapperPass>().getCallGraph();
 
-  mc6809::addLibcallEdges(CG, *MMI);
+  // Calls the code generator will add (library routines for arithmetic) are
+  // not in the IR and so not in this graph. They touch no variable of the
+  // program's, so the estimate loses nothing by it.
   mc6809::addExternalEdges(CG);
   LLVM_DEBUG(CG.dump());
 
@@ -304,12 +358,9 @@ SCCGraph MC6809DirectPageAlloc::buildSCCGraph(Module &M) {
       if (F)
         SCC.Funcs.push_back(F);
     }
-    for (Function *F : SCC.Funcs) {
-      MachineFunction *MF = MMI->getMachineFunction(*F);
-      if (!MF)
-        continue;
-      collectCandidates(*MF, Candidates, SCC.Candidates, GVCandidates);
-    }
+    for (Function *F : SCC.Funcs)
+      if (!F->isDeclaration())
+        collectCandidates(*F, Candidates, SCC.Candidates, GVCandidates);
   }
   for (const auto &KV : enumerate(SCCCallees)) {
     SmallVector<SCC *> &Callees = SCCs[KV.index()].Callees;
@@ -337,31 +388,31 @@ SCCGraph MC6809DirectPageAlloc::buildSCCGraph(Module &M) {
   return {std::move(SCCs), std::move(FunctionSCCs), ExternalCallingSCC, std::move(Candidates)};
 }
 
-// For each SCC, find all of the local options for DP allocation and score
-// them relative to the function's entry frequency.
-void MC6809DirectPageAlloc::collectCandidates(MachineFunction &MF, std::vector<std::unique_ptr<Candidate>> &Candidates, SmallVectorImpl<LocalCandidate> &LocalCandidates, DenseMap<GlobalVariable *, Candidate *> &GVCandidates) {
-  auto &BFI = getAnalysis<BlockFrequencyInfoWrapperPass>(MF.getFunction()).getBFI();
+// Find the variables this function could have in the direct page, and score
+// each by how often the function reaches it, relative to its own entry.
+//
+// Every access counts the same: what direct mode saves over the mode it
+// replaces differs between targets, but not between one variable and another
+// on the same target, and it is always something. The score is per byte, so
+// that a byte and a word reached equally often rank by what they cost.
+void MC6809DirectPageAlloc::collectCandidates(Function &F, std::vector<std::unique_ptr<Candidate>> &Candidates, SmallVectorImpl<LocalCandidate> &LocalCandidates, DenseMap<GlobalVariable *, Candidate *> &GVCandidates) {
+  auto &BFI = getAnalysis<BlockFrequencyInfoWrapperPass>(F).getBFI();
 
   // In insertion order, not pointer order: candidates of equal benefit keep
   // the order they are collected in, which decides who gets the last bytes.
   MapVector<GlobalVariable *, float> GlobalBenefit;
-  for (MachineBasicBlock &MBB : MF) {
-    for (MachineInstr &MI : MBB) {
-      for (const MachineOperand &MO : MI.operands()) {
-        if (MI.mayLoadOrStore() && MO.isGlobal()) {
-          const GlobalValue *GVal = MO.getGlobal();
-          const GlobalObject *GO = GVal->getAliaseeObject();
-          if (!GO)
-            continue;
-          const auto *GV = dyn_cast<GlobalVariable>(GO);
-          if (!GV || GV->isDeclaration() || GV->getAlign().valueOrOne() != 1 || GV->hasSection() || GV->hasImplicitSection() || GV->getAddressSpace() == MC6809::AS_DirectPage)
-            continue;
-
-          // Generally moving an absolute reference to the direct page saves one
-          // cycle and one byte.
-          GlobalBenefit[const_cast<GlobalVariable *>(GV)] += 2 * getFreq(BFI, MBB);
-        }
-      }
+  for (BasicBlock &BB : F) {
+    for (Instruction &I : BB) {
+      Value *Ptr;
+      if (auto *LI = dyn_cast<LoadInst>(&I))
+        Ptr = LI->getPointerOperand();
+      else if (auto *SI = dyn_cast<StoreInst>(&I))
+        Ptr = SI->getPointerOperand();
+      else
+        continue;
+      auto *GV = dyn_cast<GlobalVariable>(Ptr);
+      if (GV && isEligible(*GV))
+        GlobalBenefit[GV] += getFreq(BFI, BB);
     }
   }
 
@@ -369,46 +420,13 @@ void MC6809DirectPageAlloc::collectCandidates(MachineFunction &MF, std::vector<s
     GlobalVariable *GV = KV.first;
     auto It = GVCandidates.find(GV);
     if (It == GVCandidates.end()) {
-      size_t Size = (GV->getParent()->getDataLayout().getTypeSizeInBits(GV->getValueType()) + 7) / 8;
-      if (!Size)
-        continue;
+      size_t Size = F.getDataLayout().getTypeStoreSize(GV->getValueType());
       Candidates.push_back(std::make_unique<Candidate>(Candidate{GV, Size}));
       It = GVCandidates.try_emplace(GV, Candidates.back().get()).first;
     }
-    assert(It != GVCandidates.end());
     Candidate *Cand = It->second;
-    float Benefit = KV.second;
-    Benefit /= Cand->Size;
-    LocalCandidates.push_back(LocalCandidate{Cand, Benefit});
+    LocalCandidates.push_back(LocalCandidate{Cand, KV.second / Cand->Size});
   }
-
-}
-
-static bool isUndef(const Constant *C) {
-  if (isa<UndefValue>(C))
-    return true;
-  if (!isa<ConstantAggregate>(C))
-    return false;
-  for (const auto *Operand : C->operand_values()) {
-    if (!isUndef(cast<Constant>(Operand)))
-      return false;
-  }
-  return true;
-}
-
-static bool isSuitableForNoInit(const GlobalVariable *GV) {
-  const Constant *C = GV->getInitializer();
-
-  // Must have an undef initializer.
-  if (!isUndef(C))
-    return false;
-
-  // If the global has an explicit section specified, don't put it in BSS.
-  if (GV->hasSection())
-    return false;
-
-  // Otherwise, put it in NoInit!
-  return true;
 }
 
 // For each globally-callable entry point, trace the SCCs transitively callable
@@ -452,38 +470,32 @@ std::vector<EntryGraph> MC6809DirectPageAlloc::buildEntryGraphs(Module &M, SCCGr
       MapVector<const Function *, float> CalleeFreqs;
       for (Function *F : Component->Funcs) {
         LLVM_DEBUG(dbgs() << "    " << F->getName() << "\n");
-        MachineFunction *MF = MMI->getMachineFunction(*F);
-        if (!MF)
+        if (F->isDeclaration())
           continue;
 
         auto &BFI = getAnalysis<BlockFrequencyInfoWrapperPass>(*F).getBFI();
-        for (MachineBasicBlock &MBB : *MF) {
-          for (const MachineInstr &MI : MBB) {
-            if (!MI.isCall())
-              continue;
-            for (const MachineOperand &MO : MI.operands()) {
-              const Function *Callee = nullptr;
-              if (MO.isGlobal())
-                Callee = dyn_cast<Function>(MO.getGlobal());
-              else if (MO.isSymbol())
-                Callee = mc6809::getSymbolFunction(M, MO.getSymbolName());
-              if (!Callee)
-                continue;
-              float Freq = getFreq(BFI, MBB);
-              if (is_contained(Component->Funcs, Callee)) {
-                LLVM_DEBUG(dbgs() << "      Recursively calls " << Callee->getName() << " " << Freq << '\n');
-                // Recursive calls are another way to enter the given SCC, so
-                // increase the Entry frequency. Don't compound the increases
-                // though; it's not worth risking overflowing the entry counts,
-                // especially since possible recursion paths may be accidental.
-                EntryFreq += OldEntryFreq * Freq;
-                LLVM_DEBUG(dbgs() << "    SCC freq += " << OldEntryFreq * Freq << '\n');
-              }
-              // Defer handling normal calls until after the loop; the final
-              // entry frequency won't be known until afterwards.
-              LLVM_DEBUG(dbgs() << "      Calls " << Callee->getName() << ' ' << Freq << '\n');
-              CalleeFreqs[Callee] += Freq;
+        for (BasicBlock &BB : *F) {
+          for (const Instruction &I : BB) {
+            // A call through a pointer goes by way of the graph's external
+            // node, which every entry point already hangs from.
+            const auto *CB = dyn_cast<CallBase>(&I);
+            const Function *Callee = CB ? CB->getCalledFunction() : nullptr;
+            if (!Callee || Callee->isIntrinsic())
+            continue;
+            float Freq = getFreq(BFI, BB);
+            if (is_contained(Component->Funcs, Callee)) {
+              LLVM_DEBUG(dbgs() << "      Recursively calls " << Callee->getName() << " " << Freq << '\n');
+              // Recursive calls are another way to enter the given SCC, so
+              // increase the Entry frequency. Don't compound the increases
+              // though; it's not worth risking overflowing the entry counts,
+              // especially since possible recursion paths may be accidental.
+              EntryFreq += OldEntryFreq * Freq;
+              LLVM_DEBUG(dbgs() << "    SCC freq += " << OldEntryFreq * Freq << '\n');
             }
+            // Defer handling normal calls until after the loop; the final
+            // entry frequency won't be known until afterwards.
+            LLVM_DEBUG(dbgs() << "      Calls " << Callee->getName() << ' ' << Freq << '\n');
+            CalleeFreqs[Callee] += Freq;
           }
         }
       }
@@ -492,18 +504,7 @@ std::vector<EntryGraph> MC6809DirectPageAlloc::buildEntryGraphs(Module &M, SCCGr
 
       // Apply the final entry frequency to the candidates.
       for (LocalCandidate &LC : Component->Candidates) {
-        EntryCandidate EC{&LC, EntryFreq * LC.Benefit};
-        if (LC.Cand->GV->hasInitializer() && !isSuitableForNoInit(LC.Cand->GV)) {
-          // Pessimistically assume that initializing the global variable costs
-          // takes a LDA #imm, STA zp, and that the entry function is only
-          // called once.
-          if (EC.Benefit < 9) {
-            LLVM_DEBUG(dbgs() << "GV not worth initializing to DP; skipping: " << EC << '\n');
-            continue;
-          }
-        }
-
-        EG.Candidates.push_back(EC);
+        EG.Candidates.push_back(EntryCandidate{&LC, EntryFreq * LC.Benefit});
       }
 
       // Apply the final entry frequency to each outgoing call from the SCC and
@@ -571,12 +572,10 @@ bool MC6809DirectPageAlloc::assignDP(SCCGraph &SCCGraph, EntryGraph &EG) {
   return true;
 }
 
-// We can't use machine block frequency due to a pass scheduling SNAFU, so
-// approximate with the IR block frequencies.
-static float getFreq(const BlockFrequencyInfo &BFI, MachineBasicBlock &MBB) {
-  if (!MBB.getBasicBlock())
-    return 1;
-  return (float)BFI.getBlockFreq(MBB.getBasicBlock()).getFrequency() / (float)BFI.getEntryFreq().getFrequency();
+// How often a block runs for each time its function is entered: a static
+// estimate from the shape of the code.
+static float getFreq(const BlockFrequencyInfo &BFI, const BasicBlock &BB) {
+  return (float)BFI.getBlockFreq(&BB).getFrequency() / (float)BFI.getEntryFreq().getFrequency();
 }
 
 char MC6809DirectPageAlloc::ID = 0;

@@ -213,7 +213,6 @@ public:
   void addOptimizedRegAlloc() override;
 
   void addMachineLateOptimization() override;
-  void addPrePEI() override;
   void addPreSched2() override;
   void addPreEmitPass() override;
   void addPreEmitPass2() override;
@@ -225,8 +224,12 @@ public:
 TargetPassConfig *MC6809TargetMachine::createPassConfig(PassManagerBase &PM) { return new MC6809PassConfig(*this, PM); }
 
 void MC6809PassConfig::addIRPasses() {
-  if (getOptLevel() != CodeGenOptLevel::None)
+  if (getOptLevel() != CodeGenOptLevel::None) {
     addPass(createMC6809NonReentrantPass());
+    // Before anything looks at how a global is addressed: a variable given
+    // the direct page here is selected for direct mode like one declared so.
+    addPass(createMC6809DirectPageAllocPass());
+  }
 
   // Bug #214 / Bug #217: LSR was previously force-disabled here
   // (commit d357062e38a9, bug #209 Os-lto leg) to dodge a byte-pair
@@ -351,11 +354,6 @@ void MC6809PassConfig::addMachineLateOptimization() {
   TargetPassConfig::addMachineLateOptimization();
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createMC6809CopyOptPass());
-}
-
-void MC6809PassConfig::addPrePEI() {
-  if (getOptLevel() != CodeGenOptLevel::None)
-    addPass(createMC6809DirectPageAllocPass());
 }
 
 void MC6809PassConfig::addPreSched2() {

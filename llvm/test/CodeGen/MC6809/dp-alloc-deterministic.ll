@@ -12,14 +12,14 @@
 target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
 target triple = "mc6809-unknown-unknown"
 
-@g0 = global i8 undef, align 1
-@g1 = global i8 undef, align 1
-@g2 = global i8 undef, align 1
-@g3 = global i8 undef, align 1
-@g4 = global i8 undef, align 1
-@g5 = global i8 undef, align 1
-@g6 = global i8 undef, align 1
-@g7 = global i8 undef, align 1
+@g0 = internal global i8 0, align 1
+@g1 = internal global i8 0, align 1
+@g2 = internal global i8 0, align 1
+@g3 = internal global i8 0, align 1
+@g4 = internal global i8 0, align 1
+@g5 = internal global i8 0, align 1
+@g6 = internal global i8 0, align 1
+@g7 = internal global i8 0, align 1
 
 ; The first four globals collected get the direct page and direct addressing;
 ; the rest keep extended addressing.
