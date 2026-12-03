@@ -1,0 +1,14 @@
+settings set interpreter.stop-command-source-on-error false
+breakpoint set --name leaf
+process continue
+bt
+frame select 1
+register read y u
+frame variable a
+frame select 0
+frame variable a
+finish
+next
+frame variable t
+process continue
+process continue

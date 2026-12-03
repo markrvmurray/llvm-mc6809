@@ -1,0 +1,44 @@
+# Debug a running MC6809 program with lldb over usim's gdb-remote server.
+#
+# The program is a call chain three deep (test_main -> middle -> leaf),
+# built at -O0 with debug information.  lldb stops at a breakpoint in leaf,
+# walks back to _start and no further, reads registers and locals in a caller's frame,
+# returns to middle, and runs the program to its exit.  This covers, end
+# to end, what lldb assumes about an MC6809 frame: that it can stop at all
+# (a debug lldb once asserted at the first stop), that the symbol table
+# reads at the ELF32 layout (or the unwinder stopped at frame #0), and that
+# Y, which calls preserve, can be read in a caller's frame.
+#
+# REQUIRES: lldb, usim-gdb
+# RUN: %clang6809 -O0 -g -c -o %t-frames.o %S/Inputs/lldb-frames.c
+# RUN: echo '.include "runtime.inc"' > %t-rt.s
+# RUN: echo '.include "mc6809rt.s"' >> %t-rt.s
+# RUN: llvm-mc -triple=mc6809 -I %S/../../MC/MC6809/Execution/Inputs \
+# RUN:   --filetype=obj -o %t-rt.o %t-rt.s
+# RUN: ld.lld -T %S/../../MC/MC6809/Execution/Inputs/link.ld %t-rt.o \
+# RUN:   %t-frames.o -o %t.elf
+# RUN: sh %S/Inputs/lldb-usim.sh %lldb_bin %usim09batch %t.elf \
+# RUN:   %S/Inputs/lldb-frames.cmds | FileCheck %s
+
+# CHECK:      stop reason = breakpoint 1.1
+# CHECK:      (lldb) bt
+# CHECK:      frame #0: {{.*}}`leaf(a=5) at lldb-frames.c:12
+# CHECK-NEXT: frame #1: {{.*}}`middle(a=4) at lldb-frames.c:18
+# CHECK-NEXT: frame #2: {{.*}}`test_main at lldb-frames.c:22
+# CHECK-NEXT: frame #3: {{.*}}`_start
+# CHECK-NOT:  frame #4
+# CHECK:      (lldb) register read y u
+# CHECK-NEXT: y = 0x{{[0-9a-f]+}}
+# CHECK-NEXT: u = 0x{{[0-9a-f]+}}
+# CHECK:      (lldb) frame variable a
+# CHECK-NEXT: (int) a = 4
+# CHECK:      (lldb) frame variable a
+# CHECK-NEXT: (int) a = 5
+# CHECK:      stop reason = step out
+# CHECK:      `middle(a=4) at lldb-frames.c:18
+# CHECK:      (lldb) frame variable t
+# CHECK-NEXT: (int) t = 15
+# CHECK:      stop reason = signal SIGTRAP
+# CHECK:      exited with status = 0
+# CHECK:      lldb-usim: lldb exit 0
+# CHECK:      lldb-usim: usim exit 0
