@@ -1,0 +1,222 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# MC6809LateOptimization::elideCompareZero drops a test of a register when the
+# instruction before has already set the flags from that register. Which
+# register that is comes from the instruction's definition, not from the
+# registers it happens to list: these are the instructions that list more
+# registers than their flags describe.
+
+# mul defines A, B and D, and its Z is that of all 16 bits of the product. A
+# product of 1 leaves Z clear though its high byte is zero.
+# CHECK-LABEL: name: mul_high_byte
+# CHECK:      MULx
+# CHECK-NEXT: TSTAa
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: mul_high_byte
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $aa, $ab
+    MULx implicit-def $z, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit killed $aa, implicit killed $ab
+    TSTAa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $aa
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# Likewise the low byte: $10 times $10 is $0100, not zero, with B zero.
+# CHECK-LABEL: name: mul_low_byte
+# CHECK:      MULx
+# CHECK-NEXT: TSTBa
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: mul_low_byte
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $aa, $ab
+    MULx implicit-def $z, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit killed $aa, implicit killed $ab
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ab
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# The whole product is what mul's Z describes, so that test goes.
+# CHECK-LABEL: name: mul_whole_product
+# CHECK:      MULx
+# CHECK-NEXT: Bbc_OnlyZ
+# CHECK-NOT:  CMPDi16
+---
+name: mul_whole_product
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $aa, $ab
+    MULx implicit-def $z, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit killed $aa, implicit killed $ab
+    CMPDi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit killed $ad
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# mul leaves N alone, so a branch on the product's sign needs the compare.
+# CHECK-LABEL: name: mul_product_sign
+# CHECK:      MULx
+# CHECK-NEXT: CMPDi16
+# CHECK-NEXT: Bbc_NoC
+---
+name: mul_product_sign
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $aa, $ab
+    MULx implicit-def $z, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit killed $aa, implicit killed $ab
+    CMPDi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit killed $ad
+    Bbc_NoC 11, %bb.2, implicit killed $n, implicit killed $z, implicit killed $v
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# A 16-bit load lists both halves of D among its definitions, but its flags
+# are D's: $0100 is not zero, and its low byte is.
+# CHECK-LABEL: name: load_word_test_byte
+# CHECK:      LDDi_o0
+# CHECK-NEXT: TSTBa
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: load_word_test_byte
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix
+    LDDi_o0 killed $ix, implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $aq
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ab
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# The same load does describe D.
+# CHECK-LABEL: name: load_word_test_word
+# CHECK:      LDDi_o0
+# CHECK-NEXT: Bbc_OnlyZ
+# CHECK-NOT:  CMPDi16
+---
+name: load_word_test_word
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix
+    LDDi_o0 killed $ix, implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $aq
+    CMPDi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit killed $ad
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# `stb a,x` reads A for the address beside the B it stores, and its flags are
+# B's.
+# CHECK-LABEL: name: store_indexed_by_a
+# CHECK:      STBi_oA
+# CHECK-NEXT: TSTAa
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: store_indexed_by_a
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $aa, $ab, $ix
+    STBi_oA killed $ix, implicit $ab, implicit $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    TSTAa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $aa
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# The stored register's own test goes.
+# CHECK-LABEL: name: store_indexed_by_a_test_value
+# CHECK:      STBi_oA
+# CHECK-NEXT: Bbc_OnlyZ
+# CHECK-NOT:  TSTBa
+---
+name: store_indexed_by_a_test_value
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $aa, $ab, $ix
+    STBi_oA killed $ix, implicit $ab, implicit $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ab
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# sex defines A, but its Z is that of the 16-bit result: B=5 leaves Z clear
+# with A zero. It records no register, and is never taken for a producer.
+# CHECK-LABEL: name: sign_extend_test_high
+# CHECK:      SEXx
+# CHECK-NEXT: TSTAa
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: sign_extend_test_high
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab
+    SEXx implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $aa, implicit $ab
+    TSTAa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $aa
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# `ldx ,x++` loads X and then steps it, so the flags are no longer those of
+# what X holds.
+# CHECK-LABEL: name: load_steps_its_own_register
+# CHECK:      LDXi_Inc2
+# CHECK-NEXT: CMPXi16
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: load_steps_its_own_register
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix
+    LDXi_Inc2 $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    CMPXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit killed $ix
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...

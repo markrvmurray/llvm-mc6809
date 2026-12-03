@@ -243,7 +243,8 @@ multiclass MC6809Indexed_P1<string Mnemonic, Opcode opcode, dag outdag, list<Reg
 multiclass Load8Concrete<string Mnem, Opcode ImmOpc, Opcode DirOpc,
                          Opcode IdxOpc, Opcode ExtOpc,
                          list<Register> Defs, Register Value> {
-  let mayLoad = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 1 in {
+  let mayLoad = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 1,
+      FlagValue = FlagValueOf<Mnem, Value>.Bits in {
     def i8 : MC6809Immediate8Bit_P1<(outs), Mnem, ImmOpc, Defs, []>;
     def d  : MC6809Direct_P1<(outs), Mnem, DirOpc, Defs, []>;
     defm i : MC6809Indexed_P1<Mnem, IdxOpc, (outs), Defs, []>;
@@ -257,7 +258,8 @@ multiclass Load8Concrete<string Mnem, Opcode ImmOpc, Opcode DirOpc,
 multiclass Load16Concrete<string Mnem, Opcode ImmOpc, Opcode DirOpc,
                           Opcode IdxOpc, Opcode ExtOpc,
                           list<Register> Defs, Register Value> {
-  let mayLoad = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 1 in {
+  let mayLoad = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 1,
+      FlagValue = FlagValueOf<Mnem, Value>.Bits in {
     def i16 : MC6809Immediate16Bit_P1<(outs), Mnem, ImmOpc, Defs, []>;
     def d   : MC6809Direct_P1<(outs), Mnem, DirOpc, Defs, []>;
     defm i  : MC6809Indexed_P1<Mnem, IdxOpc, (outs), Defs, []>;
@@ -273,7 +275,8 @@ multiclass Load16Concrete<string Mnem, Opcode ImmOpc, Opcode DirOpc,
 // register is an implicit use, so every store reads it whoever builds it.
 multiclass Store8Concrete<string Mnem, Opcode DirOpc, Opcode IdxOpc,
                           Opcode ExtOpc, Register Value> {
-  let mayStore = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 2 in {
+  let mayStore = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 2,
+      FlagValue = FlagValueOf<Mnem, Value>.Bits in {
     def d  : MC6809Direct_P1<(outs), Mnem, DirOpc, [NZ,N,Z,V], [Value]>;
     defm i : MC6809Indexed_P1<Mnem, IdxOpc, (outs), [NZ,N,Z,V], [Value]>;
     def e  : MC6809Extended_P1<(outs), Mnem, ExtOpc, [NZ,N,Z,V], [Value]>;
@@ -283,7 +286,8 @@ multiclass Store8Concrete<string Mnem, Opcode DirOpc, Opcode IdxOpc,
 
 multiclass Store16Concrete<string Mnem, Opcode DirOpc, Opcode IdxOpc,
                            Opcode ExtOpc, Register Value> {
-  let mayStore = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 2 in {
+  let mayStore = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 2,
+      FlagValue = FlagValueOf<Mnem, Value>.Bits in {
     def d  : MC6809Direct_P1<(outs), Mnem, DirOpc, [NZ,N,Z,V], [Value]>;
     defm i : MC6809Indexed_P1<Mnem, IdxOpc, (outs), [NZ,N,Z,V], [Value]>;
     def e  : MC6809Extended_P1<(outs), Mnem, ExtOpc, [NZ,N,Z,V], [Value]>;
@@ -300,7 +304,8 @@ multiclass ALU8Concrete<string Mnem, Opcode ImmOpc, Opcode DirOpc,
                         list<Register> Defs, list<Register> Uses,
                         bit IsCompare = 0, bit IsAdd = 0> {
   let mayLoad = true, isCompare = IsCompare, isAdd = IsAdd,
-      ArithOp = ArithOpOf<Mnem>.Op, IdxValueEnc = !head(Uses).HWEncoding in {
+      ArithOp = ArithOpOf<Mnem>.Op, IdxValueEnc = !head(Uses).HWEncoding,
+      FlagValue = FlagValueOf<Mnem, !head(Uses)>.Bits in {
     def i8 : MC6809Immediate8Bit_P1<(outs), Mnem, ImmOpc, Defs, Uses>;
     def d  : MC6809Direct_P1<(outs), Mnem, DirOpc, Defs, Uses>;
     defm i : MC6809Indexed_P1<Mnem, IdxOpc, (outs), Defs, Uses>;
@@ -315,7 +320,8 @@ multiclass ALU16Concrete<string Mnem, Opcode ImmOpc, Opcode DirOpc,
                          list<Register> Defs, list<Register> Uses,
                          bit IsCompare = 0, bit IsAdd = 0> {
   let mayLoad = true, isCompare = IsCompare, isAdd = IsAdd,
-      ArithOp = ArithOpOf<Mnem>.Op, IdxValueEnc = !head(Uses).HWEncoding in {
+      ArithOp = ArithOpOf<Mnem>.Op, IdxValueEnc = !head(Uses).HWEncoding,
+      FlagValue = FlagValueOf<Mnem, !head(Uses)>.Bits in {
     def i16 : MC6809Immediate16Bit_P1<(outs), Mnem, ImmOpc, Defs, Uses>;
     def d   : MC6809Direct_P1<(outs), Mnem, DirOpc, Defs, Uses>;
     defm i  : MC6809Indexed_P1<Mnem, IdxOpc, (outs), Defs, Uses>;
@@ -469,7 +475,8 @@ let isCompare = true in {
 // does NOT materialise these implicit Defs — so it re-adds implicit-def $z
 // itself (Bug #365).
 multiclass LEAConcrete<string Mnem, Opcode IdxOpc, list<Register> Defs> {
-  let ArithOp = ArithOpLea, IdxValueEnc = !head(Defs).HWEncoding in
+  let ArithOp = ArithOpLea, IdxValueEnc = !head(Defs).HWEncoding,
+      FlagValue = FlagValueOf<Mnem, !head(Defs)>.Bits in
   defm i : MC6809Indexed_P1<Mnem, IdxOpc, (outs), Defs, []>;
 }
 
@@ -839,7 +846,8 @@ multiclass MC6809Indexed_P3<string Mnemonic, Opcode opcode, dag outdag, list<Reg
 multiclass Load8Concrete_P3<string Mnem, Opcode ImmOpc, Opcode DirOpc,
                             Opcode IdxOpc, Opcode ExtOpc,
                             list<Register> Defs, Register Value> {
-  let Predicates = [IsHD6309], mayLoad = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 1 in {
+  let Predicates = [IsHD6309], mayLoad = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 1,
+      FlagValue = FlagValueOf<Mnem, Value>.Bits in {
     def i8 : MC6809Immediate8Bit_P3<(outs), Mnem, ImmOpc, Defs, []>;
     def d  : MC6809Direct_P3<(outs), Mnem, DirOpc, Defs, []>;
     defm i : MC6809Indexed_P3<Mnem, IdxOpc, (outs), Defs, []>;
@@ -853,7 +861,8 @@ multiclass Load8Concrete_P3<string Mnem, Opcode ImmOpc, Opcode DirOpc,
 multiclass Load16Concrete_P2<string Mnem, Opcode ImmOpc, Opcode DirOpc,
                              Opcode IdxOpc, Opcode ExtOpc,
                              list<Register> Defs, Register Value> {
-  let mayLoad = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 1 in {
+  let mayLoad = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 1,
+      FlagValue = FlagValueOf<Mnem, Value>.Bits in {
     def i16 : MC6809Immediate16Bit_P2<(outs), Mnem, ImmOpc, Defs, []>;
     def d   : MC6809Direct_P2<(outs), Mnem, DirOpc, Defs, []>;
     defm i  : MC6809Indexed_P2<Mnem, IdxOpc, (outs), Defs, []>;
@@ -868,7 +877,8 @@ multiclass Load16Concrete_P2<string Mnem, Opcode ImmOpc, Opcode DirOpc,
 // Store (Page 3, HD6309).
 multiclass Store8Concrete_P3<string Mnem, Opcode DirOpc, Opcode IdxOpc,
                              Opcode ExtOpc, Register Value> {
-  let Predicates = [IsHD6309], mayStore = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 2 in {
+  let Predicates = [IsHD6309], mayStore = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 2,
+      FlagValue = FlagValueOf<Mnem, Value>.Bits in {
     def d  : MC6809Direct_P3<(outs), Mnem, DirOpc, [NZ,N,Z,V], [Value]>;
     defm i : MC6809Indexed_P3<Mnem, IdxOpc, (outs), [NZ,N,Z,V], [Value]>;
     def e  : MC6809Extended_P3<(outs), Mnem, ExtOpc, [NZ,N,Z,V], [Value]>;
@@ -879,7 +889,8 @@ multiclass Store8Concrete_P3<string Mnem, Opcode DirOpc, Opcode IdxOpc,
 // Store (Page 2).
 multiclass Store16Concrete_P2<string Mnem, Opcode DirOpc, Opcode IdxOpc,
                               Opcode ExtOpc, Register Value> {
-  let mayStore = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 2 in {
+  let mayStore = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 2,
+      FlagValue = FlagValueOf<Mnem, Value>.Bits in {
     def d  : MC6809Direct_P2<(outs), Mnem, DirOpc, [NZ,N,Z,V], [Value]>;
     defm i : MC6809Indexed_P2<Mnem, IdxOpc, (outs), [NZ,N,Z,V], [Value]>;
     def e  : MC6809Extended_P2<(outs), Mnem, ExtOpc, [NZ,N,Z,V], [Value]>;
@@ -895,7 +906,8 @@ multiclass ALU8Concrete_P3<string Mnem, Opcode ImmOpc, Opcode DirOpc,
                            list<Register> Defs, list<Register> Uses,
                            bit IsCompare = 0, bit IsAdd = 0> {
   let Predicates = [IsHD6309], mayLoad = true, isCompare = IsCompare, isAdd = IsAdd,
-      ArithOp = ArithOpOf<Mnem>.Op, IdxValueEnc = !head(Uses).HWEncoding in {
+      ArithOp = ArithOpOf<Mnem>.Op, IdxValueEnc = !head(Uses).HWEncoding,
+      FlagValue = FlagValueOf<Mnem, !head(Uses)>.Bits in {
     def i8 : MC6809Immediate8Bit_P3<(outs), Mnem, ImmOpc, Defs, Uses>;
     def d  : MC6809Direct_P3<(outs), Mnem, DirOpc, Defs, Uses>;
     defm i : MC6809Indexed_P3<Mnem, IdxOpc, (outs), Defs, Uses>;
@@ -910,7 +922,8 @@ multiclass ALU16Concrete_P2<string Mnem, Opcode ImmOpc, Opcode DirOpc,
                             list<Register> Defs, list<Register> Uses,
                             bit IsCompare = 0, bit IsAdd = 0> {
   let mayLoad = true, isCompare = IsCompare, isAdd = IsAdd,
-      ArithOp = ArithOpOf<Mnem>.Op, IdxValueEnc = !head(Uses).HWEncoding in {
+      ArithOp = ArithOpOf<Mnem>.Op, IdxValueEnc = !head(Uses).HWEncoding,
+      FlagValue = FlagValueOf<Mnem, !head(Uses)>.Bits in {
     def i16 : MC6809Immediate16Bit_P2<(outs), Mnem, ImmOpc, Defs, Uses>;
     def d   : MC6809Direct_P2<(outs), Mnem, DirOpc, Defs, Uses>;
     defm i  : MC6809Indexed_P2<Mnem, IdxOpc, (outs), Defs, Uses>;
@@ -1066,6 +1079,8 @@ def RTIr : MC6809Return_P1<(outs), "rti", Opcode<0x3B,1>, [], []> {
 
 def CWAIi8 : MC6809Immediate8Bit_P1<(outs), "cwai", Opcode<0x3C,1>, [], []>;
 
+// Z is that of the 16-bit product; N is left alone.
+let FlagValue = FlagValueOf<"mul", AD>.Bits in
 def MULx : MC6809Inherent_P1<(outs), "mul", Opcode<0x3D,1>, [Z,C,AA,AB,AD], [AA,AB]>;
 
 def RESETx : MC6809Inherent_P1<(outs), "reset", Opcode<0x3E,1>, [], []>;

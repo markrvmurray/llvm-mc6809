@@ -351,6 +351,56 @@ def gi_am_ls_frame_index : GIComplexOperandMatcher<s32, "selectLSFrameIndex">, G
 /// separated by spaces. We'll remove those spaces when we print out the
 /// operands for any instruction. See also MC6809InstPrinter.cpp.
 
+// What an instruction leaves in the condition codes, for one whose Z flag
+// says whether a register is zero: the register it loads, stores, tests or
+// computes into. A compare of that register with zero, straight after, tells
+// the processor nothing it has not just been told, and whether the compare
+// can go depends on the other flags:
+//   - N: the register's sign bit, as the compare would make it. LEAX, LEAY
+//     and MUL leave N alone.
+//   - V: clear, as the compare would leave it. An addition sets V from the
+//     operation and a right shift leaves it alone.
+//   - C: as it was before the instruction, which is what a TST (though not a
+//     CMP #0) leaves.
+// The register is recorded by the multiclass or class that makes the
+// instruction, never read off its operands: a 16-bit load lists both halves
+// of D among its definitions, and a store indexed by an accumulator lists
+// the offset beside the value, but the flags describe one register. MUL's Z
+// is that of the whole of D. A compare or a BIT describes a difference or an
+// intersection, not its register, and has no entry.
+//
+// Bits: {0} the instruction has such a register; {5-1} that register's
+// hardware encoding; {6} N; {7} V clear; {8} C kept.
+// MC6809InstrInfo::getValueFlags reads them.
+class FlagValueOf<string mnem, Register reg> {
+  defvar P2 = !substr(mnem, 0, 2);
+  defvar P3 = !substr(mnem, 0, 3);
+  // Loads, stores, logical operations and tests.
+  defvar Moves = !or(!eq(P2, "ld"), !eq(P2, "st"), !eq(P2, "or"), !eq(P3, "and"), !eq(P3, "eor"), !eq(P3, "tst"));
+  // COM sets C and CLR clears it.
+  defvar Sets = !or(!eq(P3, "com"), !eq(P3, "clr"));
+  defvar Steps = !or(!eq(P3, "inc"), !eq(P3, "dec"));
+  defvar Computes = !or(!eq(P3, "add"), !eq(P3, "adc"), !eq(P3, "sub"), !eq(P3, "sbc"), !eq(P3, "neg"),
+                        !eq(P3, "asl"), !eq(P3, "rol"), !eq(P3, "lsr"), !eq(P3, "ror"), !eq(P3, "asr"));
+  defvar Lea = !or(!eq(mnem, "leax"), !eq(mnem, "leay"));
+  defvar Has = !or(Moves, Sets, Steps, Computes, Lea, !eq(mnem, "mul"));
+  bits<16> Enc = reg.HWEncoding;
+  bits<9> Bits;
+  let Bits{0} = Has;
+  let Bits{5-1} = !if(Has, Enc{4-0}, 0);
+  let Bits{6} = !or(Moves, Sets, Steps, Computes);
+  let Bits{7} = !or(Moves, Sets);
+  let Bits{8} = !or(Moves, Steps, Lea);
+}
+
+// The register an accumulator-mode instruction works on, which is the last
+// letter of its mnemonic (`nega`, `comd`, `tstw`).
+class AccumulatorOf<string mnem> {
+  defvar L = !substr(mnem, !sub(!size(mnem), 1), 1);
+  Register Reg = !cond(!eq(L, "a") : AA, !eq(L, "b") : AB, !eq(L, "d") : AD,
+                       !eq(L, "e") : AE, !eq(L, "f") : AF, !eq(L, "w") : AW);
+}
+
 class MC6809Inst<string mnemonic, Opcode opcode> : Instruction {
   let Namespace = "MC6809";
   bits<64> SoftFail = 0;
@@ -397,6 +447,11 @@ class MC6809Inst<string mnemonic, Opcode opcode> : Instruction {
   // register it operates on, the IndexedForms table answers "the add to B
   // indexed by A" without a hand-written map.
   bits<4> ArithOp = 0;
+  // What the instruction leaves in the flags, when they describe the value
+  // of one register: the Bits of a FlagValueOf, set by the multiclass or
+  // class of each such instruction and zero for every other.
+  bits<9> FlagValue = 0;
+  let TSFlags{13-5} = FlagValue;
 }
 
 class Accumulator<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, opcode> {
@@ -404,6 +459,7 @@ class Accumulator<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, opcode>
   let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "a";
+  let FlagValue = FlagValueOf<mnemonic, AccumulatorOf<mnemonic>.Reg>.Bits;
   let OperandSize = 0;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins);
@@ -3137,6 +3193,7 @@ class IndexedFormInfo<Instruction inst, string family, bits<4> form> {
   bits<16> IdxValueEnc = 0xFFFF;
   bits<2> IdxAccess = 0;
   bits<4> ArithOp = 0;
+  bits<9> FlagValue = ?;
   // Unused here: they absorb the `let ... in { defm ... }` that wrap the
   // indexed multiclasses, which apply to every record a multiclass makes.
   bit mayLoad = ?;

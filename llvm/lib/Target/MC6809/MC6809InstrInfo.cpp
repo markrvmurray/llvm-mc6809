@@ -93,6 +93,21 @@ static Register valueRegForEncoding(uint16_t Enc) {
   return ByEnc.lookup(Enc);
 }
 
+std::optional<MC6809InstrInfo::ValueFlags> MC6809InstrInfo::getValueFlags(const MachineInstr &MI) {
+  uint64_t TSFlags = MI.getDesc().TSFlags;
+  if (!(TSFlags & MC6809::TSFlagValueFlags))
+    return std::nullopt;
+  Register R = valueRegForEncoding((TSFlags & MC6809::TSFlagValueEncMask) >> MC6809::TSFlagValueEncShift);
+  assert(R && "flag-value instruction names no known value register");
+  // `ldx ,x+` and `stx ,x+` step the register after the flags were set from
+  // it, so the flags no longer describe what it holds.
+  if (MC6809::stepsIndexRegister(TSFlags))
+    for (const MachineOperand &MO : MI.explicit_operands())
+      if (MO.isReg() && MO.getReg() == R)
+        return std::nullopt;
+  return ValueFlags{R, (TSFlags & MC6809::TSFlagValueSign) != 0, (TSFlags & MC6809::TSFlagValueClearsV) != 0, (TSFlags & MC6809::TSFlagValueKeepsC) != 0};
+}
+
 std::optional<MC6809InstrInfo::IdxLoadStore> MC6809InstrInfo::getIdxLoadStore(unsigned Opc) {
   const MC6809::IndexedForm *Row = MC6809::getIndexedForm(Opc);
   if (!Row || !Row->IdxAccess || Row->Form > static_cast<unsigned>(MC6809::IdxForm::O16))

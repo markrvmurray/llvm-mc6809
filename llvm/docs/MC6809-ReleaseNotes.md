@@ -76,6 +76,21 @@ size and 0.5% in speed. Figures for every level come with the release.
   bundle is the nearest: the compiler and C library are the same as
   1.1.0's.
 
+### Wrong code fixed
+
+* **A test of one byte of a 16-bit value is no longer dropped.** The
+  compiler removes a test of a register when the instruction before it has
+  already set the flags from that register. It took an instruction that
+  sets them from all of D (`ldd`, `mul`) to have set them for A and for B
+  too, and dropped a `tsta` or `tstb` that followed. 1.1.0 does this after
+  a 16-bit load, and only where the other byte was known to be zero: seven
+  places in the 6809 C library, each testing the result of a 64-bit
+  compare, and none of them wrong in effect. It became wrong code during
+  the work on this release, when a byte product began to stay in the
+  accumulator: `if ((a * b) >> 8)` branched on the whole product. Each
+  instruction now records the one register its flags describe, and nothing
+  else is taken for it.
+
 ### Direct-page allocation
 
 * **`-mlto-dp=N` works, and is no longer refused.** At link-time

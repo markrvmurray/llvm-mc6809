@@ -274,6 +274,22 @@ public:
   /// Offset (no offset, then 8 and 16 bits); 0 if none.
   static unsigned getIdxIndirectFormForOffset(unsigned Opc, int64_t Offset);
 
+  /// What an instruction leaves in the condition codes, when they describe
+  /// the value of one register: the register it loads, stores, tests or
+  /// computes into.
+  struct ValueFlags {
+    Register Value; ///< Z says whether this register is zero.
+    bool Sign;      ///< N is its sign bit (not for LEAX, LEAY or MUL).
+    bool ClearsV;   ///< V is left clear, as a compare with zero leaves it.
+    bool KeepsC;    ///< C is left as it was, as a TST leaves it.
+  };
+  /// The flags MI leaves, if they describe a register MI still holds
+  /// afterwards; nullopt for any other instruction. It comes from what each
+  /// instruction's definition records, not from MI's operands: a 16-bit
+  /// load defines both halves of D, and MUL defines A and B, but their flags
+  /// are those of D alone.
+  static std::optional<ValueFlags> getValueFlags(const MachineInstr &MI);
+
   /// A plain indexed load or store (non-indirect form): the register it
   /// loads or stores, and which.
   struct IdxLoadStore {

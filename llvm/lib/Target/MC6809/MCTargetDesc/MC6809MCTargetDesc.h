@@ -92,7 +92,18 @@ enum TSFlag {
   // Bits 3-4: likewise the bytes it pre-decrements the index register by
   // (`,-x` / `,--x`).
   TSFlagPreDecrementShift = 3,
-  TSFlagPreDecrementMask = (3 << TSFlagPreDecrementShift)
+  TSFlagPreDecrementMask = (3 << TSFlagPreDecrementShift),
+  // Bits 5-13: what the instruction leaves in the flags, for one whose Z
+  // says whether a register is zero (FlagValueOf in MC6809InstrFormats.td).
+  // Bit 5: it is such an instruction. Bits 6-10: the hardware encoding of
+  // the register. Bit 11: N is that register's sign. Bit 12: V is left
+  // clear. Bit 13: C is left as it was.
+  TSFlagValueFlags = (1 << 5),
+  TSFlagValueEncShift = 6,
+  TSFlagValueEncMask = (0x1f << TSFlagValueEncShift),
+  TSFlagValueSign = (1 << 11),
+  TSFlagValueClearsV = (1 << 12),
+  TSFlagValueKeepsC = (1 << 13)
 };
 
 /// The number of bytes an instruction post-increments its index register by.
