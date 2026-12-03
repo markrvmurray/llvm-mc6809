@@ -148,6 +148,14 @@ jobs:
           ref: ${{ env.PICOLIBC_SHA }}
           path: _deps/picolibc
 
+      # picolibc's half of the errno contract: its POSIX adapters compiled for
+      # the host against native calls that never write errno.  The other half
+      # ran above, before there was a picolibc to test.
+      - name: picolibc OS-9 adapter host contracts
+        run: |
+          HOST_CC=clang bash _deps/picolibc/libos/os9/tests/run-errno-bindings.sh \
+              build-ci/runtimes/builtins-mc6809-unknown-os9-bins/_deps/nitros9_c_libs-src
+
       - name: Check out usim
         uses: actions/checkout@v4
         with:
