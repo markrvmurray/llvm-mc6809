@@ -934,8 +934,7 @@ def err_drv_invalid_empty_dxil_validator_version : Error<
   "version must also be 0">;
 
 def err_drv_mc6809_lto_dp_unsupported : Error<
-  "'%0' is not supported yet: direct-page allocation can miscompile stack "
-  "frames">;
+  "'%0' is not supported yet: direct-page allocation is not finished">;
 
 def err_drv_invalid_zp : Error<
   "invalid zero page amount : %0; "

@@ -71,6 +71,18 @@ size and 0.5% in speed. Figures for every level come with the release.
   bundle is the nearest: the compiler and C library are the same as
   1.1.0's.
 
+### Direct-page allocation
+
+* `-mlto-dp` and `-mreserve-dp` are still refused, but for a smaller
+  reason. The pass behind them no longer moves a function's stack slots
+  into the direct page at all, which is what overwrote the caller's stack
+  in 1.1.0's candidates, and it no longer takes over the direct-page
+  registers an interrupt handler saves. Fixed storage for the locals of a
+  function that cannot be re-entered is the static stack's work, which can
+  put them in the direct page itself in code that is not
+  position-independent. What is left behind the flags places global
+  variables, and has not yet been made fit for this processor.
+
 ### Shared native OS-9 calls
 
 * OS-9 native `_os_*` and `n9_*` calls are built from pinned nitros9-c-libs
