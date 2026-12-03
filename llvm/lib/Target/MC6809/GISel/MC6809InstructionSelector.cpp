@@ -1063,6 +1063,19 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectLSIndex
   if (!shouldFoldMemAccess(*Root.getParent(), *InnerLoad, AA))
     return std::nullopt;
 
+  // The instruction that results reads memory twice: the pointer, and then
+  // through it. The generated selector gives it the memory operand of the
+  // access it matched, the outer one, and knows nothing of the inner load,
+  // which is reached only here. Without the inner one nothing says that a
+  // store to where the pointer lives must come first, and the scheduler has
+  // put such a store after the load (`ldq [4,s]` ahead of the `stx 4,s` that
+  // writes the slot). The second renderer of each form adds it; the outer one
+  // is appended after.
+  auto AddPointerRead = [=](MachineInstrBuilder &MIB) {
+    for (MachineMemOperand *MMO : InnerLoad->memoperands())
+      MIB.addMemOperand(MMO);
+  };
+
   // Match the inner load's address: [base + const], else plain [base] (off 0).
   MachineInstr *AddrDef = MRI->getVRegDef(InnerLoad->getOperand(1).getReg());
   if (AddrDef && AddrDef->getOpcode() == TargetOpcode::G_PTR_ADD) {
@@ -1070,7 +1083,10 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectLSIndex
     if (OffDef && OffDef->getOpcode() == TargetOpcode::G_CONSTANT) {
       return {{
           [=](MachineInstrBuilder &MIB) { MIB.add(AddrDef->getOperand(1)); },
-          [=](MachineInstrBuilder &MIB) { MIB.add(OffDef->getOperand(1)); },
+          [=](MachineInstrBuilder &MIB) {
+            MIB.add(OffDef->getOperand(1));
+            AddPointerRead(MIB);
+          },
       }};
     }
     return std::nullopt;
@@ -1083,7 +1099,10 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectLSIndex
   if (AddrDef && AddrDef->getOpcode() == TargetOpcode::G_FRAME_INDEX) {
     return {{
         [=](MachineInstrBuilder &MIB) { MIB.add(AddrDef->getOperand(1)); },
-        [=](MachineInstrBuilder &MIB) { MIB.addImm(0); },
+        [=](MachineInstrBuilder &MIB) {
+          MIB.addImm(0);
+          AddPointerRead(MIB);
+        },
     }};
   }
   // A global-address pointer would need the extended-indirect `[sym]` form (a
@@ -1093,7 +1112,10 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectLSIndex
   // Plain register-based pointer: ld [,idx].
   return {{
       [=](MachineInstrBuilder &MIB) { MIB.add(InnerLoad->getOperand(1)); },
-      [=](MachineInstrBuilder &MIB) { MIB.addImm(0); },
+      [=](MachineInstrBuilder &MIB) {
+        MIB.addImm(0);
+        AddPointerRead(MIB);
+      },
   }};
 }
 

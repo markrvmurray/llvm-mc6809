@@ -691,6 +691,7 @@ class ImmediateIndexedDec2Ind<string mnemonic, Opcode opcode> : MC6809Inst<mnemo
   let P23Inst{31} = 0b1; let P23Inst{30-29} = ireg; let P23Inst{28-24} = 0b10011; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_Dec2I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let PreDecrementBytes = 2;
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
@@ -719,6 +720,7 @@ class ImmediateIndexedDecW2Ind<string mnemonic, Opcode opcode> : MC6809Inst<mnem
   let P23Inst{31-24} = 0b11110000; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_DecW2I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let PreDecrementBytes = 2;
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
@@ -734,6 +736,7 @@ class ImmediateIndexedExtendedInd<string mnemonic, Opcode opcode> : MC6809Inst<m
   let P23Inst{47-40} = addr{7-0}; let P23Inst{39-32} = addr{15-8}; let P23Inst{31} = 0b1; let P23Inst{30-29} = 0b00; let P23Inst{28-24} = 0b11111; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_eI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 4;
   let Size = !add(OperandSize, OpcodeSize);
   // Byte layout (page 1): [opc][val][postbyte=9f][addr_hi][addr_lo] — address at offset 3.
@@ -779,6 +782,7 @@ class ImmediateIndexedInc2Ind<string mnemonic, Opcode opcode> : MC6809Inst<mnemo
   let P23Inst{31} = 0b1; let P23Inst{30-29} = ireg; let P23Inst{28-24} = 0b10001; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_Inc2I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let PostIncrementBytes = 2;
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
@@ -807,6 +811,7 @@ class ImmediateIndexedIncW2Ind<string mnemonic, Opcode opcode> : MC6809Inst<mnem
   let P23Inst{31-24} = 0b11010000; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_IncW2I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let PostIncrementBytes = 2;
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
@@ -821,6 +826,7 @@ class ImmediateIndexedNoOffsetWInd<string mnemonic, Opcode opcode> : MC6809Inst<
   let P23Inst{31-24} = 0b10010000; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_0oWI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val);
@@ -849,6 +855,7 @@ class ImmediateIndexedOffset0Ind<string mnemonic, Opcode opcode> : MC6809Inst<mn
   let P23Inst{31} = 0b1; let P23Inst{30-29} = ireg; let P23Inst{28-24} = 0b10100; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_o0I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val, INDEX16:$ireg);
@@ -892,6 +899,7 @@ class ImmediateIndexedOffset16Ind<string mnemonic, Opcode opcode> : MC6809Inst<m
   let P23Inst{47-40} = offset{7-0}; let P23Inst{39-32} = offset{15-8}; let P23Inst{31} = 0b1; let P23Inst{30-29} = ireg; let P23Inst{28-24} = 0b11001; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_o16I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 4;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val, offset16_o3:$offset, INDEX16:$ireg);
@@ -920,6 +928,7 @@ class ImmediateIndexedOffset16PCInd<string mnemonic, Opcode opcode> : MC6809Inst
   let P23Inst{47-40} = offset{7-0}; let P23Inst{39-32} = offset{15-8}; let P23Inst{31} = 0b1; let P23Inst{30-29} = 0b00; let P23Inst{28-24} = 0b11101; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_o16PCI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 4;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val, pcrel16_imm_idx:$offset);
@@ -948,6 +957,7 @@ class ImmediateIndexedOffset16WInd<string mnemonic, Opcode opcode> : MC6809Inst<
   let P23Inst{47-40} = offset{7-0}; let P23Inst{39-32} = offset{15-8}; let P23Inst{31-24} = 0b10110000; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_16oWI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 4;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val, offset16_o3:$offset);
@@ -993,6 +1003,7 @@ class ImmediateIndexedOffset8Ind<string mnemonic, Opcode opcode> : MC6809Inst<mn
   let P23Inst{39-32} = offset{7-0}; let P23Inst{31} = 0b1; let P23Inst{30-29} = ireg; let P23Inst{28-24} = 0b11000; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_o8I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 3;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val, offset8_o3:$offset, INDEX16:$ireg);
@@ -1021,6 +1032,7 @@ class ImmediateIndexedOffset8PCInd<string mnemonic, Opcode opcode> : MC6809Inst<
   let P23Inst{39-32} = offset{7-0}; let P23Inst{31} = 0b1; let P23Inst{30-29} = 0b00; let P23Inst{28-24} = 0b11100; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_o8PCI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 3;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val, pcrel8_imm_idx:$offset);
@@ -1049,6 +1061,7 @@ class ImmediateIndexedOffsetAInd<string mnemonic, Opcode opcode> : MC6809Inst<mn
   let P23Inst{31} = 0b1; let P23Inst{30-29} = ireg; let P23Inst{28-24} = 0b10110; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_oAI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val, INDEX16:$ireg);
@@ -1077,6 +1090,7 @@ class ImmediateIndexedOffsetBInd<string mnemonic, Opcode opcode> : MC6809Inst<mn
   let P23Inst{31} = 0b1; let P23Inst{30-29} = ireg; let P23Inst{28-24} = 0b10101; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_oBI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val, INDEX16:$ireg);
@@ -1105,6 +1119,7 @@ class ImmediateIndexedOffsetDInd<string mnemonic, Opcode opcode> : MC6809Inst<mn
   let P23Inst{31} = 0b1; let P23Inst{30-29} = ireg; let P23Inst{28-24} = 0b11011; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_oDI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val, INDEX16:$ireg);
@@ -1133,6 +1148,7 @@ class ImmediateIndexedOffsetEInd<string mnemonic, Opcode opcode> : MC6809Inst<mn
   let P23Inst{31} = 0b1; let P23Inst{30-29} = ireg; let P23Inst{28-24} = 0b10111; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_oEI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val, INDEX16:$ireg);
@@ -1161,6 +1177,7 @@ class ImmediateIndexedOffsetFInd<string mnemonic, Opcode opcode> : MC6809Inst<mn
   let P23Inst{31} = 0b1; let P23Inst{30-29} = ireg; let P23Inst{28-24} = 0b11010; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_oFI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val, INDEX16:$ireg);
@@ -1189,6 +1206,7 @@ class ImmediateIndexedOffsetWInd<string mnemonic, Opcode opcode> : MC6809Inst<mn
   let P23Inst{31} = 0b1; let P23Inst{30-29} = ireg; let P23Inst{28-24} = 0b11110; let P23Inst{23-16} = val{7-0}; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "ii_oWI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins i8imm:$val, INDEX16:$ireg);
@@ -1230,6 +1248,7 @@ class IndexedDec2Ind<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, opco
   let P23Inst{23} = 0b1; let P23Inst{22-21} = ireg; let P23Inst{20-16} = 0b10011; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_Dec2I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let PreDecrementBytes = 2;
   let OperandSize = 1;
   let Size = !add(OperandSize, OpcodeSize);
@@ -1256,6 +1275,7 @@ class IndexedDecW2Ind<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, opc
   let P23Inst{23-16} = 0b11110000; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_DecW2I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let PreDecrementBytes = 2;
   let OperandSize = 1;
   let Size = !add(OperandSize, OpcodeSize);
@@ -1270,6 +1290,7 @@ class IndexedExtendedInd<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, 
   let P23Inst{39-32} = addr{7-0}; let P23Inst{31-24} = addr{15-8}; let P23Inst{23} = 0b1; let P23Inst{22-21} = 0b00; let P23Inst{20-16} = 0b11111; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_eI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 3;
   let Size = !add(OperandSize, OpcodeSize);
   // Byte layout (page 1): [opc][postbyte=9f][addr_hi][addr_lo] — address at offset 2.
@@ -1312,6 +1333,7 @@ class IndexedInc2Ind<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, opco
   let P23Inst{23} = 0b1; let P23Inst{22-21} = ireg; let P23Inst{20-16} = 0b10001; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_Inc2I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let PostIncrementBytes = 2;
   let OperandSize = 1;
   let Size = !add(OperandSize, OpcodeSize);
@@ -1338,6 +1360,7 @@ class IndexedIncW2Ind<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, opc
   let P23Inst{23-16} = 0b11010000; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_IncW2I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let PostIncrementBytes = 2;
   let OperandSize = 1;
   let Size = !add(OperandSize, OpcodeSize);
@@ -1351,6 +1374,7 @@ class IndexedNoOffsetWInd<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic,
   let P23Inst{23-16} = 0b10010000; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_0oWI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 1;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins);
@@ -1377,6 +1401,7 @@ class IndexedOffset0Ind<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, o
   let P23Inst{23} = 0b1; let P23Inst{22-21} = ireg; let P23Inst{20-16} = 0b10100; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_o0I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 1;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins INDEX16:$ireg);
@@ -1418,6 +1443,7 @@ class IndexedOffset16Ind<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, 
   let P23Inst{39-32} = offset{7-0}; let P23Inst{31-24} = offset{15-8}; let P23Inst{23} = 0b1; let P23Inst{22-21} = ireg; let P23Inst{20-16} = 0b11001; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_o16I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 3;
   let Size = !add(OperandSize, OpcodeSize);
   // Byte layout (page 1): [opc][postbyte][offset_hi][offset_lo] — offset at byte 2.
@@ -1445,6 +1471,7 @@ class IndexedOffset16PCInd<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic
   let P23Inst{39-32} = offset{7-0}; let P23Inst{31-24} = offset{15-8}; let P23Inst{23} = 0b1; let P23Inst{22-21} = 0b00; let P23Inst{20-16} = 0b11101; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_o16PCI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 3;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins pcrel16_idx:$offset);
@@ -1471,6 +1498,7 @@ class IndexedOffset16WInd<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic,
   let P23Inst{39-32} = offset{7-0}; let P23Inst{31-24} = offset{15-8}; let P23Inst{23-16} = 0b10110000; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_16oWI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 3;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins offset16_o2:$offset);
@@ -1513,6 +1541,7 @@ class IndexedOffset8Ind<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, o
   let P23Inst{31-24} = offset{7-0}; let P23Inst{23} = 0b1; let P23Inst{22-21} = ireg; let P23Inst{20-16} = 0b11000; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_o8I";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins offset8_o2:$offset, INDEX16:$ireg);
@@ -1539,6 +1568,7 @@ class IndexedOffset8PCInd<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic,
   let P23Inst{31-24} = offset{7-0}; let P23Inst{23} = 0b1; let P23Inst{22-21} = 0b00; let P23Inst{20-16} = 0b11100; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_o8PCI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 2;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins pcrel8_idx:$offset);
@@ -1565,6 +1595,7 @@ class IndexedOffsetAInd<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, o
   let P23Inst{23} = 0b1; let P23Inst{22-21} = ireg; let P23Inst{20-16} = 0b10110; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_oAI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 1;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins INDEX16:$ireg);
@@ -1591,6 +1622,7 @@ class IndexedOffsetBInd<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, o
   let P23Inst{23} = 0b1; let P23Inst{22-21} = ireg; let P23Inst{20-16} = 0b10101; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_oBI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 1;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins INDEX16:$ireg);
@@ -1617,6 +1649,7 @@ class IndexedOffsetDInd<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, o
   let P23Inst{23} = 0b1; let P23Inst{22-21} = ireg; let P23Inst{20-16} = 0b11011; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_oDI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 1;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins INDEX16:$ireg);
@@ -1643,6 +1676,7 @@ class IndexedOffsetEInd<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, o
   let P23Inst{23} = 0b1; let P23Inst{22-21} = ireg; let P23Inst{20-16} = 0b10111; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_oEI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 1;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins INDEX16:$ireg);
@@ -1669,6 +1703,7 @@ class IndexedOffsetFInd<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, o
   let P23Inst{23} = 0b1; let P23Inst{22-21} = ireg; let P23Inst{20-16} = 0b11010; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_oFI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 1;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins INDEX16:$ireg);
@@ -1695,6 +1730,7 @@ class IndexedOffsetWInd<string mnemonic, Opcode opcode> : MC6809Inst<mnemonic, o
   let P23Inst{23} = 0b1; let P23Inst{22-21} = ireg; let P23Inst{20-16} = 0b11110; let P23Inst{15-8} = Opc; let P23Inst{7-0} = Pre{7-0};
   let DecoderNamespace = "_Page_" # Page # "_Size_";
   let Mode = "i_oWI";
+  let mayLoad = 1; // the address is read from memory, whatever is then done at it
   let OperandSize = 1;
   let Size = !add(OperandSize, OpcodeSize);
   let InOperandList = (ins INDEX16:$ireg);

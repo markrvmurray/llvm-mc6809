@@ -466,7 +466,9 @@ Register MC6809InstrInfo::isLoadFromStackSlot(const MachineInstr &MI, int &Frame
   // a pointer compared against a frame slot) but does not load a value into
   // operand 0 — its operand 0 is the CCond def or the condition immediate, not
   // the loaded register. Only a genuine load defines its loaded value there.
-  if (MI.mayLoad() && !MI.isCompare() && !MI.isBranch() && MI.getNumOperands() > 0 && MI.getOperand(0).isReg() && hasLoadFromStackSlot(MI, Accesses) && Accesses.size() == 1) {
+  // One memory operand in all: an indirect load (`ldd [4,s]`) reads the slot
+  // too, for the pointer, but what it loads is not what the slot holds.
+  if (MI.mayLoad() && MI.hasOneMemOperand() && !MI.isCompare() && !MI.isBranch() && MI.getNumOperands() > 0 && MI.getOperand(0).isReg() && hasLoadFromStackSlot(MI, Accesses) && Accesses.size() == 1) {
     FrameIndex = cast<FixedStackPseudoSourceValue>(Accesses.front()->getPseudoValue())->getFrameIndex();
     return MI.getOperand(0).getReg();
   }
@@ -478,7 +480,7 @@ Register MC6809InstrInfo::isStoreToStackSlot(const MachineInstr &MI, int &FrameI
   // Store_i32_SlotToMem stores no REGISTER — its operand 0 is the source
   // slot's frame index (a memory-to-memory copy), so it is not a
   // stack-slot store in this hook's sense.
-  if (MI.mayStore() && MI.getNumOperands() > 0 && MI.getOperand(0).isReg() && hasStoreToStackSlot(MI, Accesses) && Accesses.size() == 1) {
+  if (MI.mayStore() && MI.hasOneMemOperand() && MI.getNumOperands() > 0 && MI.getOperand(0).isReg() && hasStoreToStackSlot(MI, Accesses) && Accesses.size() == 1) {
     FrameIndex = cast<FixedStackPseudoSourceValue>(Accesses.front()->getPseudoValue())->getFrameIndex();
     return MI.getOperand(0).getReg();
   }

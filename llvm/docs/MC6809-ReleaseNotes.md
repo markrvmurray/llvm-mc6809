@@ -105,6 +105,18 @@ size and 0.5% in speed. Figures for every level come with the release.
   instruction now records the one register its flags describe, and nothing
   else is taken for it.
 
+* **A load through a pointer no longer overtakes the store of the
+  pointer.** The indirect forms (`ldd [4,s]`, `ldq [n,r]`, `std [n,r]`)
+  read memory twice: the pointer, and then what it points at. The compiler
+  recorded only the second read, so nothing kept a store to where the
+  pointer lives ahead of the instruction. In 1.1.0 and before, at `-O0` on
+  the 6309, `long v = *p;` in a function taking `p` compiled to `ldq
+  [4,s]` nine instructions before the `stx 4,s` that puts `p` there, and
+  loaded through whatever the slot held. Every indirect form on both
+  processors was open to it; unoptimised code is where a pointer sits in
+  a slot that has just been written, and the 6309 was not tested
+  unoptimised. It is now: the bench has an `O0-hd6309` level.
+
 ### Direct-page allocation
 
 * **`-mlto-dp=N` works, and is no longer refused.** At link-time
