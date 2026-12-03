@@ -39,7 +39,6 @@ enum Value {
   MosStatic = 6,
   MosZeroPage = 7,
   Mc6809Static = 8,
-  Mc6809DirectPage = 9,
   NoAlloc = 255
 };
 }

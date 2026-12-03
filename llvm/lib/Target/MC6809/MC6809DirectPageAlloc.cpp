@@ -16,7 +16,6 @@
 #include "MC6809.h"
 #include "MC6809CallGraphUtils.h"
 #include "MC6809MachineFunctionInfo.h"
-#include "MC6809RegisterInfo.h"
 #include "MC6809Subtarget.h"
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 #include "llvm/ADT/MapVector.h"
@@ -36,14 +35,13 @@
 #include "llvm/CodeGen/LazyMachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
-#include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
-#include "llvm/CodeGen/TargetFrameLowering.h"
-#include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Dominators.h"
+#include "llvm/IR/GlobalVariable.h"
+#include "llvm/IR/Module.h"
 #include "llvm/Support/BlockFrequency.h"
 #include "llvm/Support/Casting.h"
 #include <algorithm>
@@ -61,21 +59,21 @@ cl::opt<uint64_t> DPAvail("dp-avail",
                                    "the compiler in the current TU"),
                           cl::value_desc("bytes"));
 
-struct SCC;
-
+// A global variable that could live in the direct page.
+//
+// Only globals are candidates. The pass this came from also offered a
+// function's stack slots, to be kept in fixed direct-page bytes. That is the
+// static stack's work here (MC6809StaticStackAlloc): it has the proof that a
+// function cannot be active twice, without which a fixed slot is wrong, and
+// the code that addresses the slots, and it can place them in the direct page
+// itself.
 struct Candidate {
-  MachineFunction *MF = nullptr;
+  GlobalVariable *GV;
   size_t Size;
-
-  // One of
-  GlobalVariable *GV = nullptr;
-  int FI = -1;
 
   // The number of DP locations tentatively assigned to this candidate. When
   // this reaches Size, the assignment is final.
   unsigned AssignedSize = 0;
-
-  SCC *Comp = nullptr;
 };
 
 struct LocalCandidate {
@@ -93,13 +91,7 @@ struct EntryCandidate {
 
 #ifndef NDEBUG
 static raw_ostream &operator<<(raw_ostream &OS, const Candidate &C) {
-  if (C.MF)
-    OS << C.MF->getName() << ", ";
-  if (C.GV)
-    OS << "Global " << *C.GV;
-  else
-    OS << "Frame Index " << C.FI;
-  OS << ", Size " << C.Size;
+  OS << "Global " << *C.GV << ", Size " << C.Size;
   if (C.AssignedSize) {
     if (C.AssignedSize == C.Size)
       OS << ", Assigned";
@@ -127,21 +119,7 @@ namespace {
 struct SCC {
   SmallVector<Function *> Funcs;
   SmallVector<SCC *> Callees;
-  SmallVector<SCC *> Callers;
   SmallVector<LocalCandidate> Candidates;
-
-  // Offset of the direct page area for this SCC from the start of the entry
-  // graph. If this is within an interrupt-norecurse call, relative to the start
-  // of the call.
-  size_t DPOffset = 0;
-
-  // Current size of the direct page area of this SCC, in bytes.
-  size_t DPSize = 0;
-
-  // The maximum amount of DP used by any path that includes this SCC. If this
-  // is within an interrupt-norecurse call, only considers the contents of the
-  // call.
-  size_t MaxDPSize = 0;
 };
 
 // A view of the SCC graph rooted at an externally callable node. Since we can't
@@ -164,11 +142,8 @@ struct SCCGraph {
   // Corresponds to the external calling sentinel call graph node.
   SCC *ExternalCallingSCC;
   std::vector<std::unique_ptr<Candidate>> Candidates;
-  size_t DPSize = 0;
+  // Bytes of direct page given out so far.
   size_t GlobalDPSize = 0;
-  size_t InterruptDPSize = 0;
-  size_t RegularDPSize = 0;
-  DenseMap<const MachineFunction *, size_t> MFDPSizes = DenseMap<const MachineFunction *, size_t>();
 };
 
 } // namespace
@@ -178,24 +153,6 @@ template <> struct llvm::GraphTraits<EntryGraph> {
   using ChildIteratorType = SmallVector<SCC *>::iterator;
 
   static NodeRef getEntryNode(const EntryGraph &EG) { return EG.Entry; }
-  static ChildIteratorType child_begin(NodeRef N) { return N->Callees.begin(); }
-  static ChildIteratorType child_end(NodeRef N) { return N->Callees.end(); }
-};
-
-template <> struct llvm::GraphTraits<SCC> {
-  using NodeRef = SCC *;
-  using ChildIteratorType = SmallVector<SCC *>::iterator;
-
-  static NodeRef getEntryNode(const SCC &SCC) { return const_cast<struct SCC *>(&SCC); }
-  static ChildIteratorType child_begin(NodeRef N) { return N->Callees.begin(); }
-  static ChildIteratorType child_end(NodeRef N) { return N->Callees.end(); }
-};
-
-template <> struct llvm::GraphTraits<SCCGraph> {
-  using NodeRef = SCC *;
-  using ChildIteratorType = SmallVector<SCC *>::iterator;
-
-  static NodeRef getEntryNode(const SCCGraph &G) { return G.ExternalCallingSCC; }
   static ChildIteratorType child_begin(NodeRef N) { return N->Callees.begin(); }
   static ChildIteratorType child_end(NodeRef N) { return N->Callees.end(); }
 };
@@ -297,71 +254,21 @@ bool MC6809DirectPageAlloc::runOnModule(Module &M) {
   while (assignDPs(SCCGraph, RegularEGBegin, EntryGraphs.end()))
     ;
 
-  // Move the offsets of the interrupts after everything else and after one
-  // another.
-  size_t InterruptOffset = SCCGraph.GlobalDPSize + SCCGraph.RegularDPSize;
-  for (EntryGraph &EG : EntryGraphs) {
-    if (!EG.IsINR)
-      continue;
-    EG.Entry->DPOffset = InterruptOffset;
-    InterruptOffset += EG.Entry->MaxDPSize;
-    for (SCC *Comp : ReversePostOrderTraversal<SCC>(*EG.Entry)) {
-      size_t EndOffset = Comp->DPOffset + Comp->DPSize;
-      for (struct SCC *Callee : Comp->Callees)
-        Callee->DPOffset = std::max(Callee->DPOffset, EndOffset);
-    }
-  }
-
   LLVM_DEBUG(dbgs() << "Enacting assignments:\n");
 
-  // Create a global variable for the static stack as a whole.
-  size_t StackSize = SCCGraph.InterruptDPSize + SCCGraph.RegularDPSize;
-  GlobalVariable *Stack;
-  if (StackSize) {
-    Type *Typ = ArrayType::get(Type::getInt8Ty(M.getContext()), StackSize);
-    Stack = new GlobalVariable(M, Typ, /*IsConstant=*/false, GlobalValue::PrivateLinkage, UndefValue::get(Typ), "dp_stack",
-                               /*InsertBefore=*/nullptr, GlobalValue::NotThreadLocal, MC6809::AS_DirectPage);
-    LLVM_DEBUG(dbgs() << "  " << *Stack << '\n');
-  }
-
   bool Changed = false;
-  DenseMap<const MachineFunction *, size_t> NextOffsets;
   for (std::unique_ptr<Candidate> &Cand : SCCGraph.Candidates) {
     if (Cand->AssignedSize < Cand->Size)
       continue;
     Changed = true;
-    if (Cand->GV) {
-      // The dance here with Tmp avoids an infinite recursion in
-      // replaceAllUsesWith().
-      auto *Tmp = new GlobalVariable(M, Cand->GV->getValueType(), Cand->GV->isConstant(), Cand->GV->getLinkage(), Cand->GV->getInitializer());
-      Cand->GV->replaceAllUsesWith(Tmp);
-      Cand->GV->mutateType(PointerType::get(M.getContext(), MC6809::AS_DirectPage));
-      Tmp->replaceAllUsesWith(ConstantExpr::getAddrSpaceCast(Cand->GV, PointerType::get(M.getContext(), 0)));
-      Tmp->eraseFromParent();
-      LLVM_DEBUG(dbgs() << "  " << *Cand->GV << '\n');
-    } else {
-      MachineFunction &MF = *Cand->MF;
-      MachineFrameInfo &MFI = MF.getFrameInfo();
-      auto Res = NextOffsets.try_emplace(&MF, 0);
-      size_t &Offset = Res.first->second;
-      if (Res.second) {
-        Constant *Aliasee = Stack;
-        if (Cand->Comp->DPOffset) {
-          Type *I16 = Type::getInt16Ty(Stack->getContext());
-          Aliasee = ConstantExpr::getPtrAdd(Stack, ConstantInt::get(I16, Cand->Comp->DPOffset), GEPNoWrapFlags::inBounds());
-        }
-        Cand->Comp->DPOffset += SCCGraph.MFDPSizes[&MF];
-        Type *Typ = ArrayType::get(Type::getInt8Ty(M.getContext()), Cand->Comp->DPSize);
-        auto *Alias = GlobalAlias::create(Typ, Stack->getAddressSpace(), Stack->getLinkage(), Twine(MF.getName()) + "_dp_stk", Aliasee, Stack->getParent());
-        LLVM_DEBUG(dbgs() << "  " << *Alias);
-      }
-      LLVM_DEBUG(dbgs() << "  " << *Cand << ", Offset " << Offset << '\n');
-
-      assert(Cand->FI >= 0);
-      MFI.setStackID(Cand->FI, TargetStackID::Mc6809DirectPage);
-      MFI.setObjectOffset(Cand->FI, Offset);
-      Offset += Cand->Size;
-    }
+    // The dance here with Tmp avoids an infinite recursion in
+    // replaceAllUsesWith().
+    auto *Tmp = new GlobalVariable(M, Cand->GV->getValueType(), Cand->GV->isConstant(), Cand->GV->getLinkage(), Cand->GV->getInitializer());
+    Cand->GV->replaceAllUsesWith(Tmp);
+    Cand->GV->mutateType(PointerType::get(M.getContext(), MC6809::AS_DirectPage));
+    Tmp->replaceAllUsesWith(ConstantExpr::getAddrSpaceCast(Cand->GV, PointerType::get(M.getContext(), 0)));
+    Tmp->eraseFromParent();
+    LLVM_DEBUG(dbgs() << "  " << *Cand->GV << '\n');
   }
 
   return Changed;
@@ -415,15 +322,9 @@ SCCGraph MC6809DirectPageAlloc::buildSCCGraph(Module &M) {
   DenseMap<const Function *, SCC *> FunctionSCCs;
 
   SCC *ExternalCallingSCC = &SCCs[SCCIdx[CG.getExternalCallingNode()]];
-  for (SCC &Component : SCCs) {
-    for (LocalCandidate &LC : Component.Candidates)
-      if (!LC.Cand->GV)
-        LC.Cand->Comp = &Component;
+  for (SCC &Component : SCCs)
     for (const Function *F : Component.Funcs)
       FunctionSCCs[F] = &Component;
-    for (SCC *Callee : Component.Callees)
-      Callee->Callers.push_back(&Component);
-  }
 
   LLVM_DEBUG({
     dbgs() << "Candidates:\n";
@@ -439,7 +340,6 @@ SCCGraph MC6809DirectPageAlloc::buildSCCGraph(Module &M) {
 // For each SCC, find all of the local options for DP allocation and score
 // them relative to the function's entry frequency.
 void MC6809DirectPageAlloc::collectCandidates(MachineFunction &MF, std::vector<std::unique_ptr<Candidate>> &Candidates, SmallVectorImpl<LocalCandidate> &LocalCandidates, DenseMap<GlobalVariable *, Candidate *> &GVCandidates) {
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
   auto &BFI = getAnalysis<BlockFrequencyInfoWrapperPass>(MF.getFunction()).getBFI();
 
   // In insertion order, not pointer order: candidates of equal benefit keep
@@ -472,7 +372,7 @@ void MC6809DirectPageAlloc::collectCandidates(MachineFunction &MF, std::vector<s
       size_t Size = (GV->getParent()->getDataLayout().getTypeSizeInBits(GV->getValueType()) + 7) / 8;
       if (!Size)
         continue;
-      Candidates.push_back(std::make_unique<Candidate>(Candidate{/*MF=*/nullptr, Size, GV}));
+      Candidates.push_back(std::make_unique<Candidate>(Candidate{GV, Size}));
       It = GVCandidates.try_emplace(GV, Candidates.back().get()).first;
     }
     assert(It != GVCandidates.end());
@@ -482,29 +382,6 @@ void MC6809DirectPageAlloc::collectCandidates(MachineFunction &MF, std::vector<s
     LocalCandidates.push_back(LocalCandidate{Cand, Benefit});
   }
 
-  std::vector<SmallVector<MachineInstr *>> FIMIs(MFI.getObjectIndexEnd());
-  for (MachineBasicBlock &MBB : MF)
-    for (MachineInstr &MI : MBB)
-      for (const MachineOperand &MO : MI.operands())
-        if (MO.isFI() && MO.getIndex() >= 0)
-          FIMIs[MO.getIndex()].push_back(&MI);
-
-  // Compute the benefit for moving each stack object to the DP.
-  for (int I = 0, E = MFI.getObjectIndexEnd(); I != E; ++I) {
-    if (MFI.isDeadObjectIndex(I) || MFI.isVariableSizedObjectIndex(I))
-      continue;
-
-    float Benefit = 0;
-    for (MachineInstr *MI : FIMIs[I]) {
-      // Generally moving an absolute reference to the direct page saves one
-      // cycle and one byte.
-      Benefit += 2 * getFreq(BFI, *MI->getParent());
-    }
-    auto Size = static_cast<size_t>(MFI.getObjectSize(I));
-    Benefit /= Size;
-    Candidates.push_back(std::make_unique<Candidate>(Candidate{&MF, Size, /*GV=*/nullptr, /*FI=*/I}));
-    LocalCandidates.push_back(LocalCandidate{Candidates.back().get(), Benefit});
-  }
 }
 
 static bool isUndef(const Constant *C) {
@@ -616,7 +493,7 @@ std::vector<EntryGraph> MC6809DirectPageAlloc::buildEntryGraphs(Module &M, SCCGr
       // Apply the final entry frequency to the candidates.
       for (LocalCandidate &LC : Component->Candidates) {
         EntryCandidate EC{&LC, EntryFreq * LC.Benefit};
-        if (LC.Cand->GV && LC.Cand->GV->hasInitializer() && !isSuitableForNoInit(LC.Cand->GV)) {
+        if (LC.Cand->GV->hasInitializer() && !isSuitableForNoInit(LC.Cand->GV)) {
           // Pessimistically assume that initializing the global variable costs
           // takes a LDA #imm, STA zp, and that the entry function is only
           // called once.
@@ -657,23 +534,6 @@ bool MC6809DirectPageAlloc::assignDPs(SCCGraph &SCCGraph, std::vector<EntryGraph
 }
 
 bool MC6809DirectPageAlloc::assignDP(SCCGraph &SCCGraph, EntryGraph &EG) {
-  const auto NewDPSize = [&](Candidate &Cand, size_t Size) {
-    size_t NewGlobalSize = SCCGraph.GlobalDPSize;
-    size_t NewRegularSize = SCCGraph.RegularDPSize;
-    size_t NewInterruptSize = SCCGraph.InterruptDPSize;
-    if (Cand.GV) {
-      NewGlobalSize += Size;
-    } else {
-      if (EG.IsINR) {
-        NewInterruptSize -= EG.Entry->MaxDPSize;
-        NewInterruptSize += std::max(EG.Entry->MaxDPSize, Size + Cand.Comp->MaxDPSize);
-      } else {
-        NewRegularSize = std::max(NewRegularSize, Size + Cand.Comp->MaxDPSize);
-      }
-    }
-    return NewGlobalSize + NewRegularSize + NewInterruptSize;
-  };
-
   // Advance to first unassigned candidate.
   for (;; ++EG.NextCand) {
     if (EG.NextCand == EG.Candidates.size())
@@ -685,7 +545,7 @@ bool MC6809DirectPageAlloc::assignDP(SCCGraph &SCCGraph, EntryGraph &EG) {
       continue;
     // If the candidate is too big to fit, no reason to start allocating bytes
     // to it.
-    if (!Cand.AssignedSize && NewDPSize(Cand, Cand.Size) > ModuleDPAvail)
+    if (!Cand.AssignedSize && SCCGraph.GlobalDPSize + Cand.Size > ModuleDPAvail)
       continue;
     break;
   }
@@ -694,9 +554,9 @@ bool MC6809DirectPageAlloc::assignDP(SCCGraph &SCCGraph, EntryGraph &EG) {
 
   ++Cand.AssignedSize;
 
-  LLVM_DEBUG(dbgs() << "Entry " << EG.Entry->Funcs.front()->getName() << ", Func " << Cand << '\n';);
+  LLVM_DEBUG(dbgs() << "Entry " << EG.Entry->Funcs.front()->getName() << ", " << Cand << '\n';);
 
-  if (NewDPSize(Cand, Cand.AssignedSize) > ModuleDPAvail) {
+  if (SCCGraph.GlobalDPSize + Cand.AssignedSize > ModuleDPAvail) {
     LLVM_DEBUG(dbgs() << "No longer fits; unassigning.\n");
     size_t NumToReassign = Cand.AssignedSize;
     Cand.AssignedSize = 0;
@@ -706,46 +566,8 @@ bool MC6809DirectPageAlloc::assignDP(SCCGraph &SCCGraph, EntryGraph &EG) {
     return AssignedAny;
   }
 
-  if (Cand.AssignedSize < Cand.Size)
-    return true;
-
-  // Update the whole-graph sizes.
-  if (Cand.GV) {
+  if (Cand.AssignedSize == Cand.Size)
     SCCGraph.GlobalDPSize += Cand.Size;
-    return true;
-  }
-
-  Cand.Comp->DPSize += Cand.AssignedSize;
-  SCCGraph.MFDPSizes[Cand.MF] += Cand.AssignedSize;
-
-  if (EG.IsINR) {
-    SCCGraph.InterruptDPSize -= EG.Entry->MaxDPSize;
-    SCCGraph.InterruptDPSize += std::max(EG.Entry->MaxDPSize, Cand.Size + Cand.Comp->MaxDPSize);
-  } else {
-    SCCGraph.RegularDPSize = std::max(SCCGraph.RegularDPSize, Cand.Size + Cand.Comp->MaxDPSize);
-  }
-
-  // Allocating a DP can change the offsets of transitive callees, so propagate
-  // those downward.
-  for (SCC *Comp : ReversePostOrderTraversal<SCC>(*Cand.Comp)) {
-    size_t EndOffset = Comp->DPOffset + Comp->DPSize;
-    for (struct SCC *Callee : Comp->Callees)
-      Callee->DPOffset = std::max(Callee->DPOffset, EndOffset);
-  }
-
-  // From the new offsets, the new max DP sizes for paths through each node can
-  // be computed. They're trivial at the leaves and computable upward.
-  for (SCC *Comp : post_order(*EG.Entry)) {
-    if (Comp->Callees.empty()) {
-      Comp->MaxDPSize = Comp->DPOffset + Comp->DPSize;
-      continue;
-    }
-
-    Comp->MaxDPSize = 0;
-    for (struct SCC *Callee : Comp->Callees)
-      Comp->MaxDPSize = std::max(Comp->MaxDPSize, Callee->MaxDPSize);
-  }
-
   return true;
 }
 
