@@ -24,6 +24,11 @@ if(NOT NITROS9_LWASM)
   message(FATAL_ERROR "OS-9 runtime needs lwasm. Run scripts/setup-lwasm.py --prefix <tools>, add <tools>/bin to PATH, or set NITROS9_LWASM. See llvm/docs/MC6809-Toolchain-Build.md.")
 endif()
 set(NITROS9_C_LIBS_SOURCE_DIR "" CACHE PATH "Existing nitros9-c-libs checkout (development override)")
+# Reading the revision does not by itself make CMake watch the file.  Without
+# this an existing build tree keeps the sources it fetched first, however far
+# the pin has moved since.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/nitros9-c-libs.revision")
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/nitros9-c-libs.revision" _OS9_N9_REV LIMIT_COUNT 1)
 if(NOT NITROS9_C_LIBS_SOURCE_DIR)
   FetchContent_Declare(nitros9_c_libs
