@@ -41,6 +41,11 @@ tag with no section here is not published.
   to be pushed and pulled round each of those; on the 6309 W is stored to
   such a register directly. The 6809 C library has 316 of these push-and-
   pull pairs where 1.1.0 had 576.
+* **32-bit AND, OR and XOR in line on the 6309.** Each was a call to a
+  library routine, with both operands copied to the stack first and the
+  result loaded back from it. They are now two 16-bit operations, as on the
+  6809. The C library for the 6309 made 98 such calls at `-Os` and 181 at
+  `-O2`, and none now; it is 0.8% to 1.9% smaller.
 * **Constants loaded once, and where they are wanted.** A constant was
   loaded wherever it was used, whatever the register already held: a fresh
   `clra ; clrb` for each field zeroed, the start value of a guarded loop

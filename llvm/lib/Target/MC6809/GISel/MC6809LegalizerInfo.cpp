@@ -407,8 +407,8 @@ MC6809LegalizerInfo::MC6809LegalizerInfo(const MC6809Subtarget &STI) : Subtarget
 
   // G_FABS / G_FNEG go via the MC6839 ROM dispatchers (Bug #254 follow-up):
   // the default `lowerFor` produces a bit-AND with 0x7FFFFFFF / a bit-XOR
-  // with the sign bit, both of which on MC6809 narrow to heavy __andsi3 /
-  // __xorsi3 libcalls (~30 bytes per call site). The ROM-backed
+  // with the sign bit, a 32-bit operation to change one bit (and, when this
+  // was chosen, a library call on the 6309). The ROM-backed
   // __abssf2/__absdf2 / __negsf2/__negdf2 wrappers are each a single
   // ~5-byte LBSR.
   // C23's fminimum and fmaximum (NaN wins, -0 < +0) as calls of picolibc's
@@ -450,7 +450,8 @@ MC6809LegalizerInfo::MC6809LegalizerInfo(const MC6809Subtarget &STI) : Subtarget
   // by routing G_AND/G_OR/G_XOR i32 to libcalls (legalizeBitwise →
   // __andsi3 / __orsi3 / __xorsi3); the in-line UNMERGE/MERGE chain
   // was the actual aqc-creating path. Narrowing stays on both
-  // G_LOAD and G_STORE for both targets.
+  // G_LOAD and G_STORE for both targets. (The libcalls went again once a
+  // 32-bit value could be spilled; see legalizeBitwise.)
   //
   // Bug #272 Phase B retry via Bug #297 (2026-05-15): s32 G_LOAD /
   // G_STORE are now legal directly on HD6309.  An i32 load lands
@@ -1537,37 +1538,18 @@ bool MC6809LegalizerInfo::legalizeBitwise(LegalizerHelper &Helper, MachineRegist
 
   assert(Ty == LLT::scalar(32) && "Expected s1 or s32");
 
-  // On the 6809 a 32-bit value lives as two 16-bit halves (there is no Q),
-  // and the bitwise operations act on each half independently: two ANDA/
-  // ANDB pairs, with nothing carried between them, instead of marshalling
-  // both operands for a call. Nothing here builds a 32-bit register back
-  // up, which is what starved the 6309 (below).
-  if (!MI.getMF()->getSubtarget<MC6809Subtarget>().has6309())
-    return Helper.narrowScalar(MI, 0, LLT::scalar(16)) != LegalizerHelper::UnableToLegalize;
-
-  // Bug #210 round 5 (2026-05-04): route i32 G_AND/G_OR/G_XOR to libcalls
-  // (`__andsi3`/`__orsi3`/`__xorsi3` — implemented in compiler-rt).
-  // The previous in-line decomposition (legalizeI32BinaryOp) emitted
-  // G_UNMERGE_VALUES + 2x i16 op + G_MERGE_VALUES, which the selector
-  // turned into EXTRACT/sub-reg-write artifacts that synth-collapse the
-  // parent vreg to aqc (1 register). Hash.c's __call_hash had 7 such
-  // aqc vregs from i32 mask AND chains — same starvation as the load
-  // pattern Round 5 fixed earlier. Routing to a libcall pushes the
-  // i32 work entirely outside the function; no in-line decomposition,
-  // no aqc vregs, no starvation.
-  Register DstReg = MI.getOperand(0).getReg();
-  Register Lhs = MI.getOperand(1).getReg();
-  Register Rhs = MI.getOperand(2).getReg();
-  auto &Ctx = MI.getMF()->getFunction().getContext();
-  Type *I32Ty = Type::getInt32Ty(Ctx);
-  const char *Name = (Opc == G_AND) ? "__andsi3" : (Opc == G_OR) ? "__orsi3" : "__xorsi3";
-  SmallVector<CallLowering::ArgInfo, 2> Args;
-  Args.push_back({Lhs, I32Ty, 0});
-  Args.push_back({Rhs, I32Ty, 1});
-  if (!Helper.createLibcall(Name, {DstReg, I32Ty, 0}, Args, CallingConv::C, LocObserver))
-    return false;
-  MI.eraseFromParent();
-  return true;
+  // The bitwise operations act on each 16-bit half independently, with
+  // nothing carried between them, so a 32-bit one is two 16-bit ones.
+  //
+  // The 6309 used to send these to library routines (__andsi3, __orsi3,
+  // __xorsi3) instead. Splitting a value held in Q and merging the result
+  // back made several 32-bit values want the one Q register at once, and
+  // register allocation, which then had nowhere else to put a 32-bit value,
+  // failed. It can spill one to the stack now, and the call cost far more
+  // than the operation: both operands copied to memory, the result written
+  // there and loaded back. The routines stay in the runtime for objects
+  // compiled before this.
+  return Helper.narrowScalar(MI, 0, LLT::scalar(16)) != LegalizerHelper::UnableToLegalize;
 }
 
 bool MC6809LegalizerInfo::legalizeExtractInsert(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI, LostDebugLocObserver &LocObserver) const {
