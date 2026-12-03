@@ -10,11 +10,19 @@
 # elsewhere" on every push and wants to be quick; this answers "what do we
 # hand over" a few times a year and wants to be thorough.  Folding them
 # together would mean a conditional on nearly every step.
+#
+# Two kinds of tag start it.  RELEASE_<version> is a release or a candidate
+# for one.  SNAPSHOT-<yyyymmdd> is the development branch as it stood that
+# day, built and checked in exactly the same way and always published as a
+# prerelease: for whoever needs a fix before the release that will carry it
+# (picolibc's own CI is one).  A snapshot has no section of its own in the
+# release notes; its page shows "Next release", which is what it is a
+# snapshot of.
 name: MC6809 release
 
 on:
   push:
-    tags: ['RELEASE_*']
+    tags: ['RELEASE_*', 'SNAPSHOT-*']
   workflow_dispatch:
     inputs:
       tag:
@@ -90,10 +98,15 @@ jobs:
         shell: bash
         run: |
           version=$(printf '%s' "${RELEASE_TAG#RELEASE_}" | tr '_' '-')
+          # A snapshot's notes are the section for the release to come.
+          case "$RELEASE_TAG" in
+            SNAPSHOT-*) heading='Next release' ;;
+            *)          heading=$version ;;
+          esac
           notes=llvm/docs/MC6809-ReleaseNotes.md
-          section=$(awk -v h="## $version" '$0 == h {on = 1; next} on && /^## / {exit} on' "$notes")
+          section=$(awk -v h="## $heading" '$0 == h {on = 1; next} on && /^## / {exit} on' "$notes")
           if [ -z "$(printf '%s' "$section" | tr -d '[:space:]')" ]; then
-            echo "::error::$notes has no section headed '## $version'"
+            echo "::error::$notes has no section headed '## $heading'"
             exit 1
           fi
           echo "release notes for $version: $(printf '%s\n' "$section" | wc -l | tr -d ' ') lines"
@@ -293,10 +306,15 @@ jobs:
           # This version's section of the notes file, taken from the tag
           # itself.  The job has no checkout, so ask the API for the file.
           version=$(printf '%s' "${RELEASE_TAG#RELEASE_}" | tr '_' '-')
+          # A snapshot's notes are the section for the release to come.
+          case "$RELEASE_TAG" in
+            SNAPSHOT-*) heading='Next release' ;;
+            *)          heading=$version ;;
+          esac
           gh api -H 'Accept: application/vnd.github.raw' \
               "repos/$GITHUB_REPOSITORY/contents/llvm/docs/MC6809-ReleaseNotes.md?ref=$RELEASE_TAG" \
               > "$RUNNER_TEMP/all-notes.md"
-          awk -v h="## $version" '$0 == h {on = 1; next} on && /^## / {exit} on' \
+          awk -v h="## $heading" '$0 == h {on = 1; next} on && /^## / {exit} on' \
               "$RUNNER_TEMP/all-notes.md" > "$RUNNER_TEMP/section.md"
           [ -s "$RUNNER_TEMP/section.md" ] ||
             { echo "::error::no release notes for $version at $RELEASE_TAG"; exit 1; }
@@ -354,10 +372,11 @@ jobs:
           version=$(printf '%s' "${RELEASE_TAG#RELEASE_}" | tr '_' '-')
           # A candidate is a prerelease; the release it is a candidate for is
           # not.  Marking 1.0 itself as a prerelease would hide it from
-          # everything that asks GitHub for the latest release.
+          # everything that asks GitHub for the latest release.  A snapshot
+          # is always one: the latest release stays the last real one.
           case "$version" in
-            *rc*|*alpha*|*beta*|*pre*) prerelease=--prerelease ;;
-            *)                         prerelease= ;;
+            SNAPSHOT-*|*rc*|*alpha*|*beta*|*pre*) prerelease=--prerelease ;;
+            *)                                    prerelease= ;;
           esac
           echo "publishing $version${prerelease:+ (prerelease)}"
           # --repo on every call: this job deliberately does not check the

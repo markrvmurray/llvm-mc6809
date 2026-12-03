@@ -572,6 +572,28 @@ failed, can be re-run once the whole run has finished
 attaches the new bundle and rewrites the release's notes, results table
 included, from every tally that has arrived, so nothing is added by hand.
 
+### A snapshot
+
+A snapshot is the development branch as it stood on a day, built, checked
+and published by the same workflow, for whoever needs a fix before the
+release that will carry it.  picolibc's CI is one such: it tests against a
+published toolchain, and a test written for a bug the last release has
+cannot pass until a toolchain without the bug is published.
+
+It is cut like a release, with three differences:
+
+1. No section of the notes is written for it.  Its page shows the
+   `## Next release` section as it stands at the tag.
+2. `MC6809_RELEASE` is the tag's own name, `SNAPSHOT-<yyyymmdd>`, again in a
+   commit of its own ("Call it SNAPSHOT-20261203").  Bundles are then named
+   `mc6809-toolchain-SNAPSHOT-20261203-<host>`.
+3. The tag is `SNAPSHOT-<yyyymmdd>`, the same in both repositories, pushed
+   in the same order.
+
+It is always published as a prerelease, so "the latest release" stays the
+last real one.  The tree goes on calling itself that snapshot until the next
+"Call it" commit.
+
 ### Two things about triggering, one of them a trap
 
 **A tag runs the workflow as it existed *at that tag*.**  `RELEASE_1.0_rc1`
