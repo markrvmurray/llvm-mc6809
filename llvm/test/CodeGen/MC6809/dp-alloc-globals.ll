@@ -9,14 +9,13 @@
 ; gain most, as if each had been declared __attribute__((directpage)).
 ;
 ; It takes a variable only if it is this module's alone and every use of it
-; is a whole read or write that direct mode serves: a byte, a word or a
-; pointer, and 32 bits on the 6309. Whether the variable starts as zero or
-; as a value makes no difference; start-up clears the one and copies the
-; other.
+; is a whole read or write of an integer or a pointer. Whether the variable
+; starts as zero or as a value makes no difference; start-up clears the one
+; and copies the other.
 ;
 ;   static unsigned char counter;        taken
 ;   static unsigned int  total = 5;      taken
-;   static unsigned long big;            taken on the 6309 only
+;   static unsigned long big;            taken: two words on the 6809, one Q on the 6309
 ;   static unsigned char table[4];       an array: left
 ;   static unsigned char escaped;        its address is passed on: left
 ;   static unsigned int  halved;         read a byte at a time: left
@@ -44,7 +43,8 @@ define i16 @main() {
 ; OS9-DAG:     <mc6809_os9_data8(total)
 ; H6309-DAG:   ldq <mc6809_8(big)
 ; H6309-DAG:   stq <mc6809_8(big)
-; M6809-NOT:   _8(big)
+; M6809-DAG:   <mc6809_8(big)
+; M6809-DAG:   <mc6809_8(big+2)
 ; CHECK-NOT:   _8(table
 ; CHECK-NOT:   _8(escaped
 ; CHECK-NOT:   _8(halved

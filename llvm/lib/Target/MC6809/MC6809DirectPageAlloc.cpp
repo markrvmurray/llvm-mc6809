@@ -31,8 +31,7 @@
 
 #include "MC6809.h"
 #include "MC6809CallGraphUtils.h"
-#include "MC6809Subtarget.h"
-#include "MC6809TargetMachine.h"
+#include "MC6809InstrInfo.h"
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/PostOrderIterator.h"
@@ -40,7 +39,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/CallGraph.h"
-#include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
@@ -171,7 +169,6 @@ public:
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 
 private:
-  const MC6809TargetMachine *TM = nullptr;
   unsigned ModuleDPAvail = 0;
   DenseMap<const GlobalVariable *, bool> Eligibility;
 
@@ -189,7 +186,6 @@ private:
 
 void MC6809DirectPageAlloc::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();
-  AU.addRequired<TargetPassConfig>();
   AU.addRequired<BlockFrequencyInfoWrapperPass>();
   AU.addRequired<CallGraphWrapperPass>();
 }
@@ -205,12 +201,14 @@ static float getFreq(const BlockFrequencyInfo &BFI, const BasicBlock &BB);
 // attribute has. It must be writable data, in no section of its author's
 // choosing.
 //
-// And it must be one the code generator reaches in direct mode: read and
-// written whole, as a byte, a word or a pointer, or as 32 bits where every
-// function touching it is compiled for the 6309, which has the instructions.
-// Anything else -- an address taken or passed, an element or a field at an
-// offset, half of a 32-bit value on the 6809 -- has its address built at run
-// time from the direct page's base, and is better left where it is.
+// And it must be one the code generator reaches in direct mode: an integer
+// or a pointer, read and written whole. (Where that takes more than one
+// instruction -- 32 bits on the 6809 -- the parts are at constant offsets,
+// which are direct-mode addresses too.) An address taken or passed, or an
+// index or a field computed in the program, means the address is built at
+// run time from the direct page's base, and such a variable is better left
+// where it is. Arrays and structures are left as well: the optimiser has
+// already split into separate variables the ones this rule would accept.
 bool MC6809DirectPageAlloc::computeEligibility(const GlobalVariable &GV) const {
   if (GV.isDeclaration() || !GV.hasLocalLinkage() || GV.isConstant() || GV.isThreadLocal())
     return false;
@@ -218,29 +216,21 @@ bool MC6809DirectPageAlloc::computeEligibility(const GlobalVariable &GV) const {
     return false;
 
   Type *Ty = GV.getValueType();
-  bool Needs6309 = false;
-  if (Ty->isIntegerTy(32))
-    Needs6309 = true;
-  else if (!Ty->isIntegerTy(8) && !Ty->isIntegerTy(16) && !(Ty->isPointerTy() && Ty->getPointerAddressSpace() == 0))
+  if (!Ty->isIntegerTy(8) && !Ty->isIntegerTy(16) && !Ty->isIntegerTy(32) && !Ty->isIntegerTy(64) && !(Ty->isPointerTy() && Ty->getPointerAddressSpace() == 0))
     return false;
 
   if (GV.use_empty())
     return false;
   for (const Use &U : GV.uses()) {
-    const Instruction *I;
     if (const auto *LI = dyn_cast<LoadInst>(U.getUser())) {
       if (LI->getType() != Ty || LI->isAtomic())
         return false;
-      I = LI;
     } else if (const auto *SI = dyn_cast<StoreInst>(U.getUser())) {
       if (U.getOperandNo() != StoreInst::getPointerOperandIndex() || SI->getValueOperand()->getType() != Ty || SI->isAtomic())
         return false;
-      I = SI;
     } else {
       return false;
     }
-    if (Needs6309 && !TM->getSubtarget<MC6809Subtarget>(*I->getFunction()).has6309())
-      return false;
   }
   return true;
 }
@@ -275,7 +265,6 @@ bool MC6809DirectPageAlloc::runOnModule(Module &M) {
   if (!DPAvail)
     return false;
 
-  TM = &getAnalysis<TargetPassConfig>().getTM<MC6809TargetMachine>();
   Eligibility.clear();
 
   // What the program has already put in the direct page comes out of the

@@ -78,8 +78,8 @@ size and 0.5% in speed. Figures for every level come with the release.
   to spare, and the compiler puts in them the global variables that gain
   most, as if each had been declared `__directpage`. It takes a variable
   that only this program uses and that is only ever read or written whole:
-  a byte, a word or a pointer, and 32 bits on the 6309. Zero-initialised
-  and value-initialised variables alike. `-mreserve-dp=M` keeps M of the
+  an integer or a pointer. Zero-initialised and value-initialised variables
+  alike. `-mreserve-dp=M` keeps M of the
   bytes back. The usage guide's new section on the direct page has the
   details.
 * **A `__directpage` array no longer compiles to a trap.** In 1.1.0 and

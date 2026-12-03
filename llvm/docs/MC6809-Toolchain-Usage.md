@@ -317,8 +317,7 @@ see every use of a variable; without it the flag does nothing.
 What it takes is limited to what direct mode serves well:
 
 * a variable only this program uses, which under `-flto` is most of them;
-* that is a byte, a word or a pointer, or 32 bits when the program is built
-  for the 6309;
+* that is an integer or a pointer;
 * and is only ever read or written whole.  An array, a structure, a variable
   whose address is taken or passed on, and constant data are left where they
   are.
