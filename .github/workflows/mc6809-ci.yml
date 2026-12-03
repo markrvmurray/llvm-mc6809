@@ -50,7 +50,7 @@ jobs:
       PICOLIBC_REPO: markrvmurray/picolibc
       PICOLIBC_SHA: 83621810ab31cfa66c06b2e4a1ec51cf7e17fd08
       USIM_REPO: markrvmurray/usim
-      USIM_SHA: bf2e69d9e99ffb6dccd02854a0abcabc022ba912
+      USIM_SHA: 2fbbd332f6c22c716d34ec4714d1d37e2f934597
 
       # The acceptance check, minus what a runner cannot have.  Measured for
       # 1.1.0 (2026-11-28, on every release host): 48 pass and 9 not run
@@ -172,7 +172,11 @@ jobs:
           # them the bare-metal cases really execute rather than just link.
           # -Werror is dropped: a warning from a newer g++ than the one this
           # was written against must not fail the build of a test tool.
-          make -C _deps/usim -j "$(nproc)" usim09batch usim09pt \
+          #
+          # VIDEO=0 leaves the Pico-Thing's video device out of usim09pt.
+          # With it, the build wants SDL2 and the video firmware's sources,
+          # for a window nothing here opens.
+          make -C _deps/usim -j "$(nproc)" VIDEO=0 usim09batch usim09pt \
               CXX='g++ --std=c++20 -Wall -Wextra'
           echo "$GITHUB_WORKSPACE/_deps/usim" >> "$GITHUB_PATH"
 

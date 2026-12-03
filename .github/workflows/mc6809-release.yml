@@ -75,7 +75,7 @@ jobs:
       # the bundle ran correctly, so a floating branch would change what
       # rebuilding this tag means.  picolibc is pinned by tag because it is
       # released alongside this one; usim is not, so it is pinned by commit.
-      USIM_SHA: bf2e69d9e99ffb6dccd02854a0abcabc022ba912
+      USIM_SHA: 2fbbd332f6c22c716d34ec4714d1d37e2f934597
 
     steps:
       - name: Check out llvm-mc6809 at the tag
@@ -148,7 +148,11 @@ jobs:
         run: |
           # -Werror dropped: a warning from a newer compiler than this was
           # written against must not fail the build of a test tool.
-          make -C _deps/usim -j 4 usim09batch usim09pt \
+          #
+          # VIDEO=0 leaves the Pico-Thing's video device out of usim09pt.
+          # With it, the build wants SDL2 and the video firmware's sources,
+          # for a window nothing here opens.
+          make -C _deps/usim -j 4 VIDEO=0 usim09batch usim09pt \
               CXX='g++ --std=c++20 -Wall -Wextra'
           echo "$GITHUB_WORKSPACE/_deps/usim" >> "$GITHUB_PATH"
 
