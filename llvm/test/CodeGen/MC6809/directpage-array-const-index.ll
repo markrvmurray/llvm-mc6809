@@ -15,10 +15,15 @@
 ; then needed a byte copied into an index register, which nothing does, and
 ; the copy came out as a placeholder that assembled as SWI3.
 ;
-; The load is now selected on its own, like any other at a computed
-; direct-page address: the full address is formed from the page's base and
-; used as the index. And a copy between registers that nothing can perform
-; stops the compilation instead of assembling.
+; A load at a computed direct-page address is now selected on its own: the
+; full address is formed from the page's base and used as the index. And a
+; copy between registers that nothing can perform stops the compilation
+; instead of assembling.
+;
+; An element at a constant index is not a computed address at all. An
+; object's address plus a constant is itself a constant, so da[2] is
+; <mc6809_8(da+2), direct mode, and only the run-time index still goes by
+; way of the page's base.
 
 @da = internal unnamed_addr addrspace(1) global [4 x i8] zeroinitializer, align 1
 
@@ -26,6 +31,9 @@ define void @g(i8 zeroext %i, i8 zeroext %y) {
 ; CHECK-LABEL: g:
 ; CHECK-NOT:   swi
 ; CHECK:       __dp_base_addr
+; CHECK-NOT:   swi
+; CHECK:       <mc6809_8(da+2)
+; CHECK:       <mc6809_8(da+3)
 ; CHECK-NOT:   swi
 ; CHECK:       {{rts|puls .*pc}}
 entry:
@@ -38,18 +46,39 @@ entry:
   ret void
 }
 
-; The same with nothing but the two constant indexes, which is the least
-; that showed the fault: here the load's value already had a register class
-; from the add, and selecting the load on its own must not widen it.
+; Nothing but the two constant indexes: two direct-mode accesses, and no
+; address formed.
 define void @two_constants(i8 %y) {
 ; CHECK-LABEL: two_constants:
 ; CHECK-NOT:   swi
-; CHECK:       __dp_base_addr
+; CHECK-NOT:   __dp_base_addr
+; CHECK:       <mc6809_8(da+2)
+; CHECK-NOT:   __dp_base_addr
+; CHECK:       <mc6809_8(da+3)
 ; CHECK-NOT:   swi
 ; CHECK:       {{rts|puls .*pc}}
 entry:
   %e = load i8, ptr addrspace(1) getelementptr inbounds ([4 x i8], ptr addrspace(1) @da, i16 0, i16 2), align 1
   %e2 = add i8 %e, %y
   store i8 %e2, ptr addrspace(1) getelementptr inbounds ([4 x i8], ptr addrspace(1) @da, i16 0, i16 3), align 1
+  ret void
+}
+
+; The load itself at a run-time index, with the add as its only use: the
+; case the fold must refuse, since here the address really is computed.
+define void @runtime_load(i8 zeroext %i, i8 zeroext %y) {
+; CHECK-LABEL: runtime_load:
+; CHECK-NOT:   swi
+; CHECK:       __dp_base_addr
+; CHECK-NOT:   swi
+; CHECK:       <mc6809_8(da+3)
+; CHECK-NOT:   swi
+; CHECK:       {{rts|puls .*pc}}
+entry:
+  %0 = and i8 %i, 3
+  %arrayidx = getelementptr inbounds nuw i8, ptr addrspace(1) @da, i8 %0
+  %1 = load i8, ptr addrspace(1) %arrayidx, align 1
+  %add = add i8 %1, %y
+  store i8 %add, ptr addrspace(1) getelementptr inbounds nuw (i8, ptr addrspace(1) @da, i8 3), align 1
   ret void
 }

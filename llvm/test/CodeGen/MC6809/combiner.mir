@@ -10,17 +10,13 @@ body:             |
     ; CHECK-NEXT: $ix = COPY [[GV]](p0)
     ; CHECK-NEXT: ReturnImplicit implicit $ix
     ; CHECK-MC6809-LABEL: name: fold_global_offset
-    ; CHECK-MC6809: [[GV:%[0-9]+]]:_(p0) = G_GLOBAL_VALUE @fold_global_offset
-    ; CHECK-MC6809-NEXT: [[C:%[0-9]+]]:_(s16) = G_CONSTANT i16 42
-    ; CHECK-MC6809-NEXT: [[PTR_ADD:%[0-9]+]]:_(p0) = G_PTR_ADD [[GV]], [[C]](s16)
-    ; CHECK-MC6809-NEXT: $ix = COPY [[PTR_ADD]](p0)
+    ; CHECK-MC6809: [[GV:%[0-9]+]]:_(p0) = G_GLOBAL_VALUE @fold_global_offset + 42
+    ; CHECK-MC6809-NEXT: $ix = COPY [[GV]](p0)
     ; CHECK-MC6809-NEXT: ReturnImplicit implicit $ix
     ;
     ; CHECK-HD6309-LABEL: name: fold_global_offset
-    ; CHECK-HD6309: [[GV:%[0-9]+]]:_(p0) = G_GLOBAL_VALUE @fold_global_offset
-    ; CHECK-HD6309-NEXT: [[C:%[0-9]+]]:_(s16) = G_CONSTANT i16 42
-    ; CHECK-HD6309-NEXT: [[PTR_ADD:%[0-9]+]]:_(p0) = G_PTR_ADD [[GV]], [[C]](s16)
-    ; CHECK-HD6309-NEXT: $ix = COPY [[PTR_ADD]](p0)
+    ; CHECK-HD6309: [[GV:%[0-9]+]]:_(p0) = G_GLOBAL_VALUE @fold_global_offset + 42
+    ; CHECK-HD6309-NEXT: $ix = COPY [[GV]](p0)
     ; CHECK-HD6309-NEXT: ReturnImplicit implicit $ix
     %1:_(p0) = G_GLOBAL_VALUE @fold_global_offset
     %2:_(s16) = G_CONSTANT i16 42

@@ -83,14 +83,12 @@ define void @store16_const() {
 define void @store32(i32 %v) {
 ; PIC-LABEL: store32:
 ; PIC:       ; %bb.0:
-; PIC-NEXT:    ldd 4,s
-; PIC-NEXT:    ldx 2,s
-; PIC-NEXT:    stx <__rs0
-; PIC-NEXT:    leax g32,pc
-; PIC-NEXT:    std 2,x
-; PIC-NEXT:    ldd <__rs0
-; PIC-NEXT:    std g32,pc
-; PIC-NEXT:    rts
+; PIC-NEXT:    pshs u
+; PIC-NEXT:    ldx 6,s
+; PIC-NEXT:    ldu 4,s
+; PIC-NEXT:    stx g32+2,pc
+; PIC-NEXT:    stu g32,pc
+; PIC-NEXT:    puls u,pc
 ;
 ; PIC6309-LABEL: store32:
 ; PIC6309:       ; %bb.0:

@@ -88,6 +88,15 @@ size and 0.5% in speed. Figures for every level come with the release.
   compiled with an `swi3` where a register copy should have been, and said
   nothing. It is now compiled correctly. A copy between registers that
   nothing can perform now stops the compiler instead of assembling.
+* **An access at a constant offset from a variable names its address.**
+  The second word of a 32-bit variable, or a field of a structure, was
+  reached by loading the variable's address into an index register and
+  indexing from it (`ldx #v ; ldd 2,x`). It is now `ldd v+2`, when the
+  function forms no more than two such addresses from the variable; with
+  more, the shared register is still the shorter code. In the direct page
+  it is always `ldd <v+2`, where before the address was built at run time:
+  incrementing a 32-bit `__directpage` variable on the 6809 was about 35
+  instructions and is now 16.
 * What the flag did in 1.1.0's candidates, before it was refused, is gone:
   the compiler no longer moves a function's stack slots into the direct
   page, which overwrote the caller's stack, nor takes over the direct-page

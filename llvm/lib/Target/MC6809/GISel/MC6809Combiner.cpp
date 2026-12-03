@@ -81,6 +81,8 @@ public:
   // G_PTR_ADD (GLOBAL_VALUE @x + y_const), z_const =>
   // GLOBAL_VALUE @x + (y_const + z_const)
   void applyFoldGlobalOffset(MachineInstr &MI, std::pair<const MachineOperand *, int64_t> &MatchInfo) const;
+  bool matchFoldGlobalOffsetInt(MachineInstr &MI, std::pair<const MachineOperand *, int64_t> &MatchInfo) const;
+  bool worthFoldingGlobalOffset(const MachineInstr &GlobalBase, int64_t NewOffset) const;
 
   bool matchUnmergeHighFromLoad(MachineInstr &MI, MachineOperand *MatchInfo) const;
   void applyUnmergeHighFromLoad(MachineInstr &MI, MachineOperand *MatchInfo) const;
@@ -140,6 +142,55 @@ MC6809CombinerImpl::MC6809CombinerImpl(MachineFunction &MF, CombinerInfo &CInfo,
 {
 }
 
+// An object's address plus a constant is as much a link-time constant as the
+// address, and an access to it can name it outright (`ldd sym+2`) instead of
+// loading the address and indexing from it (`ldx #sym ; ldd 2,x`). Whether
+// that is the better code depends on what else wants the address.
+//
+// In the direct page it always is: direct mode is two bytes and four cycles
+// an access, less than any indexed form, and the alternative there is to
+// build the address at run time from the page's base. The offset must stay
+// inside the object, so that the address stays in the page.
+//
+// Elsewhere the address in an index register serves every access after the
+// first for two bytes, against three extended and four PC-relative. So the
+// constant is folded only when the function forms few such addresses from
+// this global, and wants the global's own address for nothing but loading
+// and storing: then no index register need hold it at all. Up to two
+// offsets, the folded code is no larger and no slower in either mode; from
+// three it is larger when PC-relative.
+bool MC6809CombinerImpl::worthFoldingGlobalOffset(const MachineInstr &GlobalBase, int64_t NewOffset) const {
+  const MachineOperand &BaseGV = GlobalBase.getOperand(1);
+  const auto *GVar = dyn_cast<GlobalVariable>(BaseGV.getGlobal());
+  if (BaseGV.getGlobal()->getAddressSpace() == MC6809::AS_DirectPage) {
+    if (!GVar || !GVar->getValueType()->isSized())
+      return false;
+    uint64_t Size = GVar->getParent()->getDataLayout().getTypeAllocSize(GVar->getValueType());
+    return NewOffset >= 0 && static_cast<uint64_t>(NewOffset) < Size;
+  }
+
+  unsigned Offsets = 0;
+  for (const MachineInstr &Use : MRI.use_nodbg_instructions(GlobalBase.getOperand(0).getReg())) {
+    switch (Use.getOpcode()) {
+    case TargetOpcode::G_LOAD:
+      break;
+    case TargetOpcode::G_STORE:
+      // As the address, not the value stored.
+      if (Use.getOperand(0).getReg() == GlobalBase.getOperand(0).getReg())
+        return false;
+      break;
+    case TargetOpcode::G_PTR_ADD:
+      if (!getIConstantVRegValWithLookThrough(Use.getOperand(2).getReg(), MRI))
+        return false;
+      ++Offsets;
+      break;
+    default:
+      return false;
+    }
+  }
+  return Offsets <= 2;
+}
+
 // G_PTR_ADD (GLOBAL_VALUE @x + y_const), z_const =>
 // GLOBAL_VALUE @x + (y_const + z_const)
 bool MC6809CombinerImpl::matchFoldGlobalOffset(MachineInstr &MI, std::pair<const MachineOperand *, int64_t> &MatchInfo) const {
@@ -153,20 +204,57 @@ bool MC6809CombinerImpl::matchFoldGlobalOffset(MachineInstr &MI, std::pair<const
     return false;
   const MachineOperand *BaseGV = &GlobalBase->getOperand(1);
   int64_t NewOffset = BaseGV->getOffset() + ConstOffset->Value.getSExtValue();
+  if (!worthFoldingGlobalOffset(*GlobalBase, NewOffset))
+    return false;
   MatchInfo = {BaseGV, NewOffset};
   return true;
 }
 
-// G_PTR_ADD (GLOBAL_VALUE @x + y_const), z_const =>
-// GLOBAL_VALUE @x + (y_const + z_const)
+// G_INTTOPTR (G_ADD (G_PTRTOINT (GLOBAL_VALUE @x + y_const)), z_const) =>
+// GLOBAL_VALUE @x + (y_const + z_const), for a direct-page @x. This is what
+// legalization leaves of a G_PTR_ADD on a one-byte pointer.
+bool MC6809CombinerImpl::matchFoldGlobalOffsetInt(MachineInstr &MI, std::pair<const MachineOperand *, int64_t> &MatchInfo) const {
+  using namespace TargetOpcode;
+  LLT PtrTy = MRI.getType(MI.getOperand(0).getReg());
+  if (!PtrTy.isPointer() || PtrTy.getAddressSpace() != MC6809::AS_DirectPage)
+    return false;
+  MachineInstr *Add = getOpcodeDef(G_ADD, MI.getOperand(1).getReg(), MRI);
+  if (!Add)
+    return false;
+  // The constant may be on either side of the add.
+  for (unsigned I : {1u, 2u}) {
+    MachineInstr *ToInt = getOpcodeDef(G_PTRTOINT, Add->getOperand(I).getReg(), MRI);
+    auto ConstOffset = getIConstantVRegValWithLookThrough(Add->getOperand(3 - I).getReg(), MRI);
+    if (!ToInt || !ConstOffset)
+      continue;
+    MachineInstr *GlobalBase = getOpcodeDef(G_GLOBAL_VALUE, ToInt->getOperand(1).getReg(), MRI);
+    if (!GlobalBase || GlobalBase->getOperand(1).getGlobal()->getAddressSpace() != MC6809::AS_DirectPage)
+      continue;
+    const MachineOperand *BaseGV = &GlobalBase->getOperand(1);
+    // The byte arithmetic wraps; the offset is small and unsigned.
+    int64_t NewOffset = BaseGV->getOffset() + ConstOffset->Value.getZExtValue();
+    if (!worthFoldingGlobalOffset(*GlobalBase, NewOffset))
+      continue;
+    MatchInfo = {BaseGV, NewOffset};
+    return true;
+  }
+  return false;
+}
+
+// The root (a G_PTR_ADD, or the G_INTTOPTR of the direct-page form) becomes
+// the G_GLOBAL_VALUE itself.
 void MC6809CombinerImpl::applyFoldGlobalOffset(MachineInstr &MI, std::pair<const MachineOperand *, int64_t> &MatchInfo) const {
   using namespace TargetOpcode;
-  assert(MI.getOpcode() == G_PTR_ADD);
+  assert(MI.getOpcode() == G_PTR_ADD || MI.getOpcode() == G_INTTOPTR);
   const TargetInstrInfo &TII = B.getTII();
+  // Copied now: the operand it points at may be this instruction's own.
+  const GlobalValue *GV = MatchInfo.first->getGlobal();
+  unsigned Flags = MatchInfo.first->getTargetFlags();
   Observer.changingInstr(MI);
+  while (MI.getNumOperands() > 2)
+    MI.removeOperand(MI.getNumOperands() - 1);
   MI.setDesc(TII.get(TargetOpcode::G_GLOBAL_VALUE));
-  MI.getOperand(1).ChangeToGA(MatchInfo.first->getGlobal(), MatchInfo.second, MatchInfo.first->getTargetFlags());
-  MI.removeOperand(2);
+  MI.getOperand(1).ChangeToGA(GV, MatchInfo.second, Flags);
   Observer.changedInstr(MI);
 }
 

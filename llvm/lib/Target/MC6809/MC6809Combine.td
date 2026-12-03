@@ -18,6 +18,14 @@ def fold_global_offset : GICombineRule<
           [{ return matchFoldGlobalOffset(*${root}, ${matchinfo}); }]),
   (apply [{ applyFoldGlobalOffset(*${root}, ${matchinfo});}])>;
 
+// The same for a direct-page pointer after legalization, which has turned
+// its G_PTR_ADD into byte arithmetic: G_INTTOPTR (G_ADD (G_PTRTOINT @x), c).
+def fold_global_offset_int : GICombineRule<
+  (defs root:$root, fold_global_offset_matchdata:$matchinfo),
+  (match (wip_match_opcode G_INTTOPTR):$root,
+          [{ return matchFoldGlobalOffsetInt(*${root}, ${matchinfo}); }]),
+  (apply [{ applyFoldGlobalOffset(*${root}, ${matchinfo});}])>;
+
 def unmerge_high_from_load_matchdata : GIDefMatchData<"MachineOperand *">;
 def unmerge_high_from_load : GICombineRule<
   (defs root:$root, unmerge_high_from_load_matchdata:$matchinfo),
@@ -138,7 +146,8 @@ def MC6809Combiner : GICombiner<"MC6809CombinerImpl", [
     narrow_mul_i64_trunc_to_i32,
     // unmerge_high_from_load,
     // unmerge_low_from_load,
-    // fold_global_offset,
+    fold_global_offset,
+    fold_global_offset_int,
     // extract_low_bit,
     // uaddo_1,
     // load_store_to_memcpy,
