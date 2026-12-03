@@ -32,6 +32,12 @@ tag with no section here is not published.
   CMake fetches the pinned library at configure time; an existing checkout
   supplied with `NITROS9_C_LIBS_SOURCE_DIR` permits offline configuration.
   Bundles record the requested revision and source-manifest hash in VERSION.
+* `_os_read`, `_os_readln`, `_os_write` and `_os_writeln` check their
+  arguments before calling the kernel. A NULL count, a count outside 0 to
+  32767, or a NULL buffer with a non-zero count returns `E$BPAddr` (210) and
+  does no I/O. A count of zero returns success without calling the kernel,
+  so it no longer reports a bad path number. `_os_syscall` and `_os9_sleep`
+  refuse a NULL pointer the same way.
 
 ## 1.1.0
 
