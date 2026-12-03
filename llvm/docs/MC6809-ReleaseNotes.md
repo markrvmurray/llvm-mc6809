@@ -73,15 +73,20 @@ size and 0.5% in speed. Figures for every level come with the release.
 
 ### Direct-page allocation
 
-* `-mlto-dp` and `-mreserve-dp` are still refused, but for a smaller
-  reason. The pass behind them no longer moves a function's stack slots
-  into the direct page at all, which is what overwrote the caller's stack
-  in 1.1.0's candidates, and it no longer takes over the direct-page
+* **`-mlto-dp=N` works, and is no longer refused.** At link-time
+  optimisation it tells the compiler the program has N bytes of direct page
+  to spare, and the compiler puts in them the global variables that gain
+  most, as if each had been declared `__directpage`. It takes a variable
+  that only this program uses and that is only ever read or written whole:
+  a byte, a word or a pointer, and 32 bits on the 6309. Zero-initialised
+  and value-initialised variables alike. `-mreserve-dp=M` keeps M of the
+  bytes back. The usage guide's new section on the direct page has the
+  details.
+* What the flag did in 1.1.0's candidates, before it was refused, is gone:
+  the compiler no longer moves a function's stack slots into the direct
+  page, which overwrote the caller's stack, nor takes over the direct-page
   registers an interrupt handler saves. Fixed storage for the locals of a
-  function that cannot be re-entered is the static stack's work, which can
-  put them in the direct page itself in code that is not
-  position-independent. What is left behind the flags places global
-  variables, and has not yet been made fit for this processor.
+  function that cannot be re-entered remains the static stack's work.
 
 ### Shared native OS-9 calls
 

@@ -1,22 +1,30 @@
-// Direct-page allocation at link time is not finished, so the driver refuses
-// its flags rather than pass them on.  (It no longer touches stack frames,
-// which it used to miscompile; what it does with global variables has not
-// been made fit for this processor yet.)
+// -mlto-dp=N tells the compiler the program has N bytes of direct page to
+// spare.  At link-time optimisation the driver hands them to the code
+// generator (-dp-avail), which puts global variables in them; -mreserve-dp=M
+// keeps M back.
 //
-// RUN: not %clang -### --target=mc6809-unknown-unknown -flto -mlto-dp=16 %s 2>&1 \
+// RUN: %clang -### --target=mc6809-unknown-unknown -flto -mlto-dp=16 %s 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=LTODP
-// RUN: not %clang -### --target=mc6809-unknown-os9 -flto -mlto-dp=16 %s 2>&1 \
+// RUN: %clang -### --target=mc6809-unknown-os9 -flto -mlto-dp=16 %s 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=LTODP
-// RUN: not %clang -### --target=mc6809-unknown-unknown -flto -mlto-dp=16 -mreserve-dp=4 %s 2>&1 \
-// RUN:   | FileCheck %s --check-prefixes=LTODP,RESERVE
+// RUN: %clang -### --target=mc6809-unknown-unknown -flto -mlto-dp=16 -mreserve-dp=4 %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=RESERVE
+// RUN: %clang -### --target=mc6809-unknown-unknown -flto -mlto-dp=16 -mreserve-dp=16 %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=NONE
 // RUN: %clang -### --target=mc6809-unknown-unknown -flto %s 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=NONE
+// RUN: not %clang -### --target=mc6809-unknown-unknown -flto -mlto-dp=lots %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=BAD
+// RUN: not %clang -### --target=mc6809-unknown-unknown -flto -mlto-dp=4 -mreserve-dp=8 %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=OVER
 
-// LTODP: error: '-mlto-dp=16' is not supported yet: direct-page allocation is not finished
-// RESERVE: error: '-mreserve-dp=4' is not supported yet: direct-page allocation is not finished
-// LTODP-NOT: -dp-avail
+// LTODP: "-mllvm" "-dp-avail=16"
+// RESERVE: "-mllvm" "-dp-avail=12"
 
 // NONE-NOT: error:
 // NONE-NOT: -dp-avail
+
+// BAD: error: invalid direct page amount: lots; direct page amounts must be unsigned integers
+// OVER: error: reserved more direct page than available: 8; cannot reserve more bytes than -mlto-dp gives the compiler
 
 int main(void) { return 0; }

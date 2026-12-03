@@ -284,6 +284,60 @@ memory only when it can see every caller and none is a handler, which in an
 ordinary compile means a `static` function reached from `main` alone.  With
 `-flto` it sees the whole program and can do it more often.
 
+## The direct page
+
+An access in direct mode is two bytes and four cycles; the same access
+extended is three and five, and more than that when it is PC-relative or, on
+OS-9, goes through the data pointer.  The page has 256 bytes, and the
+compiler's own registers take the first of them, so what is left is worth
+spending on the variables a program touches most.
+
+You can choose them yourself.  A `static` variable declared `__directpage`
+(or `__attribute__((directpage))`) lives there:
+
+```c
+static unsigned char  ticks  __directpage;
+static unsigned int   total  __directpage = 1000;
+```
+
+Or the compiler can choose.  Tell it how many bytes the program has to
+spare, at link-time optimisation, and it gives them to the global variables
+that a static estimate says are reached most often per byte:
+
+```sh
+clang --target=mc6809-unknown-unknown -Os -flto -mlto-dp=32 main.c other.c -o prog.elf
+```
+
+`-mlto-dp=N` is a promise that N bytes are free.  The compiler counts the
+`__directpage` variables it can see against it; `-mreserve-dp=M` keeps M
+more back, for direct-page variables in code the link does not see, such as
+an assembly module.  It needs `-flto`, because only then does the compiler
+see every use of a variable; without it the flag does nothing.
+
+What it takes is limited to what direct mode serves well:
+
+* a variable only this program uses, which under `-flto` is most of them;
+* that is a byte, a word or a pointer, or 32 bits when the program is built
+  for the 6309;
+* and is only ever read or written whole.  An array, a structure, a variable
+  whose address is taken or passed on, and constant data are left where they
+  are.
+
+A chosen variable behaves exactly like one you declared yourself: it starts
+as zero or as its initial value, and nothing else about it changes.
+
+How much room there is:
+
+| Target | Free for variables |
+|---|---|
+| bare metal | `$21`-`$FF`, 223 bytes |
+| OS-9 | `$18`-`$FF` of the data area's first page, 232 bytes |
+
+Those bytes are shared with your own `__directpage` variables and, in code
+that is not position-independent, with up to 64 bytes the compiler uses for
+the locals of functions that cannot be re-entered.  If the page overflows,
+the link stops and says so; give `-mlto-dp` a smaller number.
+
 ## What you get on each target
 
 **Bare metal** is picolibc over a semihosting layer: stdio goes to the
