@@ -1904,7 +1904,7 @@ void MC6809InstrInfo::copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::ite
     // appropriate).
     //
     // Discovered via MAME debugger session on test-ffs at
-    // -Og hd6309 mame: the previous COPY_CC_PLACEHOLDER fallthrough
+    // -Og hd6309 mame: the previous placeholder fallthrough
     // emitted SWI3 here, which trapped to an uninitialised vector at
     // $FFF2 and effectively turned the test into an infinite loop.
     if (DestReg == MC6809::AD || DestReg == MC6809::AW)
@@ -1917,13 +1917,12 @@ void MC6809InstrInfo::copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::ite
     // Recurse with src=AD to reuse the AD→ImagXX/spill paths above.
     copyPhysReg(MBB, MI, DL, DestReg, MC6809::AD, KillSrc, RenamableDest, RenamableSrc);
   } else {
-    // no proper sequence yet for
-    // this physreg pair. Drop a COPY_CC_PLACEHOLDER pseudo so the
-    // backend stays compile-clean. AsmPrinter expands it to a comment +
-    // SWI3 trap so runtime hits surface noisily and asm-grep finds the
-    // offending sites. Once we know which pairs are actually exercised,
-    // replace specific cases above (or retire this pseudo entirely).
-    Builder.buildInstr(MC6809::COPY_CC_PLACEHOLDER).addReg(DestReg, RegState::Define).addReg(SrcReg);
+    // No sequence copies this pair of registers. That is a fault in whatever
+    // asked for the copy, and it stops the compilation: this used to emit a
+    // placeholder that assembled as SWI3, so the fault shipped as a program
+    // that trapped where the copy should have been.
+    const TargetRegisterInfo &TRI = *MBB.getParent()->getSubtarget().getRegisterInfo();
+    report_fatal_error(Twine("MC6809: no way to copy register ") + TRI.getName(SrcReg) + " to " + TRI.getName(DestReg) + " (in function " + MBB.getParent()->getName() + ")");
   }
 }
 

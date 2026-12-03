@@ -698,7 +698,7 @@ static bool ensureCarryChainIntegrity(MachineInstr &Consumer, Register CarryIn, 
   // physregs are caller-clobbered, phantom vregs have no spill
   // storage) and triggers `loadStoreRegisterStaticStackSlot`'s
   // "Unexpected virtual register class" crash (or pre-fix the
-  // verifier rejected `COPY_CC_PLACEHOLDER` from copyPhysReg's
+  // verifier rejected the placeholder copy from copyPhysReg's
   // fallback).
   //
   // Narrowed gate (2026-05-19): for SAME-BB CC-clobber bridges
@@ -791,6 +791,14 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectAMIndex
     }
   }
 
+  // A direct-page pointer is a byte, the object's offset in the page, and no
+  // base for an indexed operand: used as one it wants a byte copied into an
+  // index register, which no instruction does. Leave such a load to be
+  // selected on its own, where the full address is formed from the page's
+  // base (see the G_LOAD case in select()).
+  if (RootDef->getOpcode() == TargetOpcode::G_LOAD && MRI->getType(RootDef->getOperand(1).getReg()).getAddressSpace() == MC6809::AS_DirectPage)
+    return std::nullopt;
+
   // Register-base memory fold (P3a): fold a single-use load of [base+const] or
   // [base] into an arith/compare consumer, so e.g. `*p == x` -> `cmp ,p` and
   // `p[k] == x` -> `cmp k,p` instead of materialising the loaded value into an
@@ -876,6 +884,10 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectAMIndex
   // Peel the outer value load -- the consumer reads it from memory directly.
   MachineInstr *OuterLoad = MRI->getVRegDef(Root.getReg());
   if (!OuterLoad || OuterLoad->getOpcode() != TargetOpcode::G_LOAD)
+    return std::nullopt;
+  // The pointer the indirect mode reads from memory is 16 bits; a direct-page
+  // pointer is a byte (see selectAMIndexedImmOffset).
+  if (MRI->getType(OuterLoad->getOperand(1).getReg()).getAddressSpace() == MC6809::AS_DirectPage)
     return std::nullopt;
   if (!MRI->hasOneNonDBGUse(Root.getReg()) || !shouldFoldMemAccess(*Root.getParent(), *OuterLoad, AA))
     return std::nullopt;
@@ -2151,8 +2163,13 @@ bool MC6809InstructionSelector::select(MachineInstr &MI) {
           Register Full = buildDirectPageAddress(*MBB, MI, DL, AddrReg);
           if (!Full)
             return false;
-          // Rewrite the load/store as a zero-offset indexed access.
-          MRI->setRegClass(ValReg, ValRC);
+          // Rewrite the load/store as a zero-offset indexed access. The value
+          // may have a class already -- selection runs bottom-up, so an
+          // instruction that uses it has been selected -- and that one must
+          // not be widened; constrainSelectedInstRegOperands narrows it to
+          // what this instruction accepts.
+          if (!MRI->getRegClassOrNull(ValReg))
+            MRI->setRegClass(ValReg, ValRC);
           MI.getOperand(1).setReg(Full);
           MI.setDesc(TII.get(MemOpc));
           MI.addOperand(MachineOperand::CreateImm(0));

@@ -82,6 +82,12 @@ size and 0.5% in speed. Figures for every level come with the release.
   and value-initialised variables alike. `-mreserve-dp=M` keeps M of the
   bytes back. The usage guide's new section on the direct page has the
   details.
+* **A `__directpage` array no longer compiles to a trap.** In 1.1.0 and
+  before, a function that reached such an array both at an index computed
+  at run time and at a constant one (`da[i] = y; da[3] = da[2] + y;`) was
+  compiled with an `swi3` where a register copy should have been, and said
+  nothing. It is now compiled correctly. A copy between registers that
+  nothing can perform now stops the compiler instead of assembling.
 * What the flag did in 1.1.0's candidates, before it was refused, is gone:
   the compiler no longer moves a function's stack slots into the direct
   page, which overwrote the caller's stack, nor takes over the direct-page
