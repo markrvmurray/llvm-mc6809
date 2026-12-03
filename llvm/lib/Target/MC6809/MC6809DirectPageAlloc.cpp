@@ -15,7 +15,6 @@
 
 #include "MC6809.h"
 #include "MC6809CallGraphUtils.h"
-#include "MC6809FrameLowering.h"
 #include "MC6809MachineFunctionInfo.h"
 #include "MC6809RegisterInfo.h"
 #include "MC6809Subtarget.h"
@@ -69,7 +68,6 @@ struct Candidate {
   size_t Size;
 
   // One of
-  Register CSR = 0;
   GlobalVariable *GV = nullptr;
   int FI = -1;
 
@@ -97,9 +95,7 @@ struct EntryCandidate {
 static raw_ostream &operator<<(raw_ostream &OS, const Candidate &C) {
   if (C.MF)
     OS << C.MF->getName() << ", ";
-  if (C.CSR)
-    OS << "CSR " << printReg(C.CSR, C.MF->getSubtarget().getRegisterInfo());
-  else if (C.GV)
+  if (C.GV)
     OS << "Global " << *C.GV;
   else
     OS << "Frame Index " << C.FI;
@@ -291,7 +287,7 @@ bool MC6809DirectPageAlloc::runOnModule(Module &M) {
   std::vector<EntryGraph> EntryGraphs = buildEntryGraphs(M, SCCGraph);
 
   // Interrupt-norecurse functions get absolute priority, since they're almost
-  // always time-sensitive, and they have an abnormally high number of CSRs.
+  // always time-sensitive.
   const auto RegularEGBegin = partition(EntryGraphs, [](EntryGraph &EG) { return !EG.IsINR; });
 
   // Assign DP locations to entry graphs round-robin until no candidates remain.
@@ -361,21 +357,10 @@ bool MC6809DirectPageAlloc::runOnModule(Module &M) {
       }
       LLVM_DEBUG(dbgs() << "  " << *Cand << ", Offset " << Offset << '\n');
 
-      if (Cand->CSR) {
-        DenseMap<Register, size_t> &CSRDPOffsets = MF.getInfo<MC6809FunctionInfo>()->CSRDPOffsets;
-        const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
-        if (MC6809::Imag16RegClass.contains(Cand->CSR)) {
-          CSRDPOffsets[Cand->CSR] = CSRDPOffsets[TRI.getSubReg(Cand->CSR, MC6809::sub_lo_byte)] = Offset++;
-          CSRDPOffsets[TRI.getSubReg(Cand->CSR, MC6809::sub_hi_byte)] = Offset++;
-        } else {
-          CSRDPOffsets[Cand->CSR] = Offset++;
-        }
-      } else {
-        assert(Cand->FI >= 0);
-        MFI.setStackID(Cand->FI, TargetStackID::Mc6809DirectPage);
-        MFI.setObjectOffset(Cand->FI, Offset);
-        Offset += Cand->Size;
-      }
+      assert(Cand->FI >= 0);
+      MFI.setStackID(Cand->FI, TargetStackID::Mc6809DirectPage);
+      MFI.setObjectOffset(Cand->FI, Offset);
+      Offset += Cand->Size;
     }
   }
 
@@ -487,7 +472,7 @@ void MC6809DirectPageAlloc::collectCandidates(MachineFunction &MF, std::vector<s
       size_t Size = (GV->getParent()->getDataLayout().getTypeSizeInBits(GV->getValueType()) + 7) / 8;
       if (!Size)
         continue;
-      Candidates.push_back(std::make_unique<Candidate>(Candidate{/*MF=*/nullptr, Size, /*CSR=*/0, GV}));
+      Candidates.push_back(std::make_unique<Candidate>(Candidate{/*MF=*/nullptr, Size, GV}));
       It = GVCandidates.try_emplace(GV, Candidates.back().get()).first;
     }
     assert(It != GVCandidates.end());
@@ -495,83 +480,6 @@ void MC6809DirectPageAlloc::collectCandidates(MachineFunction &MF, std::vector<s
     float Benefit = KV.second;
     Benefit /= Cand->Size;
     LocalCandidates.push_back(LocalCandidate{Cand, Benefit});
-  }
-
-  const MC6809FrameLowering &TFL = *MF.getSubtarget<MC6809Subtarget>().getFrameLowering();
-
-  float SaveFreq = 0;
-  float RestoreFreq = 0;
-  if (MFI.getSavePoints().empty()) {
-    SaveFreq = getFreq(BFI, *MF.begin());
-    for (MachineBasicBlock &MBB : MF) {
-      if (MBB.isReturnBlock())
-        RestoreFreq += getFreq(BFI, MBB);
-    }
-  } else {
-    for (const auto &[SavePoint, _] : MFI.getSavePoints())
-      SaveFreq += getFreq(BFI, *SavePoint);
-    for (const auto &[RestorePoint, _] : MFI.getRestorePoints()) {
-      // If RestorePoint does not have any successor and is not a return block
-      // then the end point is unreachable and we do not need to insert any
-      // epilogue.
-      if (RestorePoint->succ_empty() && !RestorePoint->isReturnBlock())
-        continue;
-      RestoreFreq += getFreq(BFI, *RestorePoint);
-    }
-  }
-
-  // Compute the benefit for moving each CSR to a static DP location.
-  BitVector SavedRegs;
-  TFL.determineCalleeSaves(MF, SavedRegs, /*RS=*/nullptr);
-  unsigned Idx = 0;
-  DenseSet<Register> Imag16Regs;
-  for (Register Reg : SavedRegs.set_bits()) {
-    if (!MC6809::Imag8RegClass.contains(Reg))
-      continue;
-
-    // If a call occurs with a different calling convention, it may clobber
-    // callee-saved registers in a way that can't be rewritten by this pass.
-    // These need to be saved and restored like normal.
-    if (MF.getRegInfo().getUsedPhysRegsMask().test(Reg))
-      continue;
-
-    size_t Size = 1;
-    float Benefit = 0;
-    if (Idx++ < 4) {
-      Benefit = 9 * SaveFreq;      // LDA ZP,PHA
-      Benefit += 10 * RestoreFreq; // PLA,STA ZP
-    } else {
-      Benefit = 12 * SaveFreq;     // LDA ZP,STA ABS
-      Benefit += 12 * RestoreFreq; // LDA ABS,STA ZP
-    }
-
-    // If the CSR is used as a 16-bit pointer, then the two halves cannot be
-    // assigned independently. Thus, instead of two size-1 candidates, one
-    // size-2 candidate is used.
-    Register Imag16 = *MF.getSubtarget().getRegisterInfo()->superregs(Reg).begin();
-    assert(MC6809::Imag16RegClass.contains(Imag16));
-    if (!MF.getRegInfo().reg_nodbg_empty(Imag16)) {
-      // Don't create the Imag16 candidate twice.
-      if (Imag16Regs.contains(Imag16))
-        continue;
-
-      Reg = Imag16;
-      Imag16Regs.insert(Reg);
-
-      // Account for the second byte.
-      if (Idx++ < 4) {
-        Benefit = 9 * SaveFreq;      // LDA ZP,PHA
-        Benefit += 10 * RestoreFreq; // PLA,STA ZP
-      } else {
-        Benefit = 12 * SaveFreq;     // LDA ZP,STA ABS
-        Benefit += 12 * RestoreFreq; // LDA ABS,STA ZP
-      }
-      ++Size;
-      Benefit /= Size;
-    }
-
-    Candidates.push_back(std::make_unique<Candidate>(Candidate{&MF, Size, /*CSR=*/Reg}));
-    LocalCandidates.push_back(LocalCandidate{Candidates.back().get(), Benefit});
   }
 
   std::vector<SmallVector<MachineInstr *>> FIMIs(MFI.getObjectIndexEnd());
@@ -594,7 +502,7 @@ void MC6809DirectPageAlloc::collectCandidates(MachineFunction &MF, std::vector<s
     }
     auto Size = static_cast<size_t>(MFI.getObjectSize(I));
     Benefit /= Size;
-    Candidates.push_back(std::make_unique<Candidate>(Candidate{&MF, Size, /*CSR=*/0, /*GV=*/nullptr, /*FI=*/I}));
+    Candidates.push_back(std::make_unique<Candidate>(Candidate{&MF, Size, /*GV=*/nullptr, /*FI=*/I}));
     LocalCandidates.push_back(LocalCandidate{Candidates.back().get(), Benefit});
   }
 }

@@ -65,13 +65,10 @@ bool MC6809FrameLowering::assignCalleeSavedSpillSlots(MachineFunction &MF, const
 uint64_t MC6809FrameLowering::getHardStackCalleeSavedSize(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   const TargetRegisterInfo *TRI = MF.getRegInfo().getTargetRegisterInfo();
-  const auto &FuncInfo = *MF.getInfo<MC6809FunctionInfo>();
 
   uint64_t Size = 0;
   for (const CalleeSavedInfo &CSI : MFI.getCalleeSavedInfo()) {
     if (!CSI.isTargetSpilled())
-      continue;
-    if (FuncInfo.CSRDPOffsets.count(CSI.getReg()))
       continue;
     const TargetRegisterClass *RC = TRI->getMinimalPhysRegClass(CSI.getReg());
     Size += TRI->getSpillSize(*RC);
@@ -121,7 +118,6 @@ bool MC6809FrameLowering::spillCalleeSavedRegisters(MachineBasicBlock &MBB, Mach
   MachineInstrSpan MIS(MI, &MBB);
   const MC6809Subtarget &STI = MBB.getParent()->getSubtarget<MC6809Subtarget>();
   const TargetInstrInfo &TII = *STI.getInstrInfo();
-  const auto &FuncInfo = MBB.getParent()->getInfo<MC6809FunctionInfo>();
 
   // There are intentionally very few CSRs, few enough to place on the hard
   // stack without much risk of overflow. This is the only across-calls way
@@ -156,7 +152,7 @@ bool MC6809FrameLowering::spillCalleeSavedRegisters(MachineBasicBlock &MBB, Mach
   bool HaveAW = false;
   for (const CalleeSavedInfo &CI : CSI) {
     Register Reg = CI.getReg();
-    if (!CI.isTargetSpilled() || FuncInfo->CSRDPOffsets.count(Reg))
+    if (!CI.isTargetSpilled())
       continue;
     if (MC6809::INDEX16RegClass.contains(Reg) || Reg == MC6809::AD) {
       Fusible.push_back(Reg);
@@ -308,7 +304,6 @@ bool MC6809FrameLowering::restoreCalleeSavedRegisters(MachineBasicBlock &MBB, Ma
   MachineIRBuilder Builder(MBB, MI);
   const MC6809Subtarget &STI = MBB.getParent()->getSubtarget<MC6809Subtarget>();
   const TargetInstrInfo &TII = *STI.getInstrInfo();
-  const auto &FuncInfo = MBB.getParent()->getInfo<MC6809FunctionInfo>();
   // Mirror of spillCalleeSavedRegisters: non-INDEX16 non-AW CSRs are
   // routed through physreg $ad (PULS D → COPY CSR, $ad). See the note
   // on the spill side for why we target $ad directly.
@@ -335,7 +330,7 @@ bool MC6809FrameLowering::restoreCalleeSavedRegisters(MachineBasicBlock &MBB, Ma
   bool HaveAW = false;
   for (const CalleeSavedInfo &CI : CSI) {
     Register Reg = CI.getReg();
-    if (!CI.isTargetSpilled() || FuncInfo->CSRDPOffsets.count(Reg))
+    if (!CI.isTargetSpilled())
       continue;
     if (MC6809::INDEX16RegClass.contains(Reg) || Reg == MC6809::AD)
       Fusible.push_back(Reg);
@@ -411,12 +406,8 @@ bool MC6809FrameLowering::restoreCalleeSavedRegisters(MachineBasicBlock &MBB, Ma
   // doesn't remove the copies that set them.
   visitReturnBlocks(&MBB, [&CSI](MachineBasicBlock &MBB) {
     assert(MBB.rbegin()->isReturn());
-    const auto &FuncInfo = MBB.getParent()->getInfo<MC6809FunctionInfo>();
-    for (const CalleeSavedInfo &CI : CSI) {
-      if (FuncInfo->CSRDPOffsets.count(CI.getReg()))
-        continue;
+    for (const CalleeSavedInfo &CI : CSI)
       MBB.rbegin()->addOperand(MachineOperand::CreateReg(CI.getReg(), /*isDef=*/false, /*isImp=*/true));
-    }
   });
 
   // Record that the frame pointer is killed by these instructions.

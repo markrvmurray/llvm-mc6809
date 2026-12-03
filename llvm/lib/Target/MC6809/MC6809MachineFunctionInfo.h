@@ -49,7 +49,6 @@ struct MC6809FunctionInfo : public MachineFunctionInfo {
   SmallSet<int, 8> StaticNotLowerable;
 
   int VarArgsStackIndex = -1;
-  DenseMap<Register, size_t> CSRDPOffsets;
 
   /// For functions whose return type is too large to fit in a register
   /// (i32, structs, …), gcc6809 returns the value via an implicit sret
