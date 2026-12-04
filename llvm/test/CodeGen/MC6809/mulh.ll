@@ -27,12 +27,15 @@ define i8 @smulh8(i8 %a, i8 %b) {
   ret i8 %r
 }
 
+; The 6809 takes a 16-bit high product from four byte MULs.
 ; O2-LABEL: umulh16:
-; O2: __mulsi3
+; O2-NOT: __mulsi3
+; O2: mul
 ; HD6309-LABEL: umulh16:
 ; HD6309: __mulsi3
 ; O0-LABEL: umulh16:
-; O0: __mulsi3
+; O0-NOT: __mulsi3
+; O0: mul
 define i16 @umulh16(i16 %a, i16 %b) {
   %r = call i16 @llvm.umulh.i16(i16 %a, i16 %b)
   ret i16 %r

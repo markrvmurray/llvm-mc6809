@@ -13,6 +13,7 @@
 #include "MC6809LegalizerInfo.h"
 #include "MC6809MachineFunctionInfo.h"
 #include "MC6809Subtarget.h"
+#include "llvm/Support/DivisionByConstantInfo.h"
 #include "MC6809TargetMachine.h"
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 
@@ -303,15 +304,18 @@ MC6809LegalizerInfo::MC6809LegalizerInfo(const MC6809Subtarget &STI) : Subtarget
   // came from, which does have one. s64 would need an s128 multiply, which
   // this target does not have. MUL is unsigned, so only G_UMULH is native at
   // s8.
-  getActionDefinitionsBuilder(G_UMULH).legalFor({S8}).lowerFor({S16, S32}).minScalar(0, S8);
+  // On the 6809 a 16-bit high product is four byte MULs (legalizeUMulH16),
+  // not a 32-bit multiply.
+  if (IsHD6309)
+    getActionDefinitionsBuilder(G_UMULH).legalFor({S8}).lowerFor({S16, S32}).minScalar(0, S8);
+  else
+    getActionDefinitionsBuilder(G_UMULH).legalFor({S8}).customFor({S16}).lowerFor({S32}).minScalar(0, S8);
   getActionDefinitionsBuilder(G_SMULH).lowerFor({S8, S16, S32}).minScalar(0, S8);
 
-  // A 16-bit divide or remainder by a constant is DIVQ on the 6309 (see
+  // A 16-bit divide or remainder by a constant is DIVQ on the 6309, and a
+  // multiply by the reciprocal on the 6809 where speed is wanted (see
   // legalizeDivRem); the rest are calls.
-  if (IsHD6309)
-    getActionDefinitionsBuilder({G_SDIV, G_UDIV, G_SREM, G_UREM}).customFor({S16}).libcallFor(LegalLibcallScalars).clampScalar(0, S16, S32);
-  else
-    getActionDefinitionsBuilder({G_SDIV, G_UDIV, G_SREM, G_UREM}).libcallFor(LegalLibcallScalars).clampScalar(0, S16, S32);
+  getActionDefinitionsBuilder({G_SDIV, G_UDIV, G_SREM, G_UREM}).customFor({S16}).libcallFor(LegalLibcallScalars).clampScalar(0, S16, S32);
 
   // Bitwise AND/OR/XOR: s8 and s16 legal on all targets.
   // On 6809, i16 pseudos expand post-RA into ANDA+ANDB byte pairs.
@@ -650,6 +654,8 @@ bool MC6809LegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &
   case G_SREM:
   case G_UREM:
     return legalizeDivRem(Helper, MRI, MI, LocObserver);
+  case G_UMULH:
+    return legalizeUMulH16(Helper, MRI, MI);
   case G_SEXT_INREG: {
     Register Dst = MI.getOperand(0).getReg();
     Register Src = MI.getOperand(1).getReg();
@@ -1527,6 +1533,102 @@ static bool mulByConstant(MachineIRBuilder &B, MachineRegisterInfo &MRI, Machine
   return true;
 }
 
+// The high 16 bits of a 16 x 16 product on the 6809, from the four byte
+// products MUL makes (A x B -> D), instead of a 32-bit multiply:
+//   hi = ah*bh + ((ah*bl + al*bh + (al*bl >> 8)) >> 8)
+// A byte of a constant factor that is zero drops its two products.
+bool MC6809LegalizerInfo::legalizeUMulH16(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI) const {
+  MachineIRBuilder &B = Helper.MIRBuilder;
+  LLT S8 = LLT::scalar(8), S16 = LLT::scalar(16), S32 = LLT::scalar(32);
+  if (MRI.getType(MI.getOperand(0).getReg()) != S16)
+    return false;
+  Register Dst = MI.getOperand(0).getReg();
+  auto A = B.buildUnmerge(S8, MI.getOperand(1).getReg());
+  auto Bv = B.buildUnmerge(S8, MI.getOperand(2).getReg());
+  std::optional<int64_t> K = getIConstantVRegSExtVal(MI.getOperand(2).getReg(), MRI);
+  bool BLoZero = K && (*K & 0xff) == 0, BHiZero = K && ((*K >> 8) & 0xff) == 0;
+  auto Mul = [&](unsigned I, unsigned J) { return B.buildInstr(MC6809::G_EXPAND_MUL, {S16}, {A.getReg(I), Bv.getReg(J)}).getReg(0); };
+  auto Eight16 = B.buildConstant(S16, 8);
+  Register Mid = B.buildConstant(S32, 0).getReg(0);
+  if (!BLoZero) {
+    Mid = B.buildAdd(S32, Mid, B.buildZExt(S32, B.buildLShr(S16, Mul(0, 0), Eight16))).getReg(0); // al*bl >> 8
+    Mid = B.buildAdd(S32, Mid, B.buildZExt(S32, Mul(1, 0))).getReg(0);                            // ah*bl
+  }
+  if (!BHiZero)
+    Mid = B.buildAdd(S32, Mid, B.buildZExt(S32, Mul(0, 1))).getReg(0); // al*bh
+  Register Hi = B.buildTrunc(S16, B.buildLShr(S32, Mid, B.buildConstant(S32, 8))).getReg(0);
+  if (!BHiZero)
+    Hi = B.buildAdd(S16, Hi, Mul(1, 1)).getReg(0); // ah*bh
+  B.buildCopy(Dst, Hi);
+  MI.eraseFromParent();
+  return true;
+}
+
+// A 16-bit divide or remainder by a constant on the 6809, where the function
+// is not optimised for size: a multiply by the reciprocal (the high half of
+// a product with a "magic" constant, then shifts), about a hundred cycles
+// against a call of six hundred; the remainder is x - q * c. The recipe is
+// LLVM's own (TargetLowering::BuildUDIV/BuildSDIV). At -Os and -Oz the
+// call, a third the size, is kept.
+bool MC6809LegalizerInfo::divRemByReciprocal(MachineIRBuilder &B, MachineRegisterInfo &MRI, MachineInstr &MI, std::optional<int64_t> K) const {
+  if (!K || MI.getMF()->getFunction().hasOptSize())
+    return false;
+  LLT S16 = LLT::scalar(16);
+  unsigned Opc = MI.getOpcode();
+  bool Signed = Opc == G_SDIV || Opc == G_SREM, Rem = Opc == G_SREM || Opc == G_UREM;
+  int64_t C = Signed ? int64_t(int16_t(*K)) : (*K & 0xffff);
+  if (C == 0)
+    return false;
+  Register Dst = MI.getOperand(0).getReg(), X = MI.getOperand(1).getReg();
+  auto Cst = [&](int64_t V) { return B.buildConstant(S16, V).getReg(0); };
+  Register Q;
+  if (!Signed) {
+    if (C == 1) {
+      Q = X;
+    } else {
+      UnsignedDivisionByConstantInfo M = UnsignedDivisionByConstantInfo::get(APInt(16, uint64_t(C)));
+      Q = X;
+      if (M.PreShift)
+        Q = B.buildLShr(S16, Q, Cst(M.PreShift)).getReg(0);
+      Q = B.buildInstr(G_UMULH, {S16}, {Q, Cst(M.Magic.getZExtValue())}).getReg(0);
+      if (M.IsAdd) {
+        Register NPQ = B.buildLShr(S16, B.buildSub(S16, X, Q), Cst(1)).getReg(0);
+        Q = B.buildAdd(S16, NPQ, Q).getReg(0);
+      }
+      // (For the add case the tables have taken the NPQ shift off already.)
+      if (M.PostShift) {
+        Q = B.buildLShr(S16, Q, Cst(M.PostShift)).getReg(0);
+      }
+    }
+  } else if (C == 1) {
+    Q = X;
+  } else if (C == -1) {
+    Q = B.buildSub(S16, Cst(0), X).getReg(0);
+  } else {
+    SignedDivisionByConstantInfo M = SignedDivisionByConstantInfo::get(APInt(16, uint64_t(C), /*isSigned=*/true));
+    int64_t Magic = M.Magic.getSExtValue();
+    // The signed high product from the unsigned one: subtract the other
+    // factor for each negative one.
+    Register Sign = B.buildAShr(S16, X, Cst(15)).getReg(0);
+    Q = B.buildInstr(G_UMULH, {S16}, {X, Cst(Magic & 0xffff)}).getReg(0);
+    Q = B.buildSub(S16, Q, B.buildAnd(S16, Sign, Cst(Magic & 0xffff))).getReg(0);
+    if (Magic < 0)
+      Q = B.buildSub(S16, Q, X).getReg(0);
+    if (C > 0 && Magic < 0)
+      Q = B.buildAdd(S16, Q, X).getReg(0);
+    if (C < 0 && Magic > 0)
+      Q = B.buildSub(S16, Q, X).getReg(0);
+    if (M.ShiftAmount)
+      Q = B.buildAShr(S16, Q, Cst(M.ShiftAmount)).getReg(0);
+    Q = B.buildAdd(S16, Q, B.buildLShr(S16, Q, Cst(15))).getReg(0);
+  }
+  if (Rem)
+    Q = B.buildSub(S16, X, B.buildMul(S16, Q, Cst(C))).getReg(0);
+  B.buildCopy(Dst, Q);
+  MI.eraseFromParent();
+  return true;
+}
+
 // A 16-bit divide or remainder by a constant on the 6309 is DIVQ: the
 // dividend widened to 32 bits in Q (zero or its sign in D, itself in W),
 // divided by the constant, the quotient left in W and the remainder in D,
@@ -1546,7 +1648,11 @@ bool MC6809LegalizerInfo::legalizeDivRem(LegalizerHelper &Helper, MachineRegiste
   if (auto V = getIConstantVRegValWithLookThrough(Y, MRI))
     K = Signed ? V->Value.getSExtValue() : int64_t(V->Value.getZExtValue() & 0xffff);
   bool InRange = K && (Signed ? ((*K >= 2 && *K <= 32767) || (*K >= -32768 && *K <= -2)) : (*K >= 2 && *K <= 32767));
-  if (MRI.getType(Dst) != S16 || !InRange)
+  if (MRI.getType(Dst) != S16)
+    return Helper.libcall(MI, LocObserver) != LegalizerHelper::UnableToLegalize;
+  if (!Subtarget.has6309())
+    return divRemByReciprocal(B, MRI, MI, K) || Helper.libcall(MI, LocObserver) != LegalizerHelper::UnableToLegalize;
+  if (!InRange)
     return Helper.libcall(MI, LocObserver) != LegalizerHelper::UnableToLegalize;
   // The high half: zero, or the sign (the top of a 32-bit sign extension,
   // which is SEXW).

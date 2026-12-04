@@ -1,16 +1,21 @@
 ; RUN: llc -mtriple=mc6809 -mcpu=hd6309 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefix=H6309
 ; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefix=M6809
+; RUN: sed 's/^define i16 @sdiv7(i16 %x) {/define i16 @sdiv7(i16 %x) optsize {/' %s | llc -mtriple=mc6809 -O2 | FileCheck %s --check-prefix=M6809S
 
 ; On the 6309 a 16-bit divide or remainder by a constant is one DIVQ: the
 ; dividend in Q (its sign, or zero, in D), the quotient left in W and the
-; remainder in D. The 6809 calls.
+; remainder in D. The 6809 multiplies by the reciprocal, from byte MULs,
+; except where the function is optimised for size, where it calls.
 
 ; H6309-LABEL: sdiv7:
 ; H6309:       sexw
 ; H6309:       divq #7
 ; H6309-NEXT:  tfr w,x
 ; M6809-LABEL: sdiv7:
-; M6809:       __divhi3
+; M6809-NOT:   __divhi3
+; M6809:       mul
+; M6809S-LABEL: sdiv7:
+; M6809S:       __divhi3
 define i16 @sdiv7(i16 %x) {
   %r = sdiv i16 %x, 7
   ret i16 %r
