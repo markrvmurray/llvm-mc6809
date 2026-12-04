@@ -181,6 +181,7 @@ let Predicates = [IsHD6309] in {
 let Predicates = [IsHD6309], mayLoad = true,
     IdxValueEnc = AQ.HWEncoding, IdxAccess = 1,
     FlagValue = FlagValueOf<"ldq", AQ>.Bits in {
+  let mayLoad = false in
   def LDQi32 : MC6809Immediate32Bit_P1<(outs), "ldq", Opcode<0xCD,1>,
                [NZ,N,Z,V,AA,AB,AD,AE,AF,AW,AQ], []>;
   def LDQd   : MC6809Direct_P2<(outs), "ldq", Opcode<0xDC,2>,

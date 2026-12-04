@@ -245,7 +245,7 @@ multiclass Load8Concrete<string Mnem, Opcode ImmOpc, Opcode DirOpc,
                          list<Register> Defs, Register Value> {
   let mayLoad = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 1,
       FlagValue = FlagValueOf<Mnem, Value>.Bits in {
-    def i8 : MC6809Immediate8Bit_P1<(outs), Mnem, ImmOpc, Defs, []>;
+    let mayLoad = false in def i8 : MC6809Immediate8Bit_P1<(outs), Mnem, ImmOpc, Defs, []>;
     def d  : MC6809Direct_P1<(outs), Mnem, DirOpc, Defs, []>;
     defm i : MC6809Indexed_P1<Mnem, IdxOpc, (outs), Defs, []>;
     def e  : MC6809Extended_P1<(outs), Mnem, ExtOpc, Defs, []>;
@@ -260,7 +260,7 @@ multiclass Load16Concrete<string Mnem, Opcode ImmOpc, Opcode DirOpc,
                           list<Register> Defs, Register Value> {
   let mayLoad = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 1,
       FlagValue = FlagValueOf<Mnem, Value>.Bits in {
-    def i16 : MC6809Immediate16Bit_P1<(outs), Mnem, ImmOpc, Defs, []>;
+    let mayLoad = false in def i16 : MC6809Immediate16Bit_P1<(outs), Mnem, ImmOpc, Defs, []>;
     def d   : MC6809Direct_P1<(outs), Mnem, DirOpc, Defs, []>;
     defm i  : MC6809Indexed_P1<Mnem, IdxOpc, (outs), Defs, []>;
     def e   : MC6809Extended_P1<(outs), Mnem, ExtOpc, Defs, []>;
@@ -306,7 +306,7 @@ multiclass ALU8Concrete<string Mnem, Opcode ImmOpc, Opcode DirOpc,
   let mayLoad = true, isCompare = IsCompare, isAdd = IsAdd,
       ArithOp = ArithOpOf<Mnem>.Op, IdxValueEnc = !head(Uses).HWEncoding,
       FlagValue = FlagValueOf<Mnem, !head(Uses)>.Bits in {
-    def i8 : MC6809Immediate8Bit_P1<(outs), Mnem, ImmOpc, Defs, Uses>;
+    let mayLoad = false in def i8 : MC6809Immediate8Bit_P1<(outs), Mnem, ImmOpc, Defs, Uses>;
     def d  : MC6809Direct_P1<(outs), Mnem, DirOpc, Defs, Uses>;
     defm i : MC6809Indexed_P1<Mnem, IdxOpc, (outs), Defs, Uses>;
     def e  : MC6809Extended_P1<(outs), Mnem, ExtOpc, Defs, Uses>;
@@ -322,7 +322,7 @@ multiclass ALU16Concrete<string Mnem, Opcode ImmOpc, Opcode DirOpc,
   let mayLoad = true, isCompare = IsCompare, isAdd = IsAdd,
       ArithOp = ArithOpOf<Mnem>.Op, IdxValueEnc = !head(Uses).HWEncoding,
       FlagValue = FlagValueOf<Mnem, !head(Uses)>.Bits in {
-    def i16 : MC6809Immediate16Bit_P1<(outs), Mnem, ImmOpc, Defs, Uses>;
+    let mayLoad = false in def i16 : MC6809Immediate16Bit_P1<(outs), Mnem, ImmOpc, Defs, Uses>;
     def d   : MC6809Direct_P1<(outs), Mnem, DirOpc, Defs, Uses>;
     defm i  : MC6809Indexed_P1<Mnem, IdxOpc, (outs), Defs, Uses>;
     def e   : MC6809Extended_P1<(outs), Mnem, ExtOpc, Defs, Uses>;
@@ -848,7 +848,7 @@ multiclass Load8Concrete_P3<string Mnem, Opcode ImmOpc, Opcode DirOpc,
                             list<Register> Defs, Register Value> {
   let Predicates = [IsHD6309], mayLoad = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 1,
       FlagValue = FlagValueOf<Mnem, Value>.Bits in {
-    def i8 : MC6809Immediate8Bit_P3<(outs), Mnem, ImmOpc, Defs, []>;
+    let mayLoad = false in def i8 : MC6809Immediate8Bit_P3<(outs), Mnem, ImmOpc, Defs, []>;
     def d  : MC6809Direct_P3<(outs), Mnem, DirOpc, Defs, []>;
     defm i : MC6809Indexed_P3<Mnem, IdxOpc, (outs), Defs, []>;
     def e  : MC6809Extended_P3<(outs), Mnem, ExtOpc, Defs, []>;
@@ -863,7 +863,7 @@ multiclass Load16Concrete_P2<string Mnem, Opcode ImmOpc, Opcode DirOpc,
                              list<Register> Defs, Register Value> {
   let mayLoad = true, IdxValueEnc = Value.HWEncoding, IdxAccess = 1,
       FlagValue = FlagValueOf<Mnem, Value>.Bits in {
-    def i16 : MC6809Immediate16Bit_P2<(outs), Mnem, ImmOpc, Defs, []>;
+    let mayLoad = false in def i16 : MC6809Immediate16Bit_P2<(outs), Mnem, ImmOpc, Defs, []>;
     def d   : MC6809Direct_P2<(outs), Mnem, DirOpc, Defs, []>;
     defm i  : MC6809Indexed_P2<Mnem, IdxOpc, (outs), Defs, []>;
     def e   : MC6809Extended_P2<(outs), Mnem, ExtOpc, Defs, []>;
@@ -908,7 +908,7 @@ multiclass ALU8Concrete_P3<string Mnem, Opcode ImmOpc, Opcode DirOpc,
   let Predicates = [IsHD6309], mayLoad = true, isCompare = IsCompare, isAdd = IsAdd,
       ArithOp = ArithOpOf<Mnem>.Op, IdxValueEnc = !head(Uses).HWEncoding,
       FlagValue = FlagValueOf<Mnem, !head(Uses)>.Bits in {
-    def i8 : MC6809Immediate8Bit_P3<(outs), Mnem, ImmOpc, Defs, Uses>;
+    let mayLoad = false in def i8 : MC6809Immediate8Bit_P3<(outs), Mnem, ImmOpc, Defs, Uses>;
     def d  : MC6809Direct_P3<(outs), Mnem, DirOpc, Defs, Uses>;
     defm i : MC6809Indexed_P3<Mnem, IdxOpc, (outs), Defs, Uses>;
     def e  : MC6809Extended_P3<(outs), Mnem, ExtOpc, Defs, Uses>;
@@ -924,7 +924,7 @@ multiclass ALU16Concrete_P2<string Mnem, Opcode ImmOpc, Opcode DirOpc,
   let mayLoad = true, isCompare = IsCompare, isAdd = IsAdd,
       ArithOp = ArithOpOf<Mnem>.Op, IdxValueEnc = !head(Uses).HWEncoding,
       FlagValue = FlagValueOf<Mnem, !head(Uses)>.Bits in {
-    def i16 : MC6809Immediate16Bit_P2<(outs), Mnem, ImmOpc, Defs, Uses>;
+    let mayLoad = false in def i16 : MC6809Immediate16Bit_P2<(outs), Mnem, ImmOpc, Defs, Uses>;
     def d   : MC6809Direct_P2<(outs), Mnem, DirOpc, Defs, Uses>;
     defm i  : MC6809Indexed_P2<Mnem, IdxOpc, (outs), Defs, Uses>;
     def e   : MC6809Extended_P2<(outs), Mnem, ExtOpc, Defs, Uses>;
@@ -1103,7 +1103,6 @@ def : InstAlias<"os9 # $fcode", (OS9x os9code:$fcode)>, Requires<[IsOS9]>;
 def BITMDi8 : MC6809Immediate8Bit_P3<(outs), "bitmd", Opcode<0x3C,3>, [NZ,N,Z,V], [AD]> {
   let Predicates = [IsHD6309];
   let isCompare = true;
-  let mayLoad = true;
 }
 
 def LDMDi8 : MC6809Immediate8Bit_P3<(outs), "ldmd", Opcode<0x3D,3>, [], []> {
@@ -1114,17 +1113,14 @@ def SWI3x : MC6809Inherent_P3<(outs), "swi3", Opcode<0x3F,3>, [], []>;
 
 def DIVDi8 : MC6809Immediate8Bit_P3<(outs), "divd", Opcode<0x8D,3>, [NZ,N,Z,V,C,AA,AB,AD], [AD]> {
   let Predicates = [IsHD6309];
-  let mayLoad = true;
 }
 
 def DIVQi16 : MC6809Immediate16Bit_P3<(outs), "divq", Opcode<0x8E,3>, [NZ,N,Z,V,C,AA,AB,AD,AE,AF,AW,AQ], [AQ]> {
   let Predicates = [IsHD6309];
-  let mayLoad = true;
 }
 
 def MULDi16 : MC6809Immediate16Bit_P3<(outs), "muld", Opcode<0x8F,3>, [NZ,N,Z,V,C,AA,AB,AD,AE,AF,AW,AQ], [AD]> {
   let Predicates = [IsHD6309];
-  let mayLoad = true;
 }
 
 def DIVDd : MC6809Direct_P3<(outs), "divd", Opcode<0x9D,3>, [NZ,N,Z,V,C,AA,AB,AD], [AD]> {
