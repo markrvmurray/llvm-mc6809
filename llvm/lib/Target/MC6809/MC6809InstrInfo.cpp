@@ -3800,6 +3800,9 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
   case MC6809::MUL_D:
     expandMulD(Builder, MI);
     break;
+  case MC6809::MULD_Imm:
+    MI.setDesc(get(MC6809::MULDi16));
+    break;
   case MC6809::Multiply_i16_Imm:
     expandMul16Imm(Builder, MI);
     break;

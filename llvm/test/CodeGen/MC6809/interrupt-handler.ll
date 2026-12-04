@@ -13,9 +13,9 @@
 ;   volatile unsigned long step; unsigned scaled;
 ;   __attribute__((interrupt)) void count_only(void) { ticks++; }
 ;   __attribute__((interrupt)) void add_long(void) { total = total + step + 0x01020304UL; }
-;   __attribute__((interrupt)) void calls_out(void) { scaled = scaled * 100; }
+;   __attribute__((interrupt)) void calls_out(void) { scaled = scaled * scaled; }
 ;   __attribute__((interrupt("firq"))) void fast_count(void) { ticks++; }
-;   __attribute__((interrupt("firq"))) void fast_calls_out(void) { scaled = scaled * 100; }
+;   __attribute__((interrupt("firq"))) void fast_calls_out(void) { scaled = scaled * scaled; }
 
 target triple = "mc6809-unknown-unknown"
 
@@ -46,7 +46,7 @@ entry:
 define void @calls_out() "interrupt" {
 entry:
   %0 = load i16, ptr @scaled, align 1
-  %mul = mul i16 %0, 100
+  %mul = mul i16 %0, %0
   store i16 %mul, ptr @scaled, align 1
   ret void
 }
@@ -62,7 +62,7 @@ entry:
 define void @fast_calls_out() "interrupt"="firq" {
 entry:
   %0 = load i16, ptr @scaled, align 1
-  %mul = mul i16 %0, 100
+  %mul = mul i16 %0, %0
   store i16 %mul, ptr @scaled, align 1
   ret void
 }

@@ -279,24 +279,13 @@ MC6809LegalizerInfo::MC6809LegalizerInfo(const MC6809Subtarget &STI) : Subtarget
   // imaginary registers). The __mulhi3 libcall path requires calling
   // convention work before it can replace narrowScalar.
   if (IsHD6309) {
-    // Bug #266 fix (2026-05-10): route s16 G_MUL to a libcall on HD6309
-    // too, matching the plain MC6809 path. Inline MULD with the wider
-    // Multiply_i16 Defs (Bug #251: [NZ, AD, AW]) interacted badly with
-    // greedy's spill decisions in functions doing byte-level carry
-    // chains (qsort family, mem*, time_*) — see Bug #266 four
-    // investigation rounds. The libcall has well-defined CC clobbers
-    // (no pseudo Defs lying), removing the entire class of bug.
-    //
-    // The audit confirmed picolibc's libc.a uses ZERO inline muld
-    // instructions (probably because the libc-internal multiplies are
-    // i32+ which already libcall, and the i16 ones got coalesced into
-    // bigger types). Net code-size / perf impact in libc is negligible.
-    // App code that does explicit i16 mul takes a small per-call
-    // overhead (~8-15 cycles vs inline MULD's 12) — acceptable for
-    // closing a four-session correctness regression.
-    //
-    // Bug #161 round 16's narrowScalar concern is obsolete since
-    // s32/s64 are already libcallFor — no narrowing path active.
+    // A 16-bit multiply is custom (legalizeMul): a byte times a byte is MUL,
+    // a multiply by a constant stays a G_MUL that the selector makes MULD,
+    // and the rest call __mulhi3. Inline MULD for every multiply used to
+    // take its factor and give its result as operands of a pseudo that also
+    // declared those registers clobbered, and register allocation went
+    // wrong round it (Bug #266); the MULD_Imm form copies to and from fixed
+    // registers instead.
     getActionDefinitionsBuilder(G_MUL)
         .legalFor({S8})
         .customFor({S16}) // a byte times a byte is MUL; see legalizeMul
@@ -1555,11 +1544,16 @@ bool MC6809LegalizerInfo::legalizeMul(LegalizerHelper &Helper, MachineRegisterIn
       MI.eraseFromParent();
       return true;
     }
-    // Not on the 6309 yet: it shifts left only in D, so in a loop that keeps
-    // values in D and W the shifts force spills a call does not, and the
-    // library grows. Its answer is MULD.
-    if (!Subtarget.has6309() && mulByConstant(B, MRI, MI))
+    // The 6309 multiplies by a constant with MULD (the selector's): one
+    // instruction of four bytes and 28 cycles. Shifts and adds would be
+    // longer there, since it shifts left only in D, and in loops that keep
+    // values in D and W they force spills.
+    if (Subtarget.has6309()) {
+      if (getIConstantVRegSExtVal(MI.getOperand(1).getReg(), MRI) || getIConstantVRegSExtVal(MI.getOperand(2).getReg(), MRI))
+        return true;
+    } else if (mulByConstant(B, MRI, MI)) {
       return true;
+    }
   }
   return Helper.libcall(MI, LocObserver) != LegalizerHelper::UnableToLegalize;
 }

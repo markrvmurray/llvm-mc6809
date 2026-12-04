@@ -1494,6 +1494,17 @@ class MC6809MultiplyD : MC6809LogicalInstr {
 
 def MUL_D : MC6809MultiplyD;
 
+// The 6309's MULD by a constant, in the same style: the selector copies the
+// factor into $ad before it and the low half of the product out of $aw
+// after it. MULD writes all of Q and clears V and C. The expansion only
+// changes the opcode, to MULDi16, whose registers these are.
+def MULD_Imm : MC6809LogicalInstr {
+  dag InOperandList = (ins i16imm:$val);
+  let Uses = [AD];
+  let Defs = [NZ, N, Z, V, C, AA, AB, AD, AE, AF, AW, AQ];
+  let Predicates = [IsHD6309];
+}
+
 // --- 16-bit multiply pseudo-instructions (6309 only) ---
 
 // Bug #161 round 14: widen $dst from AWc to ACC16 so back-to-back
