@@ -2287,6 +2287,26 @@ skip_globalvalue_fold:
     return true;
   }
 
+  // The 6309's DIVQ by a constant: the dividend's halves into D and W, the
+  // quotient out of W and the remainder out of D.
+  if (MI.getOpcode() == MC6809::G_DIVQ_IMM) {
+    Register Quot = MI.getOperand(0).getReg(), Rem = MI.getOperand(1).getReg(), Hi = MI.getOperand(2).getReg(), Lo = MI.getOperand(3).getReg();
+    std::optional<int64_t> K = getIConstantVRegSExtVal(MI.getOperand(4).getReg(), *MRI);
+    if (!K)
+      return false;
+    for (Register R : {Quot, Rem, Hi, Lo})
+      if (!MRI->getRegClassOrNull(R))
+        MRI->setRegClass(R, &MC6809::ACC16RegClass);
+    MachineIRBuilder Builder(MI);
+    Builder.buildCopy(Register(MC6809::AD), Hi);
+    Builder.buildCopy(Register(MC6809::AW), Lo);
+    Builder.buildInstr(MC6809::DIVQ_Imm).addImm(*K & 0xffff);
+    Builder.buildCopy(Quot, Register(MC6809::AW));
+    Builder.buildCopy(Rem, Register(MC6809::AD));
+    MI.eraseFromParent();
+    return true;
+  }
+
   // On the 6309 a 16-bit multiply (the legalizer keeps them all) is MULD:
   // one factor into D, the other a constant or in a direct-page register,
   // the product's low half out of W.

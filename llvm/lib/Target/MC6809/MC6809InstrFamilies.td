@@ -1506,6 +1506,16 @@ def MULD_Imm : MC6809LogicalInstr {
   let Predicates = [IsHD6309];
 }
 
+// The 6309's DIVQ by a constant: Q (D:W) divided by the constant, the
+// quotient left in W and the remainder in D. The selector copies the
+// dividend's halves into D and W and the results out of them.
+def DIVQ_Imm : MC6809LogicalInstr {
+  dag InOperandList = (ins i16imm:$val);
+  let Uses = [AD, AW];
+  let Defs = [NZ, N, Z, V, C, AA, AB, AD, AE, AF, AW, AQ];
+  let Predicates = [IsHD6309];
+}
+
 // And by a variable: MULD reads its second factor only from memory, so it
 // is kept in a direct-page register (`muld <__rs0`). The allocator puts it
 // there, with a copy if it was elsewhere.

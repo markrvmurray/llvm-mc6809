@@ -50,3 +50,10 @@ def G_EXPAND_MUL : MC6809GenericInstruction {
   let OutOperandList = (outs type0:$dst);
   let InOperandList = (ins type1:$src1, type1:$src2);
 }
+
+// The 6309's DIVQ by a constant: the 32-bit dividend $hi:$lo divided by
+// $divisor, a constant, giving the 16-bit quotient and remainder.
+def G_DIVQ_IMM : MC6809GenericInstruction {
+  let OutOperandList = (outs type0:$quot, type0:$rem);
+  let InOperandList = (ins type0:$hi, type0:$lo, type0:$divisor);
+}

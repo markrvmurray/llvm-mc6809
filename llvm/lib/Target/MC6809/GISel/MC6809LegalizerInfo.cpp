@@ -306,7 +306,12 @@ MC6809LegalizerInfo::MC6809LegalizerInfo(const MC6809Subtarget &STI) : Subtarget
   getActionDefinitionsBuilder(G_UMULH).legalFor({S8}).lowerFor({S16, S32}).minScalar(0, S8);
   getActionDefinitionsBuilder(G_SMULH).lowerFor({S8, S16, S32}).minScalar(0, S8);
 
-  getActionDefinitionsBuilder({G_SDIV, G_UDIV, G_SREM, G_UREM}).libcallFor(LegalLibcallScalars).clampScalar(0, S16, S32);
+  // A 16-bit divide or remainder by a constant is DIVQ on the 6309 (see
+  // legalizeDivRem); the rest are calls.
+  if (IsHD6309)
+    getActionDefinitionsBuilder({G_SDIV, G_UDIV, G_SREM, G_UREM}).customFor({S16}).libcallFor(LegalLibcallScalars).clampScalar(0, S16, S32);
+  else
+    getActionDefinitionsBuilder({G_SDIV, G_UDIV, G_SREM, G_UREM}).libcallFor(LegalLibcallScalars).clampScalar(0, S16, S32);
 
   // Bitwise AND/OR/XOR: s8 and s16 legal on all targets.
   // On 6809, i16 pseudos expand post-RA into ANDA+ANDB byte pairs.
@@ -640,6 +645,11 @@ bool MC6809LegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &
     return legalizeBitwise(Helper, MRI, MI, LocObserver);
   case G_MUL:
     return legalizeMul(Helper, MRI, MI, LocObserver);
+  case G_SDIV:
+  case G_UDIV:
+  case G_SREM:
+  case G_UREM:
+    return legalizeDivRem(Helper, MRI, MI, LocObserver);
   case G_SEXT_INREG: {
     Register Dst = MI.getOperand(0).getReg();
     Register Src = MI.getOperand(1).getReg();
@@ -1513,6 +1523,37 @@ static bool mulByConstant(MachineIRBuilder &B, MachineRegisterInfo &MRI, Machine
   }
   Acc = Shl(Acc, Digits[0].first);
   B.buildCopy(MI.getOperand(0).getReg(), Acc);
+  MI.eraseFromParent();
+  return true;
+}
+
+// A 16-bit divide or remainder by a constant on the 6309 is DIVQ: the
+// dividend widened to 32 bits in Q (zero or its sign in D, itself in W),
+// divided by the constant, the quotient left in W and the remainder in D,
+// about 35 cycles against a call of several hundred. DIVQ truncates toward
+// zero and gives the remainder the dividend's sign, as C does. The quotient
+// cannot overflow for a divisor from 2 to 32767 (or, signed, from -32768 to
+// -2); others, and a variable divisor, which could be zero and make DIVQ
+// trap, stay calls.
+bool MC6809LegalizerInfo::legalizeDivRem(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI, LostDebugLocObserver &LocObserver) const {
+  MachineIRBuilder &B = Helper.MIRBuilder;
+  LLT S16 = LLT::scalar(16);
+  unsigned Opc = MI.getOpcode();
+  bool Signed = Opc == G_SDIV || Opc == G_SREM;
+  Register Dst = MI.getOperand(0).getReg(), X = MI.getOperand(1).getReg(), Y = MI.getOperand(2).getReg();
+  // A byte divide is widened first, its constant divisor extended with it.
+  std::optional<int64_t> K;
+  if (auto V = getIConstantVRegValWithLookThrough(Y, MRI))
+    K = Signed ? V->Value.getSExtValue() : int64_t(V->Value.getZExtValue() & 0xffff);
+  bool InRange = K && (Signed ? ((*K >= 2 && *K <= 32767) || (*K >= -32768 && *K <= -2)) : (*K >= 2 && *K <= 32767));
+  if (MRI.getType(Dst) != S16 || !InRange)
+    return Helper.libcall(MI, LocObserver) != LegalizerHelper::UnableToLegalize;
+  // The high half: zero, or the sign (the top of a 32-bit sign extension,
+  // which is SEXW).
+  Register Hi = Signed ? B.buildUnmerge(S16, B.buildSExt(LLT::scalar(32), X)).getReg(1) : B.buildConstant(S16, 0).getReg(0);
+  Register Quot = MRI.createGenericVirtualRegister(S16), Rem = MRI.createGenericVirtualRegister(S16);
+  B.buildInstr(MC6809::G_DIVQ_IMM, {Quot, Rem}, {Hi, X, B.buildConstant(S16, *K)});
+  B.buildCopy(Dst, (Opc == G_SDIV || Opc == G_UDIV) ? Quot : Rem);
   MI.eraseFromParent();
   return true;
 }
