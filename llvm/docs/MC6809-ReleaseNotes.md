@@ -111,6 +111,13 @@ tag with no section here is not published.
   edges reach (`if (next == r->tail) return false; ... return true;` as
   `return next != r->tail`), it was compared a second time and its 0/1
   built with another branch; it is now the constant each way in brings.
+* **A wide add or subtract reads its operand in the direct page.** On the
+  6809, a 32- or 64-bit add or subtract of a value kept in the compiler's
+  direct-page registers took each byte of it out into A or B, spilled it to
+  the stack and read it back. It now reads the bytes where they are:
+  `*a += *b` on 32 bits is `ldd 2,x ; addd <__rs1 ; std 2,x ; ldd ,x ; adcb
+  <__rs0lo ; adca <__rs0hi ; std ,x`, 14 instructions for 29 and no stack
+  frame. The 6809 C library at `-Os` is 1,157 bytes smaller for it.
 
 Measured on a sample of five of the bench's levels, against 1.1.0: the 6809
 C library at `-Os` is 6.3% smaller (151,188 to 141,713 bytes of text), and
