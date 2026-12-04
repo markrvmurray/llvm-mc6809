@@ -9,9 +9,11 @@
 // 16-bit signed and unsigned division and remainder.
 //
 // All routines: X = first arg, 2,S = second arg (after return addr).
-// Returns: X = result. Clobbers: D. Preserves: Y, U.
+// Returns: X = result. Clobbers: D. Preserves: Y, U (the 6809 path does not
+// touch them).
 //
-// Algorithm: restoring division (shift-and-subtract), 16 iterations.
+// Algorithm: restoring division (shift-and-subtract) in one shared,
+// unrolled core, .Ludivmod, at the end of the file.
 //
 // HD6309 (`__6309__`): the unsigned variants take a fast path when the
 // divisor fits in the signed-DIVD-safe range. Long-division by an
@@ -87,34 +89,12 @@ __udivhi3:
 
 .Lud_slow:
 #endif
-	pshs	y		// save callee-saved Y
-	.cfi_adjust_cfa_offset 2
-	.cfi_offset y, -4
-	// stack: [Y:2][ret:2][divisor:2]  offsets 0,2,4
-	tfr	x,d		// D = dividend (becomes quotient)
-	ldy	#0		// Y = remainder
-	ldx	#16		// loop counter
-.Lud_loop:
-	aslb			// shift quotient left
-	rola
-	exg	d,y		// D = remainder, Y = partial quotient
-	rolb			// shift carry (from dividend MSB) into remainder
-	rola
-	cmpd	4,s		// remainder >= divisor?
-	blo	.Lud_skip
-	subd	4,s		// remainder -= divisor
-	exg	d,y		// swap back: D = quotient, Y = remainder
-	orb	#1		// set quotient bit
-	bra	.Lud_next
-.Lud_skip:
-	exg	d,y		// swap back (quotient bit stays 0)
-.Lud_next:
-	leax	-1,x
-	bne	.Lud_loop
-	tfr	d,x		// X = quotient
-	puls	y
-	.cfi_adjust_cfa_offset -2
-	.cfi_restore y
+	ldd	2,s		// [divisor][dividend] for the core
+	pshs	d
+	pshs	x
+	lbsr	.Ludivmod
+	puls	x		// X = quotient
+	leas	2,s
 	rts
 	.cfi_endproc
 
@@ -166,33 +146,12 @@ __umodhi3:
 
 .Lum_slow:
 #endif
-	pshs	y
-	.cfi_adjust_cfa_offset 2
-	.cfi_offset y, -4
-	tfr	x,d
-	ldy	#0
-	ldx	#16
-.Lum_loop:
-	aslb
-	rola
-	exg	d,y
-	rolb
-	rola
-	cmpd	4,s
-	blo	.Lum_skip
-	subd	4,s
-	exg	d,y
-	orb	#1
-	bra	.Lum_next
-.Lum_skip:
-	exg	d,y
-.Lum_next:
-	leax	-1,x
-	bne	.Lum_loop
-	tfr	y,x		// X = remainder (not quotient)
-	puls	y
-	.cfi_adjust_cfa_offset -2
-	.cfi_restore y
+	ldd	2,s
+	pshs	d
+	pshs	x
+	lbsr	.Ludivmod
+	leas	4,s
+	tfr	d,x		// X = remainder
 	rts
 	.cfi_endproc
 
@@ -291,71 +250,32 @@ __divhi3:
 
 .Lsd6_slow:
 #endif
-	pshs	y
-	.cfi_adjust_cfa_offset 2
-	.cfi_offset y, -4
-	// [Y:2][ret:2][b:2]  offsets 0,2,4
-	// Determine result sign: XOR high bytes of a and b
-	tfr	x,d		// D = a
-	eora	4,s		// A.7 = sign(a) XOR sign(b)
-	pshs	a		// save sign flag
-	.cfi_adjust_cfa_offset 1
-	// [sign:1][Y:2][ret:2][b:2]  offsets 0,1,3,5
-	// Make a positive
-	tfr	x,d		// D = a (tfr does NOT set flags)
-	tsta			// test high byte for sign
-	bpl	.Lsd_a_pos
-	coma			// negate D (two's complement)
-	comb
-	addd	#1
-.Lsd_a_pos:
-	pshs	d		// save |a|
-	.cfi_adjust_cfa_offset 2
-	// [|a|:2][sign:1][Y:2][ret:2][b:2]  offsets 0,2,3,5,7
-	// Make b positive
-	ldd	7,s		// load b
-	bpl	.Lsd_b_pos
+	// |a| / |b|, the quotient negated when the signs differ.
+	tfr	x,d
+	eora	2,s		// A bit 7 = sign(a) XOR sign(b)
+	pshs	a
+	ldd	3,s		// b
+	bpl	1f
 	coma
 	comb
 	addd	#1
-	std	7,s		// store |b| back
-.Lsd_b_pos:
-	// Unsigned division: |a| / |b|
-	puls	d		// D = |a|
-	.cfi_adjust_cfa_offset -2
-	// [sign:1][Y:2][ret:2][|b|:2]  offsets 0,1,3,5
-	ldy	#0
-	ldx	#16
-.Lsd_loop:
-	aslb
-	rola
-	exg	d,y
-	rolb
-	rola
-	cmpd	5,s		// compare with |b|
-	blo	.Lsd_skip
-	subd	5,s
-	exg	d,y
-	orb	#1
-	bra	.Lsd_next
-.Lsd_skip:
-	exg	d,y
-.Lsd_next:
-	leax	-1,x
-	bne	.Lsd_loop
-	// D = quotient -- fix sign if needed
-	tst	,s		// check sign flag (bit 7)
-	bpl	.Lsd_pos
-	coma			// negate quotient
+1:	pshs	d		// [|b|][sign]
+	tfr	x,d
+	tsta
+	bpl	2f
+	coma
 	comb
 	addd	#1
-.Lsd_pos:
-	tfr	d,x		// X = signed quotient
-	leas	1,s		// drop sign byte
-	.cfi_adjust_cfa_offset -1
-	puls	y
-	.cfi_adjust_cfa_offset -2
-	.cfi_restore y
+2:	pshs	d		// [|a|][|b|][sign]
+	lbsr	.Ludivmod
+	puls	d		// D = |quotient|
+	leas	2,s
+	tst	,s+		// the sign
+	bpl	3f
+	coma
+	comb
+	addd	#1
+3:	tfr	d,x
 	rts
 	.cfi_endproc
 
@@ -436,70 +356,240 @@ __modhi3:
 
 .Lsm6_slow:
 #endif
-	pshs	y
-	.cfi_adjust_cfa_offset 2
-	.cfi_offset y, -4
-	// [Y:2][ret:2][b:2]
-	// Save sign of a (remainder follows dividend sign)
+	// |a| % |b|, negated when a is negative (the remainder takes the
+	// dividend's sign).
 	tfr	x,d
-	pshs	a		// save sign of a
-	.cfi_adjust_cfa_offset 1
-	// [asign:1][Y:2][ret:2][b:2]  offsets 0,1,3,5
-	// Make a positive
-	tfr	x,d		// D = a (tfr does NOT set flags)
-	tsta			// test high byte for sign
-	bpl	.Lsm_a_pos
+	pshs	a		// sign(a)
+	ldd	3,s		// b
+	bpl	1f
 	coma
 	comb
 	addd	#1
-.Lsm_a_pos:
-	pshs	d		// save |a|
-	.cfi_adjust_cfa_offset 2
-	// [|a|:2][asign:1][Y:2][ret:2][b:2]  offsets 0,2,3,5,7
-	// Make b positive
-	ldd	7,s
-	bpl	.Lsm_b_pos
+1:	pshs	d		// [|b|][sign]
+	tfr	x,d
+	tsta
+	bpl	2f
 	coma
 	comb
 	addd	#1
-	std	7,s
-.Lsm_b_pos:
-	// Unsigned division to get remainder
-	puls	d		// D = |a|
-	.cfi_adjust_cfa_offset -2
-	// [asign:1][Y:2][ret:2][|b|:2]  offsets 0,1,3,5
-	ldy	#0
-	ldx	#16
-.Lsm_loop:
-	aslb
-	rola
-	exg	d,y
-	rolb
-	rola
-	cmpd	5,s
-	blo	.Lsm_skip
-	subd	5,s
-	exg	d,y
-	orb	#1
-	bra	.Lsm_next
-.Lsm_skip:
-	exg	d,y
-.Lsm_next:
-	leax	-1,x
-	bne	.Lsm_loop
-	// Y = remainder -- fix sign
-	tfr	y,d
-	tst	,s		// check sign of original a
-	bpl	.Lsm_pos
+2:	pshs	d		// [|a|][|b|][sign]
+	lbsr	.Ludivmod	// D = |remainder|
+	leas	4,s
+	tst	,s+
+	bpl	3f
 	coma
 	comb
 	addd	#1
-.Lsm_pos:
-	tfr	d,x		// X = signed remainder
-	leas	1,s		// drop sign byte
-	.cfi_adjust_cfa_offset -1
-	puls	y
-	.cfi_adjust_cfa_offset -2
-	.cfi_restore y
+3:	tfr	d,x
 	rts
 	.cfi_endproc
+
+// ============================================================
+// Unsigned 16-bit division core (MC6809).
+// Frame on entry: 0,s = return, 2,s = dividend (becomes the quotient),
+// 4,s = divisor. Returns the quotient at 2,s and the remainder in D.
+// Clobbers D and CC only.
+//
+// Restoring division, fully unrolled: the remainder stays in D and the
+// quotient is shifted in memory, so there is no counter and no EXG
+// (the old loop spent 16 of its ~50 cycles a step exchanging D and Y).
+// About 33 cycles a step instead of 50.
+//
+// When the divisor is 256 or more, or the dividend under 256, the first
+// eight steps can only give zero quotient bits and leave the dividend's
+// high byte as the remainder, so they are skipped. A divisor of 32768 or
+// more gives a quotient of 0 or 1, found with one compare; below that the
+// remainder stays under 32768, and shifted left it still fits in 16 bits.
+// A zero divisor (undefined) gives a quotient of 0xFFFF.
+// ============================================================
+	.type	.Ludivmod,@function
+.Ludivmod:
+	ldd	4,s
+	bmi	.Lcore_big	// divisor >= 32768
+	tsta
+	bne	.Lcore_half	// divisor >= 256: the quotient fits in a byte
+	clra
+	clrb
+	tst	2,s
+	bne	.Lcore_it1	// dividend >= 256: all sixteen steps
+.Lcore_half:
+	clra
+	ldb	2,s		// remainder = the dividend's high byte
+	pshs	b
+	ldb	4,s		// (the dividend's low byte, at 3,s before the push)
+	stb	3,s		// quotient = low byte << 8
+	clr	4,s
+	puls	b
+	lbra	.Lcore_it9
+.Lcore_big:
+	ldd	2,s
+	clr	2,s		// quotient 0...
+	clr	3,s
+	cmpd	4,s
+	blo	.Lcore_ret	// ...remainder = dividend
+	subd	4,s
+	inc	3,s		// ...or 1, remainder = dividend - divisor
+.Lcore_ret:
+	rts
+.Lcore_it1:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb1
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb1:
+.Lcore_it2:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb2
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb2:
+.Lcore_it3:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb3
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb3:
+.Lcore_it4:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb4
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb4:
+.Lcore_it5:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb5
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb5:
+.Lcore_it6:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb6
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb6:
+.Lcore_it7:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb7
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb7:
+.Lcore_it8:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb8
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb8:
+.Lcore_it9:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb9
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb9:
+.Lcore_it10:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb10
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb10:
+.Lcore_it11:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb11
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb11:
+.Lcore_it12:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb12
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb12:
+.Lcore_it13:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb13
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb13:
+.Lcore_it14:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb14
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb14:
+.Lcore_it15:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb15
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb15:
+.Lcore_it16:
+	lsl	3,s		// shift the quotient (the dividend's bits) left...
+	rol	2,s
+	rolb			// ...and its top bit into the remainder
+	rola
+	cmpd	4,s		// remainder >= divisor?
+	blo	.Lcore_nb16
+	subd	4,s
+	inc	3,s		// quotient bit
+.Lcore_nb16:
+	rts
+	.size	.Ludivmod, .-.Ludivmod
