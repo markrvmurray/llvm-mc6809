@@ -44,6 +44,7 @@
 STATISTIC(NumCompareZeroElided, "Redundant compares with zero removed");
 STATISTIC(NumCompareZeroShortened, "Compares with zero replaced by a shorter test");
 STATISTIC(NumStepsSunk, "Register steps moved down to the test of their register");
+STATISTIC(NumConstantResultsInPlace, "Shared result transfers removed, each constant loaded where it is returned");
 STATISTIC(NumCarryAsValue, "Carry tests made into a 0/1 byte without branches");
 STATISTIC(NumImmediateOpsShortened, "Byte operations with a constant replaced by an inherent one or removed");
 STATISTIC(NumPullPushElided, "puls r; pshs r pairs removed where r is rewritten next");
@@ -91,6 +92,7 @@ public:
   bool shortenCompareZero(MachineBasicBlock &MBB) const;
   bool shortenImmediateOps(MachineBasicBlock &MBB) const;
   bool carryAsValue(MachineFunction &MF) const;
+  bool constantResultInPlace(MachineFunction &MF) const;
   bool fuseBytePairs(MachineBasicBlock &MBB) const;
   bool elideRedundantLoad(MachineBasicBlock &MBB) const;
   bool elideDeadDPStore(MachineBasicBlock &MBB) const;
@@ -128,6 +130,7 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
   // Once more, for the constants the block passes moved.
   Changed |= elideKnownConstants(MF);
   Changed |= carryAsValue(MF);
+  Changed |= constantResultInPlace(MF);
   // Last, so that everything above sees a compare with zero as one.
   for (MachineBasicBlock &MBB : MF) {
     Changed |= shortenImmediateOps(MBB);
@@ -2479,6 +2482,128 @@ static Register constantLoadReg(const MachineInstr &MI) {
   auto L = constantLoadOf(MI);
   return L ? L->Reg : Register();
 }
+
+// A result that is a constant on every way into a shared block is loaded
+// into D on each way and moved at the block's start:
+//
+//     L1: clra ; clrb ; bra L3
+//     L2: ldd #12
+//     L3: tfr d,x ; leas 10,s ; puls y,u,pc
+//
+// Each way can load its constant where the result goes (`ldx #0`, `ldx #12`)
+// and the transfer goes: two bytes and six cycles less on every path, and a
+// byte more for each `clra ; clrb` that becomes a three-byte load. Taken when
+// every predecessor ends in such a load and goes only to the block, nothing
+// after the load reads D, the result register or the flags, D is dead after
+// the transfer, and the bytes do not grow.
+bool MC6809LateOptimization::constantResultInPlace(MachineFunction &MF) const {
+  const auto &STI = MF.getSubtarget<MC6809Subtarget>();
+  const TargetInstrInfo &TII = *STI.getInstrInfo();
+  const TargetRegisterInfo &TRI = *STI.getRegisterInfo();
+  const MachineRegisterInfo &MRI = MF.getRegInfo();
+  bool Changed = false;
+  auto IsFlag = [](Register R) { return R == MC6809::NZ || R == MC6809::N || R == MC6809::Z || R == MC6809::V || R == MC6809::C || R == MC6809::CC; };
+  auto Size = [&](const MachineInstr &MI) { return TII.getInstSizeInBytes(MI); };
+  for (MachineBasicBlock &J : MF) {
+    if (&J == &MF.front() || J.pred_empty() || J.isEHPad() || J.hasAddressTaken())
+      continue;
+    auto TfrIt = J.getFirstNonDebugInstr();
+    if (TfrIt == J.end() || TfrIt->getOpcode() != MC6809::TFRp || TfrIt->getOperand(1).getReg() != MC6809::AD)
+      continue;
+    Register R = TfrIt->getOperand(0).getReg();
+    unsigned LoadOpc;
+    switch (R) {
+    case MC6809::IX: LoadOpc = MC6809::LDXi16; break;
+    case MC6809::IY: LoadOpc = MC6809::LDYi16; break;
+    case MC6809::SU: LoadOpc = MC6809::LDUi16; break;
+    case MC6809::AW: LoadOpc = MC6809::LDWi16; break;
+    default: continue;
+    }
+    // D and the flags dead after the transfer.
+    LivePhysRegs Live(TRI);
+    Live.addLiveOuts(J);
+    for (MachineInstr &MI : reverse(J))
+      if (&MI != &*TfrIt)
+        Live.stepBackward(MI);
+      else
+        break;
+    if (!Live.available(MRI, MC6809::AD) || !Live.available(MRI, MC6809::N) || !Live.available(MRI, MC6809::Z) || !Live.available(MRI, MC6809::V) || !Live.available(MRI, MC6809::C))
+      continue;
+    if (MF.getJumpTableInfo() && any_of(MF.getJumpTableInfo()->getJumpTables(), [&](const MachineJumpTableEntry &E) { return is_contained(E.MBBs, &J); }))
+      continue;
+    // Each way in: the instructions that put a constant in D, and the value.
+    struct Way {
+      MachineBasicBlock *P;
+      SmallVector<MachineInstr *, 2> Loads;
+      uint32_t Value;
+    };
+    SmallVector<Way, 4> Ways;
+    bool All = true;
+    int Bytes = -int(Size(*TfrIt));
+    for (MachineBasicBlock *P : J.predecessors()) {
+      Way W{P, {}, 0};
+      std::optional<uint32_t> Hi, Lo;
+      bool OK = P->succ_size() == 1;
+      for (auto It = P->getFirstTerminator(); OK && It != P->begin() && !(Hi && Lo);) {
+        MachineInstr &MI = *--It;
+        if (MI.isDebugInstr())
+          continue;
+        auto L = constantLoadOf(MI);
+        if (L && (L->Reg == MC6809::AD || L->Reg == MC6809::AA || L->Reg == MC6809::AB)) {
+          if (L->Reg == MC6809::AD) {
+            if (!Hi)
+              Hi = (L->Value >> 8) & 0xff;
+            if (!Lo)
+              Lo = L->Value & 0xff;
+          } else if (L->Reg == MC6809::AA) {
+            if (!Hi)
+              Hi = L->Value & 0xff;
+          } else if (!Lo) {
+            Lo = L->Value & 0xff;
+          }
+          W.Loads.push_back(&MI);
+          continue;
+        }
+        // Between the loads and the end: nothing that reads or writes D or
+        // the result register, reads the flags, or calls.
+        if (MI.isCall() || MI.isInlineAsm() || any_of(MI.operands(), [&](const MachineOperand &MO) {
+              return MO.isRegMask() || (MO.isReg() && MO.getReg() && (TRI.regsOverlap(MO.getReg(), MC6809::AD) || TRI.regsOverlap(MO.getReg(), R) || (MO.isUse() && IsFlag(MO.getReg()))));
+            }))
+          OK = false;
+      }
+      if (!OK || !Hi || !Lo) {
+        All = false;
+        break;
+      }
+      W.Value = (*Hi << 8) | *Lo;
+      for (MachineInstr *L : W.Loads)
+        Bytes -= Size(*L);
+      Bytes += (R == MC6809::AW && W.Value == 0) ? 2 : (R == MC6809::IY || R == MC6809::AW) ? 4 : 3;
+      Ways.push_back(W);
+    }
+    if (!All || Ways.empty() || Bytes > 0)
+      continue;
+    for (Way &W : Ways) {
+      MachineInstr *Last = W.Loads.front(); // the latest, found first
+      const DebugLoc DL = Last->getDebugLoc();
+      if (R == MC6809::AW && W.Value == 0)
+        BuildMI(*W.P, Last->getIterator(), DL, TII.get(MC6809::CLRWa));
+      else
+        BuildMI(*W.P, Last->getIterator(), DL, TII.get(LoadOpc)).addImm(int16_t(W.Value));
+      for (MachineInstr *L : W.Loads)
+        L->eraseFromParent();
+    }
+    TfrIt->eraseFromParent();
+    J.removeLiveIn(MC6809::AD);
+    J.removeLiveIn(MC6809::AA);
+    J.removeLiveIn(MC6809::AB);
+    J.addLiveIn(R);
+    ++NumConstantResultsInPlace;
+    Changed = true;
+  }
+  return Changed;
+}
+
 
 // The followed registers MI writes, as a mask. An index register is written
 // by anything that defines it. An accumulator byte needs more care, because

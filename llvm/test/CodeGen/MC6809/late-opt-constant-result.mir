@@ -1,0 +1,91 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# A result that is a constant on every way into a shared return block was
+# loaded into D on each way and moved to X at the block's start. Each way
+# now loads its constant into X, and the transfer goes.
+
+# CHECK-LABEL: name: all_constant
+# CHECK:      bb.1:
+# CHECK:        LDXi16 0
+# CHECK-NEXT:   BRAb %bb.3
+# CHECK:      bb.2:
+# CHECK:        LDXi16 12
+# CHECK:      bb.3:
+# CHECK-NOT:    TFRp
+# CHECK:        RTSr
+---
+name: all_constant
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+  bb.1:
+    successors: %bb.3
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    BRAb %bb.3
+  bb.2:
+    successors: %bb.3
+    LDDi16 12, implicit-def $ad, implicit-def $aa, implicit-def $ab, implicit-def $aq, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+  bb.3:
+    liveins: $ad
+    $ix = TFRp $ad
+    RTSr implicit $ix
+...
+
+# One way in brings a computed value: the transfer stays.
+# CHECK-LABEL: name: one_not_constant
+# CHECK:      bb.3:
+# CHECK:        $ix = TFRp $ad
+---
+name: one_not_constant
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab, $iy
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+  bb.1:
+    successors: %bb.3
+    liveins: $iy
+    $ad = TFRp $iy
+    BRAb %bb.3
+  bb.2:
+    successors: %bb.3
+    LDDi16 12, implicit-def $ad, implicit-def $aa, implicit-def $ab, implicit-def $aq, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+  bb.3:
+    liveins: $ad
+    $ix = TFRp $ad
+    RTSr implicit $ix
+...
+
+# D is still wanted after the transfer: the transfer stays.
+# CHECK-LABEL: name: d_still_live
+# CHECK:      bb.3:
+# CHECK:        $ix = TFRp $ad
+---
+name: d_still_live
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+  bb.1:
+    successors: %bb.3
+    CLRAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    BRAb %bb.3
+  bb.2:
+    successors: %bb.3
+    LDDi16 12, implicit-def $ad, implicit-def $aa, implicit-def $ab, implicit-def $aq, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+  bb.3:
+    liveins: $ad
+    $ix = TFRp $ad
+    RTSr implicit $ix, implicit $ad
+...
