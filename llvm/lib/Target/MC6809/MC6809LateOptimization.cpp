@@ -261,6 +261,57 @@ bool MC6809LateOptimization::elidePullPush(MachineBasicBlock &MBB) const {
   return Changed;
 }
 
+namespace {
+// What the code after an instruction does with the flags it leaves.
+struct FlagUse {
+  // The flags something tests before anything sets them again: for a
+  // conditional branch, the ones its condition tests.
+  unsigned Tested = 0;
+  // Those, and the flags an instruction lists as read without testing them
+  // (`bmi` lists Z and V beside N). They need not hold the right value, but
+  // must have been set by something.
+  unsigned Named = 0;
+};
+const std::pair<MCRegister, unsigned> FlagRegs[] = {{MC6809::N, MC6809CC::FlagN}, {MC6809::Z, MC6809CC::FlagZ}, {MC6809::V, MC6809CC::FlagV}, {MC6809::C, MC6809CC::FlagC}};
+} // namespace
+
+static FlagUse flagUseAfter(MachineBasicBlock &MBB, MachineInstr &MI, const TargetRegisterInfo &TRI) {
+  FlagUse Use;
+  unsigned Pending = MC6809CC::FlagsAll;
+  for (auto It = std::next(MI.getIterator()); It != MBB.end() && Pending; ++It) {
+    if (It->isDebugInstr())
+      continue;
+    unsigned Reads = 0, Writes = 0;
+    for (auto [Reg, Bit] : FlagRegs) {
+      if (It->readsRegister(Reg, &TRI))
+        Reads |= Bit;
+      if (It->modifiesRegister(Reg, &TRI))
+        Writes |= Bit;
+    }
+    Use.Named |= Reads & Pending;
+    if (It->isConditionalBranch() && It->getNumExplicitOperands() && It->getOperand(0).isImm())
+      Reads &= MC6809CC::flagsTested(It->getOperand(0).getImm());
+    Use.Tested |= Reads & Pending;
+    // Nothing survives a call.
+    Pending &= It->isCall() ? 0 : ~Writes;
+  }
+  if (Pending) {
+    LivePhysRegs LiveOut(TRI);
+    LiveOut.addLiveOuts(MBB);
+    for (auto [Reg, Bit] : FlagRegs) {
+      if (!(Pending & Bit))
+        continue;
+      for (MCRegAliasIterator AI(Reg, &TRI, /*IncludeSelf=*/true); AI.isValid(); ++AI)
+        if (LiveOut.contains(*AI)) {
+          Use.Tested |= Bit;
+          Use.Named |= Bit;
+          break;
+        }
+    }
+  }
+  return Use;
+}
+
 // A byte loaded, changed and stored back to the same place, with the
 // accumulator dead after, is one memory operation:
 //     ldb 4,x ; andb #$f0 ; stb 4,x   ->   aim #$f0,4,x     (6309: and/or/eor)
@@ -276,7 +327,7 @@ bool MC6809LateOptimization::foldMemoryRMW(MachineBasicBlock &MBB) const {
   bool Is6309 = MF.getSubtarget<MC6809Subtarget>().has6309();
   if (!MF.getRegInfo().tracksLiveness())
     return false;
-  enum class Op { None, And, Or, Eor, Inc, Dec };
+  enum class Op { None, And, Or, Eor, Inc, Dec, Rol, Ror, Asl, Asr, Lsr, Neg, Com };
   // The access's form: indexed (with its IdxForm), direct page or extended.
   enum class Kind { None, Idx, Dir, Ext };
   auto Access = [&](const MachineInstr &MI, bool Store, Register &R, MC6809::IdxForm &F) {
@@ -325,6 +376,20 @@ bool MC6809LateOptimization::foldMemoryRMW(MachineBasicBlock &MBB) const {
       SetsC = true;
       return Op::Dec;
     }
+    if (O == (A ? MC6809::ROLAa : MC6809::ROLBa))
+      return Op::Rol;
+    if (O == (A ? MC6809::RORAa : MC6809::RORBa))
+      return Op::Ror;
+    if (O == (A ? MC6809::ASLAa : MC6809::ASLBa))
+      return Op::Asl;
+    if (O == (A ? MC6809::ASRAa : MC6809::ASRBa))
+      return Op::Asr;
+    if (O == (A ? MC6809::LSRAa : MC6809::LSRBa))
+      return Op::Lsr;
+    if (O == (A ? MC6809::NEGAa : MC6809::NEGBa))
+      return Op::Neg;
+    if (O == (A ? MC6809::COMAa : MC6809::COMBa))
+      return Op::Com;
     if (!Is6309 || !MI.getOperand(0).isImm())
       return Op::None;
     Imm = MI.getOperand(0).getImm();
@@ -390,15 +455,29 @@ bool MC6809LateOptimization::foldMemoryRMW(MachineBasicBlock &MBB) const {
     auto After = std::next(SIt);
     if (ReadLater(After, R) || (SetsC && ReadLater(After, MC6809::C)))
       continue;
-    unsigned NewOpc = 0;
+    // The store set V clear; the memory form leaves V as the operation
+    // makes it (N xor C after a rotate or shift left, overflow after an
+    // increment, and so on). So V must not be read afterwards.
+    if (flagUseAfter(MBB, St, TRI).Named & MC6809CC::FlagV)
+      continue;
+    struct Forms {
+      Op O;
+      unsigned Idx, Dir, Ext;
+    };
+    static const Forms Table[] = {
+        {Op::And, MC6809::AIMii_o0, MC6809::AIMid, MC6809::AIMie}, {Op::Or, MC6809::OIMii_o0, MC6809::OIMid, MC6809::OIMie},
+        {Op::Eor, MC6809::EIMii_o0, MC6809::EIMid, MC6809::EIMie}, {Op::Inc, MC6809::INCi_o0, MC6809::INCd, MC6809::INCe},
+        {Op::Dec, MC6809::DECi_o0, MC6809::DECd, MC6809::DECe},    {Op::Rol, MC6809::ROLi_o0, MC6809::ROLd, MC6809::ROLe},
+        {Op::Ror, MC6809::RORi_o0, MC6809::RORd, MC6809::RORe},    {Op::Asl, MC6809::ASLi_o0, MC6809::ASLd, MC6809::ASLe},
+        {Op::Asr, MC6809::ASRi_o0, MC6809::ASRd, MC6809::ASRe},    {Op::Lsr, MC6809::LSRi_o0, MC6809::LSRd, MC6809::LSRe},
+        {Op::Neg, MC6809::NEGi_o0, MC6809::NEGd, MC6809::NEGe},    {Op::Com, MC6809::COMi_o0, MC6809::COMd, MC6809::COMe},
+    };
+    const Forms *F = nullptr;
+    for (const Forms &Each : Table)
+      if (Each.O == O)
+        F = &Each;
+    unsigned NewOpc = !F ? 0 : K == Kind::Idx ? MC6809InstrInfo::getIdxSibling(F->Idx, LF) : K == Kind::Dir ? F->Dir : F->Ext;
     bool HasImm = O == Op::And || O == Op::Or || O == Op::Eor;
-    unsigned IdxBase = O == Op::And ? MC6809::AIMii_o0 : O == Op::Or ? MC6809::OIMii_o0 : O == Op::Eor ? MC6809::EIMii_o0 : O == Op::Inc ? MC6809::INCi_o0 : MC6809::DECi_o0;
-    if (K == Kind::Idx)
-      NewOpc = MC6809InstrInfo::getIdxSibling(IdxBase, LF);
-    else if (K == Kind::Dir)
-      NewOpc = O == Op::And ? MC6809::AIMid : O == Op::Or ? MC6809::OIMid : O == Op::Eor ? MC6809::EIMid : O == Op::Inc ? MC6809::INCd : MC6809::DECd;
-    else
-      NewOpc = O == Op::And ? MC6809::AIMie : O == Op::Or ? MC6809::OIMie : O == Op::Eor ? MC6809::EIMie : O == Op::Inc ? MC6809::INCe : MC6809::DECe;
     if (!NewOpc)
       continue;
     MachineInstrBuilder New = BuildMI(MBB, St, St.getDebugLoc(), TII.get(NewOpc));
@@ -851,56 +930,6 @@ static bool flagDeadAfter(MachineBasicBlock &MBB, MachineInstr &MI, Register F, 
 static Register constantLoadReg(const MachineInstr &MI);
 static bool accumulatorDeadAfter(const MachineBasicBlock &MBB, MachineBasicBlock::const_iterator From, const TargetRegisterInfo &TRI, bool TrustLiveOuts = false);
 
-namespace {
-// What the code after an instruction does with the flags it leaves.
-struct FlagUse {
-  // The flags something tests before anything sets them again: for a
-  // conditional branch, the ones its condition tests.
-  unsigned Tested = 0;
-  // Those, and the flags an instruction lists as read without testing them
-  // (`bmi` lists Z and V beside N). They need not hold the right value, but
-  // must have been set by something.
-  unsigned Named = 0;
-};
-const std::pair<MCRegister, unsigned> FlagRegs[] = {{MC6809::N, MC6809CC::FlagN}, {MC6809::Z, MC6809CC::FlagZ}, {MC6809::V, MC6809CC::FlagV}, {MC6809::C, MC6809CC::FlagC}};
-} // namespace
-
-static FlagUse flagUseAfter(MachineBasicBlock &MBB, MachineInstr &MI, const TargetRegisterInfo &TRI) {
-  FlagUse Use;
-  unsigned Pending = MC6809CC::FlagsAll;
-  for (auto It = std::next(MI.getIterator()); It != MBB.end() && Pending; ++It) {
-    if (It->isDebugInstr())
-      continue;
-    unsigned Reads = 0, Writes = 0;
-    for (auto [Reg, Bit] : FlagRegs) {
-      if (It->readsRegister(Reg, &TRI))
-        Reads |= Bit;
-      if (It->modifiesRegister(Reg, &TRI))
-        Writes |= Bit;
-    }
-    Use.Named |= Reads & Pending;
-    if (It->isConditionalBranch() && It->getNumExplicitOperands() && It->getOperand(0).isImm())
-      Reads &= MC6809CC::flagsTested(It->getOperand(0).getImm());
-    Use.Tested |= Reads & Pending;
-    // Nothing survives a call.
-    Pending &= It->isCall() ? 0 : ~Writes;
-  }
-  if (Pending) {
-    LivePhysRegs LiveOut(TRI);
-    LiveOut.addLiveOuts(MBB);
-    for (auto [Reg, Bit] : FlagRegs) {
-      if (!(Pending & Bit))
-        continue;
-      for (MCRegAliasIterator AI(Reg, &TRI, /*IncludeSelf=*/true); AI.isValid(); ++AI)
-        if (LiveOut.contains(*AI)) {
-          Use.Tested |= Bit;
-          Use.Named |= Bit;
-          break;
-        }
-    }
-  }
-  return Use;
-}
 
 // A 16-bit test of a byte that was widened with a zero:
 //

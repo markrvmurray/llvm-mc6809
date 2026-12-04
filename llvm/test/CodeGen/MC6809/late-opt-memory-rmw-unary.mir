@@ -1,0 +1,90 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# A byte loaded, shifted, rotated, negated or complemented in the accumulator
+# and stored back to the same place is one instruction on memory. The
+# memory form sets N, Z and C as the accumulator form and store did, but
+# where the store cleared V the memory form leaves V as the operation made
+# it, so V must not be read afterwards. The accumulator must be dead too.
+
+# CHECK-LABEL: name: rotate_left
+# CHECK:      ROLi_o5 4, $ss
+# CHECK-NEXT: RTSr
+---
+name: rotate_left
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ss, $c
+    LDBi_o5 4, $ss, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    ROLBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab, implicit $c
+    STBi_o5 4, $ss, implicit $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    RTSr
+...
+
+# CHECK-LABEL: name: rotate_right_carry_kept
+# CHECK:      RORi_o5 4, $ss
+# CHECK-NEXT: ROLi_o5 5, $ss
+---
+name: rotate_right_carry_kept
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ss, $c
+    LDBi_o5 4, $ss, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    RORBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $c, implicit $ab, implicit $c
+    STBi_o5 4, $ss, implicit $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    ROLi_o5 5, $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $c
+    RTSr
+...
+
+# CHECK-LABEL: name: negate
+# CHECK:      NEGi_o5 2, $ix
+---
+name: negate
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix
+    LDAi_o5 2, $ix, implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    NEGAa implicit-def $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $aa
+    STAi_o5 2, $ix, implicit $aa, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    RTSr
+...
+
+# The store left V clear and a signed branch reads it: no fold.
+# CHECK-LABEL: name: overflow_read_after
+# CHECK:      LDBi_o5 4, $ss
+# CHECK-NEXT: ASLBa
+# CHECK-NEXT: STBi_o5 4, $ss
+---
+name: overflow_read_after
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ss
+    LDBi_o5 4, $ss, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    ASLBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    STBi_o5 4, $ss, implicit $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    Bbc_NoC 13, %bb.2, implicit $n, implicit $z, implicit $v
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# The accumulator is read afterwards: no fold.
+# CHECK-LABEL: name: value_still_wanted
+# CHECK:      LDBi_o5 4, $ss
+# CHECK-NEXT: COMBa
+---
+name: value_still_wanted
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ss
+    LDBi_o5 4, $ss, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    COMBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    STBi_o5 4, $ss, implicit $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    RTSr implicit $ab
+...
