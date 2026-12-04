@@ -91,6 +91,17 @@ tag with no section here is not published.
   no more than 64, is now shifts and adds: `n * 10` is `((n << 2) + n) <<
   1`, about 25 cycles. On the 6309 any constant is one `muld`. Other 16-bit
   multiplies are still calls.
+* **Counted loops test the step's own flags.** A loop counter was stepped
+  at the top of the body and tested again at the bottom (`decb ; lda ,u+ ;
+  sta ,x+ ; tstb ; bne`). The step now sits next to the branch, which
+  reads its flags: `lda ,u+ ; sta ,x+ ; decb ; bne`. A 16-bit counter goes
+  in X or Y, whose `lea` sets Z, rather than U, whose `leau` sets no flags
+  and needed a `cmpu #0` each time round: `addd ,x++ ; leay -1,y ; bne`.
+* **U saved less often.** A 16-bit value that was only loaded, stored,
+  compared or stepped was put in U when X was taken, and U had to be saved
+  and restored, though D was free: `pshs u ; ldu 1,x ; leau 1,u ; stu 1,x ;
+  puls u,pc`. Such a value is now kept in D (`ldd 1,x ; addd #1 ; std 1,x ;
+  rts`), and 40 fewer functions in the 6809 C library save U.
 
 Measured on a sample of five of the bench's levels, against 1.1.0: the 6809
 C library at `-Os` is 6.3% smaller (151,188 to 141,713 bytes of text), and
