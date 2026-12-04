@@ -1535,11 +1535,14 @@ static bool mulByConstant(MachineIRBuilder &B, MachineRegisterInfo &MRI, Machine
 
 // The high 16 bits of a 16 x 16 product on the 6809, from the four byte
 // products MUL makes (A x B -> D), instead of a 32-bit multiply:
-//   hi = ah*bh + ((ah*bl + al*bh + (al*bl >> 8)) >> 8)
-// A byte of a constant factor that is zero drops its two products.
+//   s1 = ah*bl + (al*bl >> 8)        at most 65280: no carry
+//   s2 = s1 + al*bh                  carry c
+//   hi = ah*bh + (c : high byte of s2)
+// all in 16 bits, the last term put together from two bytes. A byte of a
+// constant factor that is zero drops its two products.
 bool MC6809LegalizerInfo::legalizeUMulH16(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI) const {
   MachineIRBuilder &B = Helper.MIRBuilder;
-  LLT S8 = LLT::scalar(8), S16 = LLT::scalar(16), S32 = LLT::scalar(32);
+  LLT S1 = LLT::scalar(1), S8 = LLT::scalar(8), S16 = LLT::scalar(16);
   if (MRI.getType(MI.getOperand(0).getReg()) != S16)
     return false;
   Register Dst = MI.getOperand(0).getReg();
@@ -1548,17 +1551,26 @@ bool MC6809LegalizerInfo::legalizeUMulH16(LegalizerHelper &Helper, MachineRegist
   std::optional<int64_t> K = getIConstantVRegSExtVal(MI.getOperand(2).getReg(), MRI);
   bool BLoZero = K && (*K & 0xff) == 0, BHiZero = K && ((*K >> 8) & 0xff) == 0;
   auto Mul = [&](unsigned I, unsigned J) { return B.buildInstr(MC6809::G_EXPAND_MUL, {S16}, {A.getReg(I), Bv.getReg(J)}).getReg(0); };
-  auto Eight16 = B.buildConstant(S16, 8);
-  Register Mid = B.buildConstant(S32, 0).getReg(0);
+  Register Zero8 = B.buildConstant(S8, 0).getReg(0);
+  // s1 = ah*bl + (al*bl >> 8): the high byte of al*bl, widened.
+  Register S1v;
   if (!BLoZero) {
-    Mid = B.buildAdd(S32, Mid, B.buildZExt(S32, B.buildLShr(S16, Mul(0, 0), Eight16))).getReg(0); // al*bl >> 8
-    Mid = B.buildAdd(S32, Mid, B.buildZExt(S32, Mul(1, 0))).getReg(0);                            // ah*bl
+    Register HiOfP0 = B.buildUnmerge(S8, Mul(0, 0)).getReg(1);
+    S1v = B.buildAdd(S16, Mul(1, 0), B.buildMergeLikeInstr(S16, {HiOfP0, Zero8})).getReg(0);
+  } else {
+    S1v = B.buildConstant(S16, 0).getReg(0);
   }
+  // s2 = s1 + al*bh, with its carry.
+  Register S2v = S1v, Carry8 = Zero8;
+  if (!BHiZero) {
+    auto Add = B.buildUAddo(S16, S1, S1v, Mul(0, 1));
+    S2v = Add.getReg(0);
+    Carry8 = B.buildZExt(S8, Add.getReg(1)).getReg(0);
+  }
+  // (c : high byte of s2), plus ah*bh.
+  Register Hi = B.buildMergeLikeInstr(S16, {B.buildUnmerge(S8, S2v).getReg(1), Carry8}).getReg(0);
   if (!BHiZero)
-    Mid = B.buildAdd(S32, Mid, B.buildZExt(S32, Mul(0, 1))).getReg(0); // al*bh
-  Register Hi = B.buildTrunc(S16, B.buildLShr(S32, Mid, B.buildConstant(S32, 8))).getReg(0);
-  if (!BHiZero)
-    Hi = B.buildAdd(S16, Hi, Mul(1, 1)).getReg(0); // ah*bh
+    Hi = B.buildAdd(S16, Hi, Mul(1, 1)).getReg(0);
   B.buildCopy(Dst, Hi);
   MI.eraseFromParent();
   return true;
