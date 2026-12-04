@@ -36,13 +36,14 @@ body: |
     RTSr implicit killed $ab
 ...
 
-# The compare reads B itself: B is not free across it, the diamond stays.
+# The compare reads B itself: B is not free across it, so the false load is
+# not hoisted. The diamond goes all the same: its value is the carry, and
+# `ldb #0 ; rolb` after the compare makes it without a branch.
 # CHECK-LABEL: name: compare_uses_b
 # CHECK:        CMPBi_o5 2, $ss
-# CHECK-NEXT:   Bbc_OnlyC 5, %bb.2
-# CHECK:      bb.1:
-# CHECK:        LDBi8 0
-# CHECK-NEXT:   BRAb %bb.3
+# CHECK-NEXT:   LDBi8 0
+# CHECK-NEXT:   ROLBa
+# CHECK-NOT:    Bbc
 ---
 name: compare_uses_b
 tracksRegLiveness: true

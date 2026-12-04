@@ -43,6 +43,7 @@
 
 STATISTIC(NumCompareZeroElided, "Redundant compares with zero removed");
 STATISTIC(NumCompareZeroShortened, "Compares with zero replaced by a shorter test");
+STATISTIC(NumCarryAsValue, "Carry tests made into a 0/1 byte without branches");
 STATISTIC(NumImmediateOpsShortened, "Byte operations with a constant replaced by an inherent one or removed");
 STATISTIC(NumPullPushElided, "puls r; pshs r pairs removed where r is rewritten next");
 STATISTIC(NumDPReloadsElided, "Redundant direct-page reloads removed");
@@ -87,6 +88,7 @@ public:
   bool elideCompareZero(MachineBasicBlock &MBB) const;
   bool shortenCompareZero(MachineBasicBlock &MBB) const;
   bool shortenImmediateOps(MachineBasicBlock &MBB) const;
+  bool carryAsValue(MachineFunction &MF) const;
   bool fuseBytePairs(MachineBasicBlock &MBB) const;
   bool elideRedundantLoad(MachineBasicBlock &MBB) const;
   bool elideDeadDPStore(MachineBasicBlock &MBB) const;
@@ -122,6 +124,7 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
   }
   // Once more, for the constants the block passes moved.
   Changed |= elideKnownConstants(MF);
+  Changed |= carryAsValue(MF);
   // Last, so that everything above sees a compare with zero as one.
   for (MachineBasicBlock &MBB : MF) {
     Changed |= shortenImmediateOps(MBB);
@@ -1208,6 +1211,129 @@ static bool testCopySource(MachineBasicBlock &MBB, MachineInstr &MI, bool Is6309
   if (CopyDead)
     Copy->eraseFromParent();
   return true;
+}
+
+// An unsigned comparison's result as a value is the carry, or its opposite.
+// The diamond that makes a 0/1 byte from it
+//
+//     cmpx 2,s ; blo .t ; clrb ; bra .j ; .t: ldb #1 ; .j:
+//
+// is `cmpx 2,s ; ldb #0 ; rolb` (LDB leaves the carry and ROLB takes it in),
+// and for the opposite, `ldb #1 ; sbcb #0`: four bytes or three less, and no
+// branch. Taken when both arms are those single loads into the same byte
+// register, each reached only from the head, and nothing at the join reads
+// the flags they leave (they differ: ROL sets the carry from bit 7, SBC from
+// the borrow).
+bool MC6809LateOptimization::carryAsValue(MachineFunction &MF) const {
+  const auto &STI = MF.getSubtarget<MC6809Subtarget>();
+  const TargetInstrInfo &TII = *STI.getInstrInfo();
+  bool Changed = false;
+  // A block that is one load of K into A or B, then optionally a jump or a
+  // return.
+  auto LoadOf = [](MachineBasicBlock &B, Register &R, int64_t &K, MachineBasicBlock *&Jump, MachineInstr *&Ret) {
+    Jump = nullptr;
+    Ret = nullptr;
+    MachineInstr *Load = nullptr;
+    for (MachineInstr &MI : B) {
+      if (MI.isDebugInstr())
+        continue;
+      if (!Load) {
+        Load = &MI;
+        continue;
+      }
+      if (Jump || Ret)
+        return false;
+      if (MI.isReturn() && MI.isTerminator()) {
+        Ret = &MI;
+        continue;
+      }
+      if (!MI.isUnconditionalBranch() || !MI.getOperand(0).isMBB())
+        return false;
+      Jump = MI.getOperand(0).getMBB();
+    }
+    if (!Load)
+      return false;
+    switch (Load->getOpcode()) {
+    case MC6809::CLRAa:
+      R = MC6809::AA, K = 0;
+      return true;
+    case MC6809::CLRBa:
+      R = MC6809::AB, K = 0;
+      return true;
+    case MC6809::LDAi8:
+    case MC6809::LDBi8:
+      if (!Load->getOperand(0).isImm())
+        return false;
+      R = Load->getOpcode() == MC6809::LDAi8 ? MC6809::AA : MC6809::AB;
+      K = Load->getOperand(0).getImm() & 0xff;
+      return true;
+    default:
+      return false;
+    }
+  };
+  for (auto HeadIt = MF.begin(); HeadIt != MF.end(); ++HeadIt) {
+    MachineBasicBlock &Head = *HeadIt; // the arms erased below come after it
+    auto BrIt = Head.getLastNonDebugInstr();
+    if (BrIt == Head.end() || !BrIt->isConditionalBranch() || !BrIt->getOperand(0).isImm() || !BrIt->getOperand(1).isMBB())
+      continue;
+    int64_t CC = BrIt->getOperand(0).getImm();
+    if (CC != MC6809CC::LO && CC != MC6809CC::HS)
+      continue;
+    MachineBasicBlock *Taken = BrIt->getOperand(1).getMBB();
+    MachineBasicBlock *Fall = Head.getNextNode();
+    if (!Fall || Fall == Taken || Head.succ_size() != 2 || !Head.isSuccessor(Fall) || Taken->pred_size() != 1 || Fall->pred_size() != 1)
+      continue;
+    Register RT, RF;
+    int64_t KT, KF;
+    MachineBasicBlock *JT, *JF;
+    MachineInstr *RetT, *RetF;
+    if (!LoadOf(*Taken, RT, KT, JT, RetT) || !LoadOf(*Fall, RF, KF, JF, RetF) || RT != RF || !((KT == 1 && KF == 0) || (KT == 0 && KF == 1)))
+      continue;
+    // Both arms return the same way (the value is the return value; the
+    // flags die with the function), or both end at the same join: by a
+    // jump, or by falling into it.
+    bool Returns = RetT && RetF && RetT->isIdenticalTo(*RetF) && Taken->succ_empty() && Fall->succ_empty();
+    MachineBasicBlock *Join = JF;
+    if (!Returns) {
+      if (!Join || Taken->succ_size() != 1 || Fall->succ_size() != 1 || *Fall->succ_begin() != Join || *Taken->succ_begin() != Join)
+        continue;
+      if (JT ? JT != Join : Taken->getNextNode() != Join)
+        continue;
+      if (Join->isLiveIn(MC6809::N) || Join->isLiveIn(MC6809::Z) || Join->isLiveIn(MC6809::V) || Join->isLiveIn(MC6809::C) || Join->isLiveIn(MC6809::NZ) || Join->isLiveIn(MC6809::CC))
+        continue;
+    }
+    // The value is 1 when the branch is taken if the taken arm loads 1.
+    // LO takes it on carry set, HS on carry clear.
+    bool OneOnCarry = (CC == MC6809CC::LO) == (KT == 1);
+    bool A = RT == MC6809::AA;
+    const DebugLoc DL = BrIt->getDebugLoc();
+    if (OneOnCarry) {
+      BuildMI(Head, BrIt, DL, TII.get(A ? MC6809::LDAi8 : MC6809::LDBi8)).addImm(0);
+      BuildMI(Head, BrIt, DL, TII.get(A ? MC6809::ROLAa : MC6809::ROLBa));
+    } else {
+      BuildMI(Head, BrIt, DL, TII.get(A ? MC6809::LDAi8 : MC6809::LDBi8)).addImm(1);
+      BuildMI(Head, BrIt, DL, TII.get(A ? MC6809::SBCAi8 : MC6809::SBCBi8)).addImm(0);
+    }
+    BrIt->eraseFromParent();
+    Head.removeSuccessor(Taken);
+    Head.removeSuccessor(Fall);
+    if (Returns) {
+      Head.insert(Head.end(), MF.CloneMachineInstr(RetF));
+    } else {
+      // Where the join is not next once the arms are gone, jump to it.
+      MachineInstr *Jump = &*Fall->getLastNonDebugInstr();
+      if (Taken->getNextNode() != Join || Fall->getNextNode() != Taken)
+        BuildMI(&Head, DL, TII.get(Jump->getOpcode())).addMBB(Join);
+      Head.addSuccessor(Join);
+      Taken->removeSuccessor(Join);
+      Fall->removeSuccessor(Join);
+    }
+    Taken->eraseFromParent();
+    Fall->eraseFromParent();
+    ++NumCarryAsValue;
+    Changed = true;
+  }
+  return Changed;
 }
 
 // A byte operation with a constant that an inherent instruction does in one
