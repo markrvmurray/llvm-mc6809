@@ -1481,6 +1481,54 @@ bool MC6809LegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &
 // unsigned product (subtract each factor from the high byte when the other
 // is negative) cost about 17 instructions at every site on the 6809, and on
 // the 6309 the call is a single MULD.
+// A 16-bit product with a constant factor, as shifts and adds: `n * 10` is
+// `((n << 2) + n) << 1`. The factor is written in non-adjacent form (digits
+// 1, 0 and -1, no two non-zero digits together), which needs the fewest
+// adds and subtracts, and the terms are taken from the top (Horner), so the
+// shifts add up to the position of the top digit and no more. Taken when
+// that is at most three digits and six places: about as long as the call it
+// replaces (12 bytes at the call site) and several times quicker than
+// __mulhi3's three MULs (about 25 cycles for `* 10` against 140). Larger
+// factors (100, 400) stay calls.
+static bool mulByConstant(MachineIRBuilder &B, MachineRegisterInfo &MRI, MachineInstr &MI) {
+  LLT S16 = LLT::scalar(16);
+  Register X = MI.getOperand(1).getReg();
+  std::optional<int64_t> K = getIConstantVRegSExtVal(MI.getOperand(2).getReg(), MRI);
+  if (!K) {
+    K = getIConstantVRegSExtVal(X, MRI);
+    X = MI.getOperand(2).getReg();
+  }
+  if (!K)
+    return false;
+  uint32_t U = uint32_t(*K) & 0xffff;
+  if (U == 0 || U == 1)
+    return false; // the combiner's
+  // Non-adjacent form, lowest digit first: (position, +1 or -1).
+  SmallVector<std::pair<unsigned, int>, 8> Digits;
+  for (unsigned Pos = 0; U; ++Pos, U >>= 1) {
+    if (!(U & 1))
+      continue;
+    int D = (U & 3) == 3 ? -1 : 1;
+    Digits.push_back({Pos, D});
+    U = D < 0 ? U + 1 : U - 1;
+  }
+  // Modulo 2^16 a top digit at 16 is nothing.
+  if (!Digits.empty() && Digits.back().first >= 16)
+    Digits.pop_back();
+  if (Digits.empty() || Digits.size() > 3 || Digits.back().first > 6 || Digits.back().second < 0)
+    return false;
+  auto Shl = [&](Register R, unsigned N) { return N ? B.buildShl(S16, R, B.buildConstant(S16, N)).getReg(0) : R; };
+  Register Acc = X;
+  for (int I = Digits.size() - 2; I >= 0; --I) {
+    Acc = Shl(Acc, Digits[I + 1].first - Digits[I].first);
+    Acc = (Digits[I].second > 0 ? B.buildAdd(S16, Acc, X) : B.buildSub(S16, Acc, X)).getReg(0);
+  }
+  Acc = Shl(Acc, Digits[0].first);
+  B.buildCopy(MI.getOperand(0).getReg(), Acc);
+  MI.eraseFromParent();
+  return true;
+}
+
 bool MC6809LegalizerInfo::legalizeMul(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI, LostDebugLocObserver &LocObserver) const {
   MachineIRBuilder &B = Helper.MIRBuilder;
   LLT S8 = LLT::scalar(8), S16 = LLT::scalar(16);
@@ -1507,6 +1555,11 @@ bool MC6809LegalizerInfo::legalizeMul(LegalizerHelper &Helper, MachineRegisterIn
       MI.eraseFromParent();
       return true;
     }
+    // Not on the 6309 yet: it shifts left only in D, so in a loop that keeps
+    // values in D and W the shifts force spills a call does not, and the
+    // library grows. Its answer is MULD.
+    if (!Subtarget.has6309() && mulByConstant(B, MRI, MI))
+      return true;
   }
   return Helper.libcall(MI, LocObserver) != LegalizerHelper::UnableToLegalize;
 }

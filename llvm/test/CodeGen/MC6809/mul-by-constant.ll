@@ -1,0 +1,39 @@
+; RUN: llc -mtriple=mc6809 -O2 < %s | FileCheck %s --check-prefix=M6809
+; RUN: llc -mtriple=mc6809 -mcpu=hd6309 -O2 < %s | FileCheck %s --check-prefix=H6309
+
+; A 16-bit multiply by a small constant is shifts and adds on the 6809:
+; x * 10 is ((x << 2) + x) << 1, x * 7 is (x << 3) - x. A large factor
+; stays a call, and the 6309 keeps the call for now.
+
+; M6809-LABEL: m10:
+; M6809-NOT:   __mulhi3
+; M6809:       aslb
+; M6809-NEXT:  rola
+; M6809-NEXT:  aslb
+; M6809-NEXT:  rola
+; M6809:       addd
+; M6809:       aslb
+; M6809-NEXT:  rola
+; M6809:       rts
+; H6309-LABEL: m10:
+; H6309:       lbsr __mulhi3
+define i16 @m10(i16 %x) {
+  %r = mul i16 %x, 10
+  ret i16 %r
+}
+
+; M6809-LABEL: m7:
+; M6809-NOT:   __mulhi3
+; M6809:       subd
+; M6809:       rts
+define i16 @m7(i16 %x) {
+  %r = mul i16 %x, 7
+  ret i16 %r
+}
+
+; M6809-LABEL: m100:
+; M6809:       lbsr __mulhi3
+define i16 @m100(i16 %x) {
+  %r = mul i16 %x, 100
+  ret i16 %r
+}

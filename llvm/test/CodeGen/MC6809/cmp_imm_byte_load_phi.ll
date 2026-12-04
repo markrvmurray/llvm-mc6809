@@ -30,11 +30,9 @@
 define dso_local i16 @cmp_imm_byte_load_phi_no_wrap(ptr noundef readonly captures(none) %s) local_unnamed_addr {
 ; CHECK-LABEL: cmp_imm_byte_load_phi_no_wrap:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    pshs u
-; CHECK-NEXT:    leas -4,s
-; CHECK-NEXT:    tfr x,u
+; CHECK-NEXT:    pshs u,d
 ; CHECK-NEXT:    lda ,x
-; CHECK-NEXT:    sta 2,s ; 1-byte Folded Spill
+; CHECK-NEXT:    sta ,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    cmpa #45
 ; CHECK-NEXT:    beq .LBB0_2
 ; CHECK-NEXT:  ; %bb.1: ; %entry
@@ -44,57 +42,68 @@ define dso_local i16 @cmp_imm_byte_load_phi_no_wrap(ptr noundef readonly capture
 ; CHECK-NEXT:    ldb #1
 ; CHECK-NEXT:  .LBB0_3: ; %entry
 ; CHECK-NEXT:    clra
-; CHECK-NEXT:    ldb d,u
-; CHECK-NEXT:    stb 3,s ; 1-byte Folded Spill
-; CHECK-NEXT:    addb #-48
-; CHECK-NEXT:    ldx #0
-; CHECK-NEXT:    stx <__rs1
-; CHECK-NEXT:    cmpb #10
+; CHECK-NEXT:    ldb d,x
+; CHECK-NEXT:    tfr b,a
+; CHECK-NEXT:    adda #-48
+; CHECK-NEXT:    ldu #0
+; CHECK-NEXT:    stu <__rs0
+; CHECK-NEXT:    cmpa #10
 ; CHECK-NEXT:    bhs .LBB0_8
 ; CHECK-NEXT:  ; %bb.4: ; %while.body.preheader
-; CHECK-NEXT:    ldb #2
-; CHECK-NEXT:    std <__rs0
-; CHECK-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; CHECK-NEXT:    tfr b,a
+; CHECK-NEXT:    ldu #2
+; CHECK-NEXT:    stu <__rs0
+; CHECK-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    cmpb #45
 ; CHECK-NEXT:    beq .LBB0_6
 ; CHECK-NEXT:  ; %bb.5: ; %select.false
-; CHECK-NEXT:    ldb #1
-; CHECK-NEXT:    std <__rs0
+; CHECK-NEXT:    ldu #1
+; CHECK-NEXT:    stu <__rs0
 ; CHECK-NEXT:  .LBB0_6: ; %select.end
+; CHECK-NEXT:    pshs d
 ; CHECK-NEXT:    ldd <__rs0
-; CHECK-NEXT:    leau d,u
-; CHECK-NEXT:    ldd #0
+; CHECK-NEXT:    leax d,x
+; CHECK-NEXT:    puls d
+; CHECK-NEXT:    ldu #0
+; CHECK-NEXT:    stu <__rs0
+; CHECK-NEXT:    tfr a,b
 ; CHECK-NEXT:  .LBB0_7: ; %while.body
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
-; CHECK-NEXT:    ldd #10
-; CHECK-NEXT:    std ,s
-; CHECK-NEXT:    ldx <__rs1
-; CHECK-NEXT:    lbsr __mulhi3
-; CHECK-NEXT:    ldb 3,s ; 1-byte Folded Reload
-; CHECK-NEXT:    addb #-48
-; CHECK-NEXT:    stb 3,s ; 1-byte Folded Spill
-; CHECK-NEXT:    tfr x,d
-; CHECK-NEXT:    addb 3,s
-; CHECK-NEXT:    adca #0
+; CHECK-NEXT:    stb 1,s ; 1-byte Folded Spill
+; CHECK-NEXT:    ldd <__rs0
+; CHECK-NEXT:    aslb
+; CHECK-NEXT:    rola
+; CHECK-NEXT:    aslb
+; CHECK-NEXT:    rola
+; CHECK-NEXT:    addd <__rs0
+; CHECK-NEXT:    aslb
+; CHECK-NEXT:    rola
 ; CHECK-NEXT:    std <__rs1
-; CHECK-NEXT:    ldb ,u+
-; CHECK-NEXT:    stb 3,s ; 1-byte Folded Spill
+; CHECK-NEXT:    ldb 1,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    addb #-48
-; CHECK-NEXT:    cmpb #10
+; CHECK-NEXT:    stb 1,s ; 1-byte Folded Spill
+; CHECK-NEXT:    ldd <__rs1
+; CHECK-NEXT:    addb 1,s
+; CHECK-NEXT:    adca #0
+; CHECK-NEXT:    std <__rs0
+; CHECK-NEXT:    ldb ,x+
+; CHECK-NEXT:    tfr b,a
+; CHECK-NEXT:    adda #-48
+; CHECK-NEXT:    cmpa #10
 ; CHECK-NEXT:    blo .LBB0_7
 ; CHECK-NEXT:  .LBB0_8: ; %while.end
 ; CHECK-NEXT:    ldd #0
-; CHECK-NEXT:    subd <__rs1
-; CHECK-NEXT:    std <__rs0
-; CHECK-NEXT:    ldb 2,s ; 1-byte Folded Reload
+; CHECK-NEXT:    subd <__rs0
+; CHECK-NEXT:    std <__rs1
+; CHECK-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    cmpb #45
 ; CHECK-NEXT:    beq .LBB0_10
 ; CHECK-NEXT:  ; %bb.9: ; %select.false3
-; CHECK-NEXT:    ldd <__rs1
-; CHECK-NEXT:    std <__rs0
+; CHECK-NEXT:    ldd <__rs0
+; CHECK-NEXT:    std <__rs1
 ; CHECK-NEXT:  .LBB0_10: ; %select.end2
-; CHECK-NEXT:    ldx <__rs0
-; CHECK-NEXT:    leas 4,s
+; CHECK-NEXT:    ldx <__rs1
+; CHECK-NEXT:    leas 2,s
 ; CHECK-NEXT:    puls u,pc
 entry:
   %0 = load i8, ptr %s, align 1
