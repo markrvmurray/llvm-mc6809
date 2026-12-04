@@ -373,6 +373,24 @@ bool MC6809RegisterInfo::getRegAllocationHints(Register VirtReg, ArrayRef<MCPhys
     switch (MI.getOpcode()) {
     default:
       continue;
+    case MC6809::CompareBranch_ptr_Imm: {
+      // A counter stepped by LEA and tested for zero. LEAX and LEAY set Z
+      // from their result, so the late pass can drop the test after them;
+      // LEAU sets no flags, and U keeps `cmpu #0` (4 bytes, 5 cycles) every
+      // time round. U is ahead of Y in the order, its loads and stores being
+      // a byte shorter, which suits a pointer and not a counter.
+      if (MI.getOperand(1).getReg() != VirtReg || !MI.getOperand(2).isImm() || MI.getOperand(2).getImm() != 0)
+        break;
+      int64_t CC = MI.getOperand(0).getImm();
+      if (CC != MC6809CC::EQ && CC != MC6809CC::NE)
+        break;
+      if (none_of(MRI.def_instructions(VirtReg), [](const MachineInstr &D) { return D.getOpcode() == MC6809::LEAPtrAdd_Imm; }))
+        break;
+      for (MCPhysReg R : {MC6809::IX, MC6809::IY})
+        if (OriginalIndex.count(R))
+          RegScores[R] += MC6809InstrCost(4, 5);
+      break;
+    }
     case MC6809::MERGE_LOHI_i16: {
       // MERGE_LOHI_i16 assembles D = HI:LO, i.e. the high byte in AA and the
       // low byte in AB. Bias each byte operand toward the half it will occupy

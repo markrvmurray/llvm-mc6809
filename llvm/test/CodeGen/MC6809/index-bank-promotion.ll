@@ -8,7 +8,7 @@
 ; register with a pshs/puls pair around each access).
 
 ; memset's counter steps in Y (leay -1,y), the byte stays in B, the
-; pointer walks in X.
+; pointer walks in X. The step sits next to the branch, whose Z it sets.
 define void @fill(ptr %p, i8 %c, i16 %n) {
 entry:
   br label %loop
@@ -27,8 +27,9 @@ done:
 }
 ; CHECK-LABEL: fill:
 ; CHECK-NOT:   <__rs
-; CHECK:       lea{{[xyu]}} -1,{{[xyu]}}
-; CHECK-NEXT:  stb ,{{[xyu]}}+
+; CHECK:       stb ,{{[xyu]}}+
+; CHECK-NEXT:  lea{{[xy]}} -1,{{[xy]}}
+; CHECK-NEXT:  bne
 ; CHECK-NOT:   <__rs
 ; OFF-LABEL:   fill:
 ; OFF:         <__rs
