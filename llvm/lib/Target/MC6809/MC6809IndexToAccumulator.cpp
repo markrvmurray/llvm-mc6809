@@ -91,7 +91,68 @@ static unsigned accumulatorForm(unsigned Opc, unsigned &ValueOp) {
   }
 }
 
-static bool isFlag(Register R) { return R == MC6809::NZ || R == MC6809::N || R == MC6809::Z || R == MC6809::V || R == MC6809::C || R == MC6809::CC; }
+// Arguments passed on to a call are loaded first and stored after, so each
+// is live while the others are loaded, and two of them take D and U:
+//
+//     ldu 8,s ; ldd 10,s ; stu ,s ; std 2,s
+//
+// A load of an incoming argument (memory nothing writes) into D or U whose
+// value only goes to one store is moved down to that store. Each value then
+// lives for two instructions and D is enough for all of them. Taken when
+// nothing between touches the register or reads the flags; the store sets
+// the flags the load did, so none live across the new place.
+// Returns the loads moved, each with the instruction it came before, so the
+// moves can be undone.
+static SmallVector<std::pair<MachineInstr *, MachineInstr *>, 4> sinkArgumentLoads(MachineFunction &MF) {
+  SmallVector<std::pair<MachineInstr *, MachineInstr *>, 4> Moved;
+  const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
+  auto IsFlag = [](Register R) { return R == MC6809::NZ || R == MC6809::N || R == MC6809::Z || R == MC6809::V || R == MC6809::C || R == MC6809::CC; };
+  for (MachineBasicBlock &MBB : MF) {
+    for (auto It = MBB.begin(); It != MBB.end();) {
+      MachineInstr &Load = *It++;
+      if ((Load.getOpcode() != MC6809::Load_i16_Mem && Load.getOpcode() != MC6809::Load_iPtr_Mem) || !Load.getOperand(1).isFI() || !Load.hasOneMemOperand() || !(*Load.memoperands_begin())->isInvariant())
+        continue;
+      Register R = Load.getOperand(0).getReg();
+      if (R != MC6809::AD && R != MC6809::SU)
+        continue;
+      MachineInstr *Store = nullptr;
+      // Debug values of the loaded register go down with the load.
+      SmallVector<MachineInstr *, 2> Debug;
+      for (auto J = std::next(Load.getIterator()); J != MBB.end(); ++J) {
+        bool Touches = any_of(J->operands(), [&](const MachineOperand &MO) { return MO.isReg() && MO.getReg() && TRI.regsOverlap(MO.getReg(), R); });
+        if (Touches && J->isDebugValue()) {
+          Debug.push_back(&*J);
+          continue;
+        }
+        if (Touches) {
+          Store = &*J;
+          break;
+        }
+        if (J->isCall() || J->isInlineAsm() || J->isTerminator() || any_of(J->operands(), [&](const MachineOperand &MO) { return MO.isReg() && MO.isUse() && IsFlag(MO.getReg()); }))
+          break;
+      }
+      if (!Store || Store == &*std::next(Load.getIterator()))
+        continue;
+      unsigned Opc = Store->getOpcode();
+      if (Opc != MC6809::Store_i16_Mem && Opc != MC6809::Store_iPtr_Mem && Opc != MC6809::Store_i16_Sym && Opc != MC6809::Store_iPtr_Sym)
+        continue;
+      if (Store->getOperand(0).getReg() != R || !Store->getOperand(0).isKill())
+        continue;
+      bool Other = false;
+      for (unsigned I = 1, E = Store->getNumOperands(); I != E; ++I)
+        if (Store->getOperand(I).isReg() && Store->getOperand(I).getReg() && TRI.regsOverlap(Store->getOperand(I).getReg(), R))
+          Other = true;
+      if (Other)
+        continue;
+      Debug.insert(Debug.begin(), &Load);
+      for (MachineInstr *MI : Debug) {
+        Moved.push_back({MI, &*std::next(MI->getIterator())});
+        MBB.splice(Store->getIterator(), &MBB, MI->getIterator());
+      }
+    }
+  }
+  return Moved;
+}
 
 bool MC6809IndexToAccumulator::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
@@ -106,88 +167,106 @@ bool MC6809IndexToAccumulator::runOnMachineFunction(MachineFunction &MF) {
   if (MF.getSubtarget<MC6809Subtarget>().getFrameLowering()->isISR(MF))
     return false;
 
-  // Every instruction that touches U: a copy, a debug value, or one with an
-  // accumulator form in which U is the value and nothing else.
+  // Whether U's value can move to D, and every instruction that touches U.
   SmallVector<MachineInstr *, 16> Users;
-  for (MachineBasicBlock &MBB : MF) {
-    for (MachineInstr &MI : MBB) {
-      bool Touches = false;
-      for (const MachineOperand &MO : MI.operands())
-        if (MO.isReg() && MO.getReg() && TRI.regsOverlap(MO.getReg(), U))
-          Touches = true;
-        else if (MO.isRegMask() && MO.clobbersPhysReg(U))
-          Touches = true;
-      if (!Touches)
-        continue;
-      if (MI.isCall() || MI.isInlineAsm())
-        return false;
-      if (MI.isDebugInstr()) {
-        Users.push_back(&MI);
-        continue;
-      }
-      if (MI.isCopy() || MI.isKill() || MI.isImplicitDef()) {
+  auto CanMove = [&]() -> bool {
+    Users.clear();
+    // Every instruction that touches U: a copy, a debug value, or one with an
+    // accumulator form in which U is the value and nothing else.
+    for (MachineBasicBlock &MBB : MF) {
+      for (MachineInstr &MI : MBB) {
+        bool Touches = false;
         for (const MachineOperand &MO : MI.operands())
-          if (MO.isReg() && MO.getReg() && !TRI.regsOverlap(MO.getReg(), U) && TRI.regsOverlap(MO.getReg(), D))
-            return false;
-        if (MI.isCopy() && MI.getOperand(0).getSubReg() + MI.getOperand(1).getSubReg())
-          return false;
-        Users.push_back(&MI);
-        continue;
-      }
-      unsigned ValueOp;
-      if (!accumulatorForm(MI.getOpcode(), ValueOp))
-        return false;
-      for (unsigned I = 0, E = MI.getNumOperands(); I != E; ++I) {
-        const MachineOperand &MO = MI.getOperand(I);
-        if (!MO.isReg() || !MO.getReg())
+          if (MO.isReg() && MO.getReg() && TRI.regsOverlap(MO.getReg(), U))
+            Touches = true;
+          else if (MO.isRegMask() && MO.clobbersPhysReg(U))
+            Touches = true;
+        if (!Touches)
           continue;
-        bool IsValue = I == ValueOp || (MI.getOpcode() == MC6809::LEAPtrAdd_Imm && I == 1);
-        if (TRI.regsOverlap(MO.getReg(), U) ? !IsValue : TRI.regsOverlap(MO.getReg(), D))
+        if (MI.isCall() || MI.isInlineAsm())
           return false;
+        if (MI.isDebugInstr()) {
+          Users.push_back(&MI);
+          continue;
+        }
+        if (MI.isCopy() || MI.isKill() || MI.isImplicitDef()) {
+          for (const MachineOperand &MO : MI.operands())
+            if (MO.isReg() && MO.getReg() && !TRI.regsOverlap(MO.getReg(), U) && TRI.regsOverlap(MO.getReg(), D))
+              return false;
+          if (MI.isCopy() && MI.getOperand(0).getSubReg() + MI.getOperand(1).getSubReg())
+            return false;
+          Users.push_back(&MI);
+          continue;
+        }
+        unsigned ValueOp;
+        if (!accumulatorForm(MI.getOpcode(), ValueOp))
+          return false;
+        for (unsigned I = 0, E = MI.getNumOperands(); I != E; ++I) {
+          const MachineOperand &MO = MI.getOperand(I);
+          if (!MO.isReg() || !MO.getReg())
+            continue;
+          bool IsValue = I == ValueOp || (MI.getOpcode() == MC6809::LEAPtrAdd_Imm && I == 1);
+          if (TRI.regsOverlap(MO.getReg(), U) ? !IsValue : TRI.regsOverlap(MO.getReg(), D))
+            return false;
+        }
+        Users.push_back(&MI);
       }
-      Users.push_back(&MI);
     }
-  }
 
-  // D must be free wherever U is live: not live, and not written, by any
-  // instruction other than U's own. LEA sets no flags and ADDD does, so the
-  // flags must be dead after a step.
-  for (MachineBasicBlock &MBB : MF) {
-    LivePhysRegs Live(TRI);
-    Live.addLiveOuts(MBB);
-    auto DLive = [&]() { return !Live.available(MRI, D); };
-    for (MachineInstr &MI : reverse(MBB)) {
-      if (MI.isDebugInstr())
-        continue;
-      bool ULiveAfter = !Live.available(MRI, U);
-      bool Own = is_contained(Users, &MI);
-      if ((ULiveAfter || Own) && DLive())
-        return false;
-      if (ULiveAfter && !Own) {
-        for (const MachineOperand &MO : MI.operands())
-          if ((MO.isReg() && MO.isDef() && MO.getReg() && TRI.regsOverlap(MO.getReg(), D)) || (MO.isRegMask() && MO.clobbersPhysReg(D)))
-            return false;
+    // D must be free wherever U is live: not live, and not written, by any
+    // instruction other than U's own. LEA sets no flags and ADDD does, so the
+    // flags must be dead after a step.
+    for (MachineBasicBlock &MBB : MF) {
+      LivePhysRegs Live(TRI);
+      Live.addLiveOuts(MBB);
+      auto DLive = [&]() { return !Live.available(MRI, D); };
+      for (MachineInstr &MI : reverse(MBB)) {
+        if (MI.isDebugInstr())
+          continue;
+        bool ULiveAfter = !Live.available(MRI, U);
+        bool Own = is_contained(Users, &MI);
+        if ((ULiveAfter || Own) && DLive())
+          return false;
+        if (ULiveAfter && !Own) {
+          for (const MachineOperand &MO : MI.operands())
+            if ((MO.isReg() && MO.isDef() && MO.getReg() && TRI.regsOverlap(MO.getReg(), D)) || (MO.isRegMask() && MO.clobbersPhysReg(D)))
+              return false;
+        }
+        // A direct-page register loaded or stored while D holds something
+        // else goes by way of another register. With U saved anyway, a later
+        // pass carries it in U (`ldu 10,s ... tfr u,d ; std ,s`); without it,
+        // D is pushed and pulled round the access, which costs more than the
+        // save. Leave U where it is.
+        if (MI.mayLoadOrStore() && !MI.modifiesRegister(D, &TRI) && DLive() &&
+            any_of(MI.operands(), [](const MachineOperand &MO) { return MO.isReg() && MO.getReg().isPhysical() && (MC6809::Imag16RegClass.contains(MO.getReg()) || MC6809::Imag8RegClass.contains(MO.getReg())); }))
+          return false;
+        if (MI.getOpcode() == MC6809::LEAPtrAdd_Imm)
+          for (MCRegister F : {MCRegister(MC6809::N), MCRegister(MC6809::Z), MCRegister(MC6809::V), MCRegister(MC6809::C)})
+            if (!Live.available(MRI, F))
+              return false;
+        Live.stepBackward(MI);
       }
-      // A direct-page register loaded or stored while D holds something
-      // else goes by way of another register. With U saved anyway, a later
-      // pass carries it in U (`ldu 10,s ... tfr u,d ; std ,s`); without it,
-      // D is pushed and pulled round the access, which costs more than the
-      // save. Leave U where it is.
-      if (MI.mayLoadOrStore() && !MI.modifiesRegister(D, &TRI) && DLive() && any_of(MI.operands(), [](const MachineOperand &MO) {
-            return MO.isReg() && MO.getReg().isPhysical() && (MC6809::Imag16RegClass.contains(MO.getReg()) || MC6809::Imag8RegClass.contains(MO.getReg()));
-          }))
+      if (!Live.available(MRI, U) && DLive())
         return false;
-      if (MI.getOpcode() == MC6809::LEAPtrAdd_Imm)
-        for (MCRegister F : {MCRegister(MC6809::N), MCRegister(MC6809::Z), MCRegister(MC6809::V), MCRegister(MC6809::C)})
-          if (!Live.available(MRI, F))
-            return false;
-      Live.stepBackward(MI);
     }
-    if (!Live.available(MRI, U) && DLive())
+    if (!MRI.isReserved(D) && MF.front().isLiveIn(U))
       return false;
+    return true;
+  };
+
+  // As allocated; failing that, with the arguments' loads moved down to
+  // their stores. Moves that do not free U for D are undone: the order they
+  // undo would otherwise change code that gains nothing from it.
+  if (!CanMove()) {
+    auto Moved = sinkArgumentLoads(MF);
+    if (Moved.empty())
+      return false;
+    if (!CanMove()) {
+      for (auto &[Load, Next] : reverse(Moved))
+        Next->getParent()->splice(Next->getIterator(), Load->getParent(), Load->getIterator());
+      return false;
+    }
   }
-  if (!MRI.isReserved(D) && MF.front().isLiveIn(U))
-    return false;
 
   for (MachineInstr *MI : Users) {
     unsigned ValueOp;

@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,M6809
+; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=mc6809 -mcpu=hd6309 -O2 -verify-machineinstrs < %s | FileCheck %s
 
 ; A 16-bit value that is only loaded, stored, compared or stepped is banked
@@ -64,16 +64,17 @@ define i16 @three_args(ptr %s, i16 %a, i16 %b) {
   ret i16 %r
 }
 
-; A 32-bit argument passed on: the low half is loaded into a direct-page
-; register while D holds the high half. With U saved, a later pass carries
-; that half in U; moving the constant out of U would leave D to be pushed
-; and pulled round it instead, costlier than the save (wctomb's shape).
+; A 32-bit argument passed on, half of it through a direct-page register.
+; Loaded first and stored after, the halves were live together, D was busy
+; at the direct-page access, and U was kept to carry it. With each load
+; moved down to its store, D is free there, so the constant goes in D, U is
+; not saved, and D is never pushed round the access (wctomb's shape).
 @err = external global i16
 declare i16 @h(ptr, i32, ptr)
-; M6809-LABEL: wide_arg:
-; M6809:       pshs u
-; M6809:       ldu
-; M6809:       tfr u,d
+; CHECK-LABEL: wide_arg:
+; CHECK-NOT:   pshs
+; CHECK:       lbsr h
+; CHECK-NOT:   puls
 define i16 @wide_arg(ptr %s, i32 %w) {
   %r = call i16 @h(ptr %s, i32 %w, ptr null)
   %c = icmp eq i16 %r, -1
@@ -83,4 +84,21 @@ t:
   br label %e
 e:
   ret i16 %r
+}
+
+; Two arguments passed on to a call (itoa's shape). Both loaded before
+; either was stored, they took D and U; each load is moved down to its
+; store, and D carries both.
+declare ptr @itoa_impl(i16, ptr, i16)
+; CHECK-LABEL: pass_two:
+; CHECK-NOT:   pshs
+; CHECK:       ldd {{[0-9]+}},s
+; CHECK-NEXT:  std ,s
+; CHECK-NEXT:  ldd {{[0-9]+}},s
+; CHECK-NEXT:  std 2,s
+; CHECK-NEXT:  lbsr itoa_impl
+; CHECK-NOT:   puls
+define ptr @pass_two(i16 %v, ptr %s, i16 %b) {
+  %r = call ptr @itoa_impl(i16 %v, ptr %s, i16 %b)
+  ret ptr %r
 }
