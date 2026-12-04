@@ -707,7 +707,13 @@ bool RegAllocEvictionAdvisor::canReassign(const LiveInterval &VirtReg,
 
   for (MCRegister Reg :
        AllocationOrder::create(VirtReg.reg(), *VRM, RegClassInfo, Matrix)) {
-    if (Reg == FromReg)
+    // FromReg is about to be taken by whoever is evicting VirtReg, so
+    // VirtReg cannot move to a register that shares a unit with it: evicted
+    // from B to make room for Q, it has no future in A either. Skipping only
+    // FromReg itself let the eviction go ahead on the promise of a register
+    // the evictor was taking, and an unspillable range was left with no
+    // register at all.
+    if (TRI->regsOverlap(Reg, FromReg))
       continue;
     // If no units have interference, reassignment is possible.
     if (none_of(TRI->regunits(Reg), HasRegUnitInterference)) {

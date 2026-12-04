@@ -121,6 +121,17 @@ size and 0.5% in speed. Figures for every level come with the release.
   a slot that has just been written, and the 6309 was not tested
   unoptimised. It is now: the bench has an `O0-hd6309` level.
 
+### Compiler failures fixed
+
+* **"Ran out of registers" on the 6309 with a 32-bit value in a loop.** A
+  32-bit value lives in Q, which is all four byte accumulators at once. A
+  loop that kept one while storing its low byte through a pointer (a
+  wide-to-narrow string copy does) could stop the compiler with "ran out of
+  registers during register allocation". The allocator had evicted the
+  byte from B to make room for Q on the grounds that the byte could move to
+  A, and A is part of Q. 1.1.0 fails the same way. The check now knows
+  that a register which overlaps the one being taken is no refuge.
+
 ### Direct-page allocation
 
 * **`-mlto-dp=N` works, and is no longer refused.** At link-time
