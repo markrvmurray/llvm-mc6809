@@ -564,6 +564,13 @@ MC6809LegalizerInfo::MC6809LegalizerInfo(const MC6809Subtarget &STI) : Subtarget
   // other width is a shift left and an arithmetic shift right.
   getActionDefinitionsBuilder(G_SEXT_INREG).custom();
 
+  // The three-way compares, llvm.scmp and llvm.ucmp. The optimiser makes one
+  // of `(a > b) - (a < b)` at -O1 and above, so they reach here from ordinary
+  // C. There is nothing in the instruction set to select them to; the generic
+  // lowering turns one back into the two compares it came from and their
+  // difference, each of which is legalized at whatever width it has.
+  getActionDefinitionsBuilder({G_SCMP, G_UCMP}).lower();
+
   getActionDefinitionsBuilder({G_SDIVREM, G_UDIVREM, G_DYN_STACKALLOC, G_SMULO, G_SMIN, G_SMAX, G_UMIN, G_UMAX, G_UADDSAT, G_SADDSAT, G_USUBSAT, G_SSUBSAT, G_USHLSAT, G_SSHLSAT, G_FPOWI}).lower();
 
   // CTTZ / CTLZ / CTPOP all go to hand-written runtime libcalls

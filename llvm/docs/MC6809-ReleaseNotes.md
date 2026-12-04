@@ -132,6 +132,14 @@ size and 0.5% in speed. Figures for every level come with the release.
   A, and A is part of Q. 1.1.0 fails the same way. The check now knows
   that a register which overlaps the one being taken is no refuge.
 
+* **`(a > b) - (a < b)` stops the compiler no longer.** At `-O1` and above
+  the optimiser recognises this, the usual way to write the result of a
+  comparison function, and turns it into a three-way compare. The backend
+  had no rule for one, and stopped with "unable to legalize instruction:
+  G_SCMP", at every operand width, signed and unsigned, on both
+  processors. 1.1.0 does the same. It is now compiled as the two compares
+  it was written as.
+
 ### Direct-page allocation
 
 * **`-mlto-dp=N` works, and is no longer refused.** At link-time
