@@ -91,13 +91,13 @@ define i1 @ult_i32_zext_i8(i32 %a, i8 %b) {
 ; O0-LABEL: ult_i32_zext_i8:
 ; O0:       ; %bb.0:
 ; O0-NEXT:    leas -2,s
-; O0-NEXT:    stb 1,s ; 1-byte Folded Spill
+; O0-NEXT:    stb <__rs2lo
 ; O0-NEXT:    ldd 6,s
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldd 4,s
 ; O0-NEXT:    std <__rs1
 ; O0-NEXT:    ldd <__rs0
-; O0-NEXT:    subb 1,s
+; O0-NEXT:    subb <__rs2lo
 ; O0-NEXT:    ldb #0
 ; O0-NEXT:    sbca #0
 ; O0-NEXT:    lda <__rs1lo
@@ -118,14 +118,13 @@ define i1 @ult_i32_zext_i8(i32 %a, i8 %b) {
 ;
 ; O2-LABEL: ult_i32_zext_i8:
 ; O2:       ; %bb.0:
-; O2-NEXT:    leas -1,s
-; O2-NEXT:    stb ,s ; 1-byte Folded Spill
-; O2-NEXT:    ldd 5,s
+; O2-NEXT:    stb <__rs2lo
+; O2-NEXT:    ldd 4,s
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd 3,s
+; O2-NEXT:    ldd 2,s
 ; O2-NEXT:    std <__rs1
 ; O2-NEXT:    ldd <__rs0
-; O2-NEXT:    subb ,s
+; O2-NEXT:    subb <__rs2lo
 ; O2-NEXT:    sbca #0
 ; O2-NEXT:    lda <__rs1lo
 ; O2-NEXT:    ldb <__rs1hi
@@ -135,11 +134,9 @@ define i1 @ult_i32_zext_i8(i32 %a, i8 %b) {
 ; O2-NEXT:    sbcb #0
 ; O2-NEXT:    bne .LBB1_2
 ; O2-NEXT:  ; %bb.1:
-; O2-NEXT:    leas 1,s
 ; O2-NEXT:    rts
 ; O2-NEXT:  .LBB1_2:
 ; O2-NEXT:    ldb #1
-; O2-NEXT:    leas 1,s
 ; O2-NEXT:    rts
   %nn = zext i8 %b to i32
   %c = icmp ult i32 %a, %nn

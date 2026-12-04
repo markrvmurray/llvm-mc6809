@@ -17,7 +17,7 @@
 ; interrupted code's. And it moved the slots of any function, where a fixed
 ; slot is only right for one that cannot be active twice.
 ;
-; Each function here has a four-byte frame and could have lost it: one that
+; Each function here has a two-byte frame and could have lost it: one that
 ; anything may call, an interrupt handler, and a handler declared unable to
 ; interrupt itself. With direct-page bytes on offer every one keeps its
 ; frame, and the output is the same, byte for byte, as with none.
@@ -36,8 +36,8 @@
 
 define void @anyones() {
 ; CHECK-LABEL: anyones:
-; CHECK:       leas -4,s
-; CHECK:       leas 4,s
+; CHECK:       leas -2,s
+; CHECK:       leas 2,s
 entry:
   %0 = load volatile i32, ptr @vx, align 1
   %1 = load volatile i32, ptr @vz, align 1
@@ -50,8 +50,8 @@ entry:
 
 define void @irq() "interrupt" {
 ; CHECK-LABEL: irq:
-; CHECK:       leas -4,s
-; CHECK:       leas 4,s
+; CHECK:       leas -2,s
+; CHECK:       leas 2,s
 ; CHECK:       rti
 entry:
   %0 = load volatile i32, ptr @vx, align 1
@@ -65,8 +65,8 @@ entry:
 
 define void @irq_once() "interrupt-norecurse" {
 ; CHECK-LABEL: irq_once:
-; CHECK:       leas -4,s
-; CHECK:       leas 4,s
+; CHECK:       leas -2,s
+; CHECK:       leas 2,s
 ; CHECK:       rti
 entry:
   %0 = load volatile i32, ptr @vx, align 1

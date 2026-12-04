@@ -1496,6 +1496,12 @@ static bool emitHD6309RegRegOp(MachineIRBuilder &Builder, MachineInstr &MI, unsi
   Register Src2 = MI.getOperand(2).getReg();
   Register OrigDst = Dst;
 
+  // A byte operand in the direct page is read in place by the page-1 form
+  // (`addb <__rs1lo`); staging it into a register for the page-3 one costs
+  // a push and a load.
+  if ((Src1 == MC6809::AA || Src1 == MC6809::AB) && Src2.isPhysical() && (MC6809::Imag8RegClass.contains(Src2) || isImag16ByteSubReg(Src2)))
+    return false;
+
   // detect Src1/Src2 same-half collision and bail.
   // Regalloc can collapse both operands to the same physical AB/AA
   // (e.g. coalesced into one byte-sized live range), or two RS/RC

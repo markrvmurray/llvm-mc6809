@@ -722,13 +722,9 @@ define dso_local i32 @add_s_i32(i32 noundef %a, i32 noundef %b, i32 noundef %c, 
 ; O1-NEXT:    addd 11,s
 ; O1-NEXT:    sta ,s ; 1-byte Folded Spill
 ; O1-NEXT:    lda <__rs0lo
-; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O1-NEXT:    lda <__rs0hi
-; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 10,s
 ; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    lda <__rs0hi
 ; O1-NEXT:    adca 9,s
 ; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 16,s
@@ -774,13 +770,9 @@ define dso_local i32 @add_s_i32(i32 noundef %a, i32 noundef %b, i32 noundef %c, 
 ; O2-NEXT:    addd 11,s
 ; O2-NEXT:    sta ,s ; 1-byte Folded Spill
 ; O2-NEXT:    lda <__rs0lo
-; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O2-NEXT:    lda <__rs0hi
-; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 10,s
 ; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    lda <__rs0hi
 ; O2-NEXT:    adca 9,s
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 16,s
@@ -826,13 +818,9 @@ define dso_local i32 @add_s_i32(i32 noundef %a, i32 noundef %b, i32 noundef %c, 
 ; O3-NEXT:    addd 11,s
 ; O3-NEXT:    sta ,s ; 1-byte Folded Spill
 ; O3-NEXT:    lda <__rs0lo
-; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O3-NEXT:    lda <__rs0hi
-; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 10,s
 ; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    lda <__rs0hi
 ; O3-NEXT:    adca 9,s
 ; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 16,s
@@ -1022,13 +1010,9 @@ define dso_local i32 @add_s_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O1-NEXT:    addd 11,s
 ; O1-NEXT:    sta ,s ; 1-byte Folded Spill
 ; O1-NEXT:    lda <__rs0lo
-; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O1-NEXT:    lda <__rs0hi
-; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 10,s
 ; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    lda <__rs0hi
 ; O1-NEXT:    adca 9,s
 ; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 16,s
@@ -1084,13 +1068,9 @@ define dso_local i32 @add_s_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O2-NEXT:    addd 11,s
 ; O2-NEXT:    sta ,s ; 1-byte Folded Spill
 ; O2-NEXT:    lda <__rs0lo
-; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O2-NEXT:    lda <__rs0hi
-; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 10,s
 ; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    lda <__rs0hi
 ; O2-NEXT:    adca 9,s
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 16,s
@@ -1146,13 +1126,9 @@ define dso_local i32 @add_s_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O3-NEXT:    addd 11,s
 ; O3-NEXT:    sta ,s ; 1-byte Folded Spill
 ; O3-NEXT:    lda <__rs0lo
-; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O3-NEXT:    lda <__rs0hi
-; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 10,s
 ; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    lda <__rs0hi
 ; O3-NEXT:    adca 9,s
 ; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 16,s
@@ -1334,13 +1310,9 @@ define dso_local i32 @add_u_i32(i32 noundef %a, i32 noundef %b, i32 noundef %c, 
 ; O1-NEXT:    addd 11,s
 ; O1-NEXT:    sta ,s ; 1-byte Folded Spill
 ; O1-NEXT:    lda <__rs0lo
-; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O1-NEXT:    lda <__rs0hi
-; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 10,s
 ; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    lda <__rs0hi
 ; O1-NEXT:    adca 9,s
 ; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 16,s
@@ -1386,13 +1358,9 @@ define dso_local i32 @add_u_i32(i32 noundef %a, i32 noundef %b, i32 noundef %c, 
 ; O2-NEXT:    addd 11,s
 ; O2-NEXT:    sta ,s ; 1-byte Folded Spill
 ; O2-NEXT:    lda <__rs0lo
-; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O2-NEXT:    lda <__rs0hi
-; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 10,s
 ; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    lda <__rs0hi
 ; O2-NEXT:    adca 9,s
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 16,s
@@ -1438,13 +1406,9 @@ define dso_local i32 @add_u_i32(i32 noundef %a, i32 noundef %b, i32 noundef %c, 
 ; O3-NEXT:    addd 11,s
 ; O3-NEXT:    sta ,s ; 1-byte Folded Spill
 ; O3-NEXT:    lda <__rs0lo
-; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O3-NEXT:    lda <__rs0hi
-; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 10,s
 ; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    lda <__rs0hi
 ; O3-NEXT:    adca 9,s
 ; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 16,s
@@ -1632,13 +1596,9 @@ define dso_local i32 @add_u_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O1-NEXT:    addd 11,s
 ; O1-NEXT:    sta ,s ; 1-byte Folded Spill
 ; O1-NEXT:    lda <__rs0lo
-; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O1-NEXT:    lda <__rs0hi
-; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 1,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 10,s
 ; O1-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O1-NEXT:    lda <__rs0hi
 ; O1-NEXT:    adca 9,s
 ; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    addb 16,s
@@ -1694,13 +1654,9 @@ define dso_local i32 @add_u_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O2-NEXT:    addd 11,s
 ; O2-NEXT:    sta ,s ; 1-byte Folded Spill
 ; O2-NEXT:    lda <__rs0lo
-; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O2-NEXT:    lda <__rs0hi
-; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 1,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 10,s
 ; O2-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O2-NEXT:    lda <__rs0hi
 ; O2-NEXT:    adca 9,s
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    addb 16,s
@@ -1756,13 +1712,9 @@ define dso_local i32 @add_u_i32_consts(i32 noundef %a, i32 noundef %b, i32 nound
 ; O3-NEXT:    addd 11,s
 ; O3-NEXT:    sta ,s ; 1-byte Folded Spill
 ; O3-NEXT:    lda <__rs0lo
-; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O3-NEXT:    lda <__rs0hi
-; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 1,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 10,s
 ; O3-NEXT:    sta 1,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 2,s ; 1-byte Folded Reload
+; O3-NEXT:    lda <__rs0hi
 ; O3-NEXT:    adca 9,s
 ; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    addb 16,s
@@ -1954,11 +1906,10 @@ define dso_local i64 @add_s_i64(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O1-NEXT:    addd 16,s
 ; O1-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
-; O1-NEXT:    ldd <__rs2
-; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    ldb <__rs2lo
 ; O1-NEXT:    adcb 15,s
 ; O1-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    lda <__rs2hi
 ; O1-NEXT:    adca 14,s
 ; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O1-NEXT:    ldd <__rs1
@@ -2053,10 +2004,10 @@ define dso_local i64 @add_s_i64(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O2-NEXT:    addd 16,s
 ; O2-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
-; O2-NEXT:    ldd <__rs2
-; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    ldb <__rs2lo
 ; O2-NEXT:    adcb 15,s
 ; O2-NEXT:    stb 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs2hi
 ; O2-NEXT:    adca 14,s
 ; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd <__rs1
@@ -2151,10 +2102,10 @@ define dso_local i64 @add_s_i64(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O3-NEXT:    addd 16,s
 ; O3-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
-; O3-NEXT:    ldd <__rs2
-; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    ldb <__rs2lo
 ; O3-NEXT:    adcb 15,s
 ; O3-NEXT:    stb 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs2hi
 ; O3-NEXT:    adca 14,s
 ; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O3-NEXT:    ldd <__rs1
@@ -2404,19 +2355,13 @@ define dso_local i64 @add_s_i64_consts(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O1-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    lda <__rs2lo
-; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O1-NEXT:    lda <__rs2hi
-; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 23,s
 ; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    lda <__rs2hi
 ; O1-NEXT:    adca 22,s
 ; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
-; O1-NEXT:    lda <__rs1lo
-; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O1-NEXT:    ldb <__rs1hi
-; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    lda <__rs1lo
 ; O1-NEXT:    adca 21,s
 ; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O1-NEXT:    adcb 20,s
@@ -2531,18 +2476,13 @@ define dso_local i64 @add_s_i64_consts(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O2-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    lda <__rs2lo
-; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O2-NEXT:    lda <__rs2hi
-; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 23,s
 ; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    lda <__rs2hi
 ; O2-NEXT:    adca 22,s
 ; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
-; O2-NEXT:    lda <__rs1lo
-; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldb <__rs1hi
+; O2-NEXT:    lda <__rs1lo
 ; O2-NEXT:    adca 21,s
 ; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O2-NEXT:    adcb 20,s
@@ -2657,18 +2597,13 @@ define dso_local i64 @add_s_i64_consts(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O3-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    lda <__rs2lo
-; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O3-NEXT:    lda <__rs2hi
-; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 23,s
 ; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    lda <__rs2hi
 ; O3-NEXT:    adca 22,s
 ; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
-; O3-NEXT:    lda <__rs1lo
-; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O3-NEXT:    ldb <__rs1hi
+; O3-NEXT:    lda <__rs1lo
 ; O3-NEXT:    adca 21,s
 ; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O3-NEXT:    adcb 20,s
@@ -2914,11 +2849,10 @@ define dso_local i64 @add_u_i64(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O1-NEXT:    addd 16,s
 ; O1-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O1-NEXT:    sta 3,s ; 1-byte Folded Spill
-; O1-NEXT:    ldd <__rs2
-; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O1-NEXT:    ldb <__rs2lo
 ; O1-NEXT:    adcb 15,s
 ; O1-NEXT:    stb 6,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    lda <__rs2hi
 ; O1-NEXT:    adca 14,s
 ; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O1-NEXT:    ldd <__rs1
@@ -3013,10 +2947,10 @@ define dso_local i64 @add_u_i64(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O2-NEXT:    addd 16,s
 ; O2-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O2-NEXT:    sta 3,s ; 1-byte Folded Spill
-; O2-NEXT:    ldd <__rs2
-; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O2-NEXT:    ldb <__rs2lo
 ; O2-NEXT:    adcb 15,s
 ; O2-NEXT:    stb 6,s ; 1-byte Folded Spill
+; O2-NEXT:    lda <__rs2hi
 ; O2-NEXT:    adca 14,s
 ; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldd <__rs1
@@ -3111,10 +3045,10 @@ define dso_local i64 @add_u_i64(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O3-NEXT:    addd 16,s
 ; O3-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O3-NEXT:    sta 3,s ; 1-byte Folded Spill
-; O3-NEXT:    ldd <__rs2
-; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
+; O3-NEXT:    ldb <__rs2lo
 ; O3-NEXT:    adcb 15,s
 ; O3-NEXT:    stb 6,s ; 1-byte Folded Spill
+; O3-NEXT:    lda <__rs2hi
 ; O3-NEXT:    adca 14,s
 ; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
 ; O3-NEXT:    ldd <__rs1
@@ -3364,19 +3298,13 @@ define dso_local i64 @add_u_i64_consts(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O1-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O1-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O1-NEXT:    lda <__rs2lo
-; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O1-NEXT:    lda <__rs2hi
-; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 6,s ; 1-byte Folded Reload
 ; O1-NEXT:    adca 23,s
 ; O1-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O1-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O1-NEXT:    lda <__rs2hi
 ; O1-NEXT:    adca 22,s
 ; O1-NEXT:    sta 7,s ; 1-byte Folded Spill
-; O1-NEXT:    lda <__rs1lo
-; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O1-NEXT:    ldb <__rs1hi
-; O1-NEXT:    lda 5,s ; 1-byte Folded Reload
+; O1-NEXT:    lda <__rs1lo
 ; O1-NEXT:    adca 21,s
 ; O1-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O1-NEXT:    adcb 20,s
@@ -3491,18 +3419,13 @@ define dso_local i64 @add_u_i64_consts(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O2-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O2-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O2-NEXT:    lda <__rs2lo
-; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O2-NEXT:    lda <__rs2hi
-; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 6,s ; 1-byte Folded Reload
 ; O2-NEXT:    adca 23,s
 ; O2-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O2-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O2-NEXT:    lda <__rs2hi
 ; O2-NEXT:    adca 22,s
 ; O2-NEXT:    sta 7,s ; 1-byte Folded Spill
-; O2-NEXT:    lda <__rs1lo
-; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O2-NEXT:    ldb <__rs1hi
+; O2-NEXT:    lda <__rs1lo
 ; O2-NEXT:    adca 21,s
 ; O2-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O2-NEXT:    adcb 20,s
@@ -3617,18 +3540,13 @@ define dso_local i64 @add_u_i64_consts(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; O3-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O3-NEXT:    sta 2,s ; 1-byte Folded Spill
 ; O3-NEXT:    lda <__rs2lo
-; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O3-NEXT:    lda <__rs2hi
-; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 6,s ; 1-byte Folded Reload
 ; O3-NEXT:    adca 23,s
 ; O3-NEXT:    sta 6,s ; 1-byte Folded Spill
-; O3-NEXT:    lda 7,s ; 1-byte Folded Reload
+; O3-NEXT:    lda <__rs2hi
 ; O3-NEXT:    adca 22,s
 ; O3-NEXT:    sta 7,s ; 1-byte Folded Spill
-; O3-NEXT:    lda <__rs1lo
-; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O3-NEXT:    ldb <__rs1hi
+; O3-NEXT:    lda <__rs1lo
 ; O3-NEXT:    adca 21,s
 ; O3-NEXT:    sta 5,s ; 1-byte Folded Spill
 ; O3-NEXT:    adcb 20,s

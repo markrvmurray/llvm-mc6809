@@ -44,6 +44,7 @@ InstructionSelector *createMC6809InstructionSelector(const MC6809TargetMachine &
 void initializeMC6809BundleCCPass(PassRegistry &);
 void initializeMC6809CombinerPass(PassRegistry &);
 void initializeMC6809CopyOptPass(PassRegistry &);
+void initializeMC6809DirectPageByteOperandsPass(PassRegistry &);
 void initializeMC6809BranchConditionValuesPass(PassRegistry &);
 void initializeMC6809IndexToAccumulatorPass(PassRegistry &);
 void initializeMC6809FinalLoweringPass(PassRegistry &);
@@ -75,6 +76,7 @@ void initializeMC6809StackCFIPass(PassRegistry &);
 FunctionPass *createMC6809PhantomCarryGuardPass();
 MachineFunctionPass *createMC6809FoldAddSub16Pass();
 MachineFunctionPass *createMC6809IndexToAccumulatorPass();
+MachineFunctionPass *createMC6809DirectPageByteOperandsPass();
 FunctionPass *createMC6809BranchConditionValuesPass();
 MachineFunctionPass *createMC6809FoldLoadIntoConsumerPass();
 MachineFunctionPass *createMC6809PostIncExitUsesPass();

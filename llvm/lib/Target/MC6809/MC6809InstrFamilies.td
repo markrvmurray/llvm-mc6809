@@ -563,11 +563,11 @@ multiclass MC6809Arithmetic<ValueType vtype, RegisterClass dst, RegisterClass sr
         // Bug #214/#217 default: B-half routing. `_Reg` keeps the
         // current emission path so existing C++ refs to
         // MC6809::<X>_i8_Reg remain valid and unchanged.
-        def _Reg  : MC6809ArithmeticBaseRegByteB<(ins ACC8_AB:$src2)>;
+        def _Reg  : MC6809ArithmeticBaseRegByteB<(ins ACC8_AB_DP:$src2)>;
         // Bug #221 Phase A: parallel A-half pseudo. Phase B's selector
         // heuristic will choose between _RegA and _Reg (= _RegB) based
         // on the upstream value's natural half. Currently unused.
-        def _RegA : MC6809ArithmeticBaseRegByteA<(ins ACC8_AB:$src2)>;
+        def _RegA : MC6809ArithmeticBaseRegByteA<(ins ACC8_AB_DP:$src2)>;
       } else {
         def _Reg : MC6809ArithmeticBase<dst, src, (ins src:$src2)>;
         // Second source in an index register. The 6809 has no register-
@@ -668,9 +668,9 @@ multiclass MC6809ArithmeticCarry<ValueType vtype, RegisterClass dst, RegisterCla
       def _MemStep : MC6809ArithStepBase<!if(IsByte, ACC8_AB_SP, ACC16), [NZ, V, C], [], 1>;
     let Predicates = [IsHD6309] in {
       if !eq(IsByte, 1) then {
-        def _Reg  : MC6809ArithmeticBaseCarryRegByteB<(ins ACC8_AB:$src2)>;
+        def _Reg  : MC6809ArithmeticBaseCarryRegByteB<(ins ACC8_AB_DP:$src2)>;
         // Bug #221 Phase A: parallel A-half pseudo (currently unused).
-        def _RegA : MC6809ArithmeticBaseCarryRegByteA<(ins ACC8_AB:$src2)>;
+        def _RegA : MC6809ArithmeticBaseCarryRegByteA<(ins ACC8_AB_DP:$src2)>;
       } else {
         def _Reg : MC6809ArithmeticBaseCarry<dst, src, (ins src:$src2)>;
         if !eq(vtype, i16) then
@@ -795,9 +795,9 @@ multiclass MC6809ArithmeticCarryUse<ValueType vtype, RegisterClass dst, Register
       def _MemStep : MC6809ArithStepBase<ACC8_AB_SP, [NZ, V, C], [C], 1>;
     let Predicates = [IsHD6309] in {
       if !eq(IsByte, 1) then {
-        def _Reg  : MC6809ArithmeticBaseSetCarryUseRegByteB<(ins ACC8_AB:$src2)>;
+        def _Reg  : MC6809ArithmeticBaseSetCarryUseRegByteB<(ins ACC8_AB_DP:$src2)>;
         // Bug #221 Phase A: parallel A-half pseudo (currently unused).
-        def _RegA : MC6809ArithmeticBaseSetCarryUseRegByteA<(ins ACC8_AB:$src2)>;
+        def _RegA : MC6809ArithmeticBaseSetCarryUseRegByteA<(ins ACC8_AB_DP:$src2)>;
       } else {
         def _Reg : MC6809ArithmeticBaseSetCarryUse<dst, src, (ins src:$src2)>;
         if !eq(vtype, i16) then
@@ -820,9 +820,9 @@ multiclass MC6809ArithmeticOverflowUse<ValueType vtype, RegisterClass dst, Regis
       def _MemStep : MC6809ArithStepBase<ACC8_AB_SP, [NZ, V, C], [V], 1>;
     let Predicates = [IsHD6309] in {
       if !eq(IsByte, 1) then {
-        def _Reg  : MC6809ArithmeticBaseSetOverflowUseRegByteB<(ins ACC8_AB:$src2)>;
+        def _Reg  : MC6809ArithmeticBaseSetOverflowUseRegByteB<(ins ACC8_AB_DP:$src2)>;
         // Bug #221 Phase A: parallel A-half pseudo (currently unused).
-        def _RegA : MC6809ArithmeticBaseSetOverflowUseRegByteA<(ins ACC8_AB:$src2)>;
+        def _RegA : MC6809ArithmeticBaseSetOverflowUseRegByteA<(ins ACC8_AB_DP:$src2)>;
       } else {
         def _Reg : MC6809ArithmeticBaseSetOverflowUse<dst, src, (ins src:$src2)>;
         if !eq(vtype, i16) then

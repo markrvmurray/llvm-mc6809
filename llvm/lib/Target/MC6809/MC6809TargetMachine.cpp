@@ -75,6 +75,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809BundleCCPass(PR);
   initializeMC6809CombinerPass(PR);
   initializeMC6809CopyOptPass(PR);
+  initializeMC6809DirectPageByteOperandsPass(PR);
   initializeMC6809BranchConditionValuesPass(PR);
   initializeMC6809IndexToAccumulatorPass(PR);
   initializeMC6809FinalLoweringPass(PR);
@@ -358,8 +359,12 @@ void MC6809PassConfig::addOptimizedRegAlloc() {
 
 void MC6809PassConfig::addPostRegAlloc() {
   // Before the prologue is made, so that a U this moves to D is not saved.
-  if (getOptLevel() != CodeGenOptLevel::None)
+  if (getOptLevel() != CodeGenOptLevel::None) {
+    // A spilled byte of a direct-page register read where it is, so that
+    // its slot is gone before the frame is laid out.
+    addPass(createMC6809DirectPageByteOperandsPass());
     addPass(createMC6809IndexToAccumulatorPass());
+  }
 }
 
 void MC6809PassConfig::addMachineLateOptimization() {

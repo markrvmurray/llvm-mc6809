@@ -59,7 +59,8 @@ const RegisterBank &MC6809RegisterBankInfo::getRegBankFromRegClass(const TargetR
   if (MC6809::ACC8RegClass.hasSubClassEq(&RC) || MC6809::ACC16RegClass.hasSubClassEq(&RC) || MC6809::ACC32RegClass.hasSubClassEq(&RC) ||
       // Classes that may not be subclasses of ACC8/ACC16 due to spill
       // registers breaking set containment, but still belong to ACCUM bank.
-      MC6809::AAcRegClass.hasSubClassEq(&RC) || MC6809::ABcRegClass.hasSubClassEq(&RC) || MC6809::ADcRegClass.hasSubClassEq(&RC) || MC6809::ACC8_ABRegClass.hasSubClassEq(&RC)) {
+      MC6809::AAcRegClass.hasSubClassEq(&RC) || MC6809::ABcRegClass.hasSubClassEq(&RC) || MC6809::ADcRegClass.hasSubClassEq(&RC) || MC6809::ACC8_ABRegClass.hasSubClassEq(&RC) ||
+      MC6809::ACC8_AB_DPRegClass.hasSubClassEq(&RC)) {
     return getRegBank(MC6809::ACCUMRegBankID);
   }
   if (MC6809::INDEX16RegClass.hasSubClassEq(&RC)) {

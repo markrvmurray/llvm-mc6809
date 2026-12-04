@@ -371,6 +371,13 @@ def ACC8_CMP : MC6809Reg8Class<(add AB, AA, AF, AE)> {
 }
 def ACC8_AB : MC6809Reg8Class<(add AB, AA)>;
 
+// The second operand of a byte add, subtract or carry-chain operation: A or
+// B, or a byte of a direct-page register, which the expansion reads in
+// place (`addb <__rs1lo`). A byte taken out of a 16-bit value the
+// allocator keeps in a direct-page register reaches the operation this way
+// instead of through a spilled copy.
+def ACC8_AB_DP : MC6809Reg8Class<(add AB, AA, (sequence "RS%uLO", 0, 3), (sequence "RS%uHI", 0, 3))>;
+
 // ACC8 minus the HD6309 E/F accumulators, but keeping the spill slots and
 // direct-page imaginary regs so allocation never fails. Used as the
 // tied-accumulator class for the byte indexed/pull arith/logical pseudos
