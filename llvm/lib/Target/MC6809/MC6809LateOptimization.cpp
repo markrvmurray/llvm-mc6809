@@ -43,6 +43,7 @@
 
 STATISTIC(NumCompareZeroElided, "Redundant compares with zero removed");
 STATISTIC(NumCompareZeroShortened, "Compares with zero replaced by a shorter test");
+STATISTIC(NumStepsSunk, "Register steps moved down to the test of their register");
 STATISTIC(NumCarryAsValue, "Carry tests made into a 0/1 byte without branches");
 STATISTIC(NumImmediateOpsShortened, "Byte operations with a constant replaced by an inherent one or removed");
 STATISTIC(NumPullPushElided, "puls r; pshs r pairs removed where r is rewritten next");
@@ -85,6 +86,7 @@ public:
   bool removeEmptyBlocks(MachineFunction &MF) const;
   bool elidePullPush(MachineBasicBlock &MBB) const;
   bool narrowZeroExtendedTest(MachineBasicBlock &MBB) const;
+  bool sinkStepToTest(MachineBasicBlock &MBB) const;
   bool elideCompareZero(MachineBasicBlock &MBB) const;
   bool shortenCompareZero(MachineBasicBlock &MBB) const;
   bool shortenImmediateOps(MachineBasicBlock &MBB) const;
@@ -108,6 +110,7 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
     Changed |= elidePullPush(MBB);
     // First, so that the byte test it makes can be found redundant.
     Changed |= narrowZeroExtendedTest(MBB);
+    Changed |= sinkStepToTest(MBB);
     Changed |= elideCompareZero(MBB);
     // The pairs first, so that the reload elision sees the 16-bit loads
     // and stores they make.
@@ -972,6 +975,112 @@ bool MC6809LateOptimization::narrowZeroExtendedTest(MachineBasicBlock &MBB) cons
     BuildMI(MBB, MI, MI.getDebugLoc(), TII.get(MC6809::TSTBa));
     MI.eraseFromParent();
     ++NumCompareZeroShortened;
+    Changed = true;
+  }
+  return Changed;
+}
+
+// The register a test with zero tests: TSTr, or CMPr #0.
+static Register zeroTestReg(const MachineInstr &MI) {
+  Register R;
+  bool IsTst = false;
+  switch (MI.getOpcode()) {
+  case MC6809::TSTAa: R = MC6809::AA, IsTst = true; break;
+  case MC6809::TSTBa: R = MC6809::AB, IsTst = true; break;
+  case MC6809::TSTDa: R = MC6809::AD, IsTst = true; break;
+  case MC6809::TSTEa: R = MC6809::AE, IsTst = true; break;
+  case MC6809::TSTFa: R = MC6809::AF, IsTst = true; break;
+  case MC6809::TSTWa: R = MC6809::AW, IsTst = true; break;
+  case MC6809::CMPAi8: R = MC6809::AA; break;
+  case MC6809::CMPBi8: R = MC6809::AB; break;
+  case MC6809::CMPEi8: R = MC6809::AE; break;
+  case MC6809::CMPFi8: R = MC6809::AF; break;
+  case MC6809::CMPDi16: R = MC6809::AD; break;
+  case MC6809::CMPWi16: R = MC6809::AW; break;
+  case MC6809::CMPXi16: R = MC6809::IX; break;
+  case MC6809::CMPYi16: R = MC6809::IY; break;
+  case MC6809::CMPUi16: R = MC6809::SU; break;
+  default: return Register();
+  }
+  if (!IsTst && (!MI.getOperand(0).isImm() || MI.getOperand(0).getImm() != 0))
+    return Register();
+  return R;
+}
+
+// A loop counter is stepped at the top of the body and tested at the
+// bottom, its flags long lost:
+//
+//     decb ; lda ,u+ ; sta ,x+ ; tstb ; bne
+//
+// Moved down to the test, the step sets the flags itself and the test can
+// go (elideCompareZero decides): `lda ,u+ ; sta ,x+ ; decb ; bne`. Taken for
+// a step that works on the tested register alone (no memory, no carry in)
+// when nothing between reads or writes that register or reads the flags.
+bool MC6809LateOptimization::sinkStepToTest(MachineBasicBlock &MBB) const {
+  const auto &TRI = *MBB.getParent()->getSubtarget().getRegisterInfo();
+  bool Changed = false;
+  for (MachineInstr &MI : MBB) {
+    Register R = zeroTestReg(MI);
+    if (!R)
+      continue;
+    MachineInstr *Step = nullptr;
+    bool Between = false;
+    for (auto PIt = MI.getIterator(); PIt != MBB.begin();) {
+      MachineInstr &P = *--PIt;
+      if (P.isDebugInstr())
+        continue;
+      if (P.modifiesRegister(R, &TRI)) {
+        Step = &P;
+        break;
+      }
+      if (P.isCall() || P.isInlineAsm() || P.readsRegister(R, &TRI) || P.readsRegister(MC6809::NZ, &TRI) ||
+          P.readsRegister(MC6809::N, &TRI) || P.readsRegister(MC6809::Z, &TRI) || P.readsRegister(MC6809::V, &TRI) || P.readsRegister(MC6809::C, &TRI) ||
+          P.readsRegister(MC6809::CC, &TRI))
+        break;
+      Between = true;
+    }
+    if (!Step || !Between)
+      continue;
+    // A register step. (The ALU families are marked as loading in all their
+    // forms, the immediate one included, so mayLoad cannot tell.)
+    switch (Step->getOpcode()) {
+    case MC6809::ADDAi8: case MC6809::ADDBi8: case MC6809::ADDEi8: case MC6809::ADDFi8:
+    case MC6809::SUBAi8: case MC6809::SUBBi8: case MC6809::SUBEi8: case MC6809::SUBFi8:
+    case MC6809::INCAa: case MC6809::INCBa: case MC6809::INCEa: case MC6809::INCFa: case MC6809::INCDa: case MC6809::INCWa:
+    case MC6809::DECAa: case MC6809::DECBa: case MC6809::DECEa: case MC6809::DECFa: case MC6809::DECDa: case MC6809::DECWa:
+    case MC6809::ADDDi16: case MC6809::SUBDi16: case MC6809::ADDWi16: case MC6809::SUBWi16:
+    case MC6809::LEAXi_o5: case MC6809::LEAXi_o8: case MC6809::LEAXi_o16:
+    case MC6809::LEAYi_o5: case MC6809::LEAYi_o8: case MC6809::LEAYi_o16:
+      break;
+    default:
+      continue;
+    }
+    if (!Step->getOperand(0).isImm())
+      continue;
+    // It reads and writes nothing but the register and the flags.
+    bool Own = true;
+    for (const MachineOperand &MO : Step->operands()) {
+      if (!MO.isReg() || !MO.getReg())
+        continue;
+      Register OR = MO.getReg();
+      if (OR == MC6809::NZ || OR == MC6809::N || OR == MC6809::Z || OR == MC6809::V || OR == MC6809::C)
+        continue;
+      if (MO.isDef() ? !TRI.isSubRegisterEq(R, OR) : !TRI.regsOverlap(R, OR))
+        Own = false;
+    }
+    if (!Own || !Step->modifiesRegister(MC6809::Z, &TRI))
+      continue;
+    // A flag the step sets and the test does not (the carry, after a TST)
+    // would be the step's after the test instead of what came between, so
+    // nothing may read it.
+    bool FlagsOK = true;
+    for (MCRegister F : {MCRegister(MC6809::N), MCRegister(MC6809::Z), MCRegister(MC6809::V), MCRegister(MC6809::C)})
+      if (Step->modifiesRegister(F, &TRI) && !MI.modifiesRegister(F, &TRI) && !flagDeadAfter(MBB, MI, F, TRI))
+        FlagsOK = false;
+    if (!FlagsOK)
+      continue;
+    MBB.splice(MI.getIterator(), &MBB, Step->getIterator());
+    ++NumStepsSunk;
     Changed = true;
   }
   return Changed;

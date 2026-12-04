@@ -1,0 +1,47 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# A counter stepped at the top of a loop body and tested at the bottom is
+# moved down to the test, which then goes: the step sets the flags itself.
+
+# CHECK-LABEL: name: step_sunk
+# CHECK:      LDAi_Inc1
+# CHECK-NEXT: STAi_Inc1
+# CHECK-NEXT: DECBa
+# CHECK-NEXT: Bbc_OnlyZ
+# CHECK-NOT:  TSTBa
+---
+name: step_sunk
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.0, %bb.1
+    liveins: $ab, $ix, $su
+    ADDBi8 -1, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit killed $ab
+    LDAi_Inc1 killed $su, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $su
+    STAi_Inc1 killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $aa, implicit-def $ix
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab
+    Bbc_OnlyZ 6, %bb.0, implicit $z
+  bb.1:
+    RTSr
+...
+
+# Something between reads the counter: the step stays where it is. (The store
+# sets the flags from B, so the test goes all the same.)
+# CHECK-LABEL: name: counter_read_between
+# CHECK:      DECBa
+# CHECK-NEXT: STBi_Inc1
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: counter_read_between
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.0, %bb.1
+    liveins: $ab, $ix
+    ADDBi8 -1, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit killed $ab
+    STBi_Inc1 killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab, implicit-def $ix
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab
+    Bbc_OnlyZ 6, %bb.0, implicit $z
+  bb.1:
+    RTSr
+...

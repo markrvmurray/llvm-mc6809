@@ -6,8 +6,9 @@
 # flag-transparent, CmpReg-preserving instructions to the producer, and forward
 # over flag-transparent instructions to the branch.
 
-# Producer walk: addd #-1 ; tfr y,x ; tstd -- the tfr touches neither the flags
-# nor AD, so the addd's Z/N is what the tstd would recompute.
+# Producer walk: addd #-1 ; tfr d,x ; tstd -- the tfr touches neither the flags
+# nor AD, so the addd's Z/N is what the tstd would recompute. (It reads AD, so
+# the addd is not moved down to the test instead.)
 # CHECK-LABEL: name: producer_walk
 # CHECK:      ADDDi16
 # CHECK-NEXT: TFRp
@@ -19,9 +20,9 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $ad, $iy
+    liveins: $ad
     ADDDi16 -1, implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit killed $ad
-    $ix = TFRp $iy
+    $ix = TFRp $ad
     TSTDa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad
     LBlbc_NoC 7, %bb.2, implicit killed $n, implicit killed $z, implicit killed $v
   bb.1:
