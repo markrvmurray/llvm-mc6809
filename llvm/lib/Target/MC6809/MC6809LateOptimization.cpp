@@ -1374,30 +1374,39 @@ static IdxSuf leaIdxSuffix(unsigned LeaOpc) {
   switch (LeaOpc) {
   case MC6809::LEAXi_o5:
   case MC6809::LEAYi_o5:
+  case MC6809::LEAUi_o5:
     return IdxSuf::o5;
   case MC6809::LEAXi_o8:
   case MC6809::LEAYi_o8:
+  case MC6809::LEAUi_o8:
     return IdxSuf::o8;
   case MC6809::LEAXi_o16:
   case MC6809::LEAYi_o16:
+  case MC6809::LEAUi_o16:
     return IdxSuf::o16;
   case MC6809::LEAXi_oA:
   case MC6809::LEAYi_oA:
+  case MC6809::LEAUi_oA:
     return IdxSuf::oA;
   case MC6809::LEAXi_oB:
   case MC6809::LEAYi_oB:
+  case MC6809::LEAUi_oB:
     return IdxSuf::oB;
   case MC6809::LEAXi_oD:
   case MC6809::LEAYi_oD:
+  case MC6809::LEAUi_oD:
     return IdxSuf::oD;
   case MC6809::LEAXi_oE:
   case MC6809::LEAYi_oE:
+  case MC6809::LEAUi_oE:
     return IdxSuf::oE;
   case MC6809::LEAXi_oF:
   case MC6809::LEAYi_oF:
+  case MC6809::LEAUi_oF:
     return IdxSuf::oF;
   case MC6809::LEAXi_oW:
   case MC6809::LEAYi_oW:
+  case MC6809::LEAUi_oW:
     return IdxSuf::oW;
   default:
     return IdxSuf::None;
@@ -1421,6 +1430,39 @@ static Register loadO0ValueReg(unsigned LoadOpc) {
   default:
     return MC6809::NoRegister;
   }
+}
+
+// The value register a zero-offset register-indirect store (`st ,r`) stores.
+static Register storeO0ValueReg(unsigned StoreOpc) {
+  auto LS = MC6809InstrInfo::getIdxLoadStore(StoreOpc);
+  if (!LS || !LS->IsStore || MC6809InstrInfo::getIdxForm(StoreOpc) != MC6809::IdxForm::O0)
+    return MC6809::NoRegister;
+  switch (LS->Value) {
+  case MC6809::AA:
+  case MC6809::AB:
+  case MC6809::AD:
+  case MC6809::IX:
+  case MC6809::IY:
+  case MC6809::SU:
+    return LS->Value;
+  default:
+    return MC6809::NoRegister;
+  }
+}
+
+// The store opcode that stores ValueReg using addressing suffix Suf, as
+// indexedLoadOpcode for loads.
+static unsigned indexedStoreOpcode(Register ValueReg, IdxSuf Suf) {
+  if (Suf == IdxSuf::None)
+    return 0;
+#define ROW(R) {MC6809::R##i_o5, MC6809::R##i_o8, MC6809::R##i_o16, MC6809::R##i_oA, MC6809::R##i_oB, MC6809::R##i_oD, MC6809::R##i_oE, MC6809::R##i_oF, MC6809::R##i_oW}
+  static const unsigned StoreTab[6][9] = {ROW(STA), ROW(STB), ROW(STD), ROW(STX), ROW(STY), ROW(STU)};
+#undef ROW
+  static const Register Rows[6] = {MC6809::AA, MC6809::AB, MC6809::AD, MC6809::IX, MC6809::IY, MC6809::SU};
+  for (int Row = 0; Row < 6; ++Row)
+    if (Rows[Row] == ValueReg)
+      return StoreTab[Row][static_cast<int>(Suf)];
+  return 0;
 }
 
 // The load opcode that loads ValueReg using addressing suffix Suf. Rows are the
@@ -2801,7 +2843,13 @@ bool MC6809LateOptimization::foldLEAIntoLoad(MachineBasicBlock &MBB) const {
       continue;
     MachineInstr &Load = *NextIt;
     Register ValueReg = loadO0ValueReg(Load.getOpcode());
-    if (!ValueReg || Load.getNumOperands() == 0 || !Load.getOperand(0).isReg() || Load.getOperand(0).getReg() != IndexReg)
+    // A store through the stepped register is the same thing with the value
+    // read instead of written. The stored register may not be the stepped
+    // one: `leau 4,u ; stu ,u` stores the new U, `stu 4,u` the old.
+    Register StoredReg = ValueReg ? Register() : storeO0ValueReg(Load.getOpcode());
+    if (StoredReg && StoredReg == IndexReg)
+      continue;
+    if ((!ValueReg && !StoredReg) || Load.getNumOperands() == 0 || !Load.getOperand(0).isReg() || Load.getOperand(0).getReg() != IndexReg)
       continue;
 
     // Safety. dst == base is always safe. dst != base requires the base (the
@@ -2813,7 +2861,7 @@ bool MC6809LateOptimization::foldLEAIntoLoad(MachineBasicBlock &MBB) const {
         continue;
     }
 
-    unsigned FoldedOpc = indexedLoadOpcode(ValueReg, Suf);
+    unsigned FoldedOpc = ValueReg ? indexedLoadOpcode(ValueReg, Suf) : indexedStoreOpcode(StoredReg, Suf);
     if (!FoldedOpc)
       continue;
 
@@ -2825,6 +2873,7 @@ bool MC6809LateOptimization::foldLEAIntoLoad(MachineBasicBlock &MBB) const {
     MachineInstrBuilder MIB = BuildMI(MBB, Load, Load.getDebugLoc(), TII.get(FoldedOpc));
     for (const MachineOperand &MO : Lea.explicit_operands())
       MIB.add(MO);
+    MIB.cloneMemRefs(Load);
 
     Lea.eraseFromParent();
     Load.eraseFromParent();
