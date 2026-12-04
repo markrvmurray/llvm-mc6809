@@ -45,7 +45,9 @@ jobs:
       # passes, and every case that would run a program is not run.  Held
       # like the other hosts' numbers, so cases cannot quietly disappear.
       CHECK_MIN_PASS: 33
-      CHECK_EXPECT_NOTRUN: 41
+      # 53 since picolibc's merge of upstream (4 December): twelve more of its
+      # test programs are in the corpus, and on Windows each is not run.
+      CHECK_EXPECT_NOTRUN: 53
       # Short and on C:, away from the workspace on D:.  LLVM's deepest
       # build paths come close to MAX_PATH from a long prefix, and D: is the
       # smaller of the two disks.

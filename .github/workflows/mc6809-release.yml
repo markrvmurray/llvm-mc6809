@@ -75,7 +75,9 @@ jobs:
       # is named and counted, and cannot be run here.  See the bundle guide.
       MC6809_CHECK_ALLOW_UNRUNNABLE: 1
       # Every case a runner can run: 48 at 1.1.0, with 9 not run.
-      CHECK_MIN_PASS: 48
+      # 60 since picolibc's merge of upstream (4 December) put twelve more of
+      # its test programs in the corpus.
+      CHECK_MIN_PASS: 60
       CHECK_EXPECT_NOTRUN: 9
       RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
       # Pinned like everything else a release is built from.  usim is not

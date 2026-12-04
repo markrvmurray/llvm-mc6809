@@ -58,7 +58,9 @@ jobs:
       # MAME with Tandy's ROMs (the two DECB cases).  The floor is all of
       # them: a case that stops passing must fail the run, not just lower a
       # count.
-      CHECK_MIN_PASS: 48
+      # 60 since picolibc's merge of upstream (4 December) put twelve more of
+      # its test programs in the corpus.
+      CHECK_MIN_PASS: 60
       CHECK_EXPECT_NOTRUN: 9
       # Says, in advance and in the log, that this is the reduced check.
       MC6809_CHECK_ALLOW_UNRUNNABLE: 1
