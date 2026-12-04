@@ -153,7 +153,6 @@ define i32 @ashr_i32_1(i32 %x) {
 ; O0-NEXT:    ldd 16,s
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldd #1
-; O0-NEXT:    andb #255
 ; O0-NEXT:    ldx <__rs1
 ; O0-NEXT:    stx 2,s
 ; O0-NEXT:    ldx <__rs0
@@ -207,7 +206,6 @@ define i32 @lshr_i32_2(i32 %x) {
 ; O0-NEXT:    ldd 16,s
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldd #2
-; O0-NEXT:    andb #255
 ; O0-NEXT:    ldx <__rs1
 ; O0-NEXT:    stx 2,s
 ; O0-NEXT:    ldx <__rs0
@@ -261,7 +259,6 @@ define i32 @shl_i32_3(i32 %x) {
 ; O0-NEXT:    ldd 16,s
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldd #3
-; O0-NEXT:    andb #255
 ; O0-NEXT:    ldx <__rs1
 ; O0-NEXT:    stx 2,s
 ; O0-NEXT:    ldx <__rs0

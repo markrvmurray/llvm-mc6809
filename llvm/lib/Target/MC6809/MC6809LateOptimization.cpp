@@ -43,6 +43,7 @@
 
 STATISTIC(NumCompareZeroElided, "Redundant compares with zero removed");
 STATISTIC(NumCompareZeroShortened, "Compares with zero replaced by a shorter test");
+STATISTIC(NumImmediateOpsShortened, "Byte operations with a constant replaced by an inherent one or removed");
 STATISTIC(NumPullPushElided, "puls r; pshs r pairs removed where r is rewritten next");
 STATISTIC(NumDPReloadsElided, "Redundant direct-page reloads removed");
 STATISTIC(NumBytePairsFused, "Byte pairs on one 16-bit location fused into a 16-bit instruction");
@@ -85,6 +86,7 @@ public:
   bool narrowZeroExtendedTest(MachineBasicBlock &MBB) const;
   bool elideCompareZero(MachineBasicBlock &MBB) const;
   bool shortenCompareZero(MachineBasicBlock &MBB) const;
+  bool shortenImmediateOps(MachineBasicBlock &MBB) const;
   bool fuseBytePairs(MachineBasicBlock &MBB) const;
   bool elideRedundantLoad(MachineBasicBlock &MBB) const;
   bool elideDeadDPStore(MachineBasicBlock &MBB) const;
@@ -121,8 +123,10 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
   // Once more, for the constants the block passes moved.
   Changed |= elideKnownConstants(MF);
   // Last, so that everything above sees a compare with zero as one.
-  for (MachineBasicBlock &MBB : MF)
+  for (MachineBasicBlock &MBB : MF) {
+    Changed |= shortenImmediateOps(MBB);
     Changed |= shortenCompareZero(MBB);
+  }
   if (Changed)
     removeEmptyBlocks(MF);
   return Changed;
@@ -1175,6 +1179,71 @@ static bool testCopySource(MachineBasicBlock &MBB, MachineInstr &MI, bool Is6309
   if (CopyDead)
     Copy->eraseFromParent();
   return true;
+}
+
+// A byte operation with a constant that an inherent instruction does in one
+// byte, when nothing afterwards looks at the flag in which they differ:
+//
+//     addb #1, subb #-1  ->  incb     INC leaves C as it was; ADD and SUB
+//     addb #-1, subb #1  ->  decb     set it. N, Z and V come out the same.
+//     eorb #$ff          ->  comb     COM sets C; EOR leaves it.
+//     andb #$ff          ->  (gone)   B is unchanged, and only the flags it
+//                                     would set are lost: N, Z and V.
+//
+// Each is two bytes shorter and a cycle quicker (the AND, all of it). The
+// same for A, and for E and F on the 6309 where it has the instruction.
+// H, which ADD sets and nothing here reads, is not modelled.
+bool MC6809LateOptimization::shortenImmediateOps(MachineBasicBlock &MBB) const {
+  const auto &STI = MBB.getParent()->getSubtarget<MC6809Subtarget>();
+  const TargetInstrInfo &TII = *STI.getInstrInfo();
+  const TargetRegisterInfo &TRI = *STI.getRegisterInfo();
+  struct Row {
+    unsigned Add, Sub, Eor, And, Inc, Dec, Com;
+  };
+  static const Row Rows[] = {
+      {MC6809::ADDAi8, MC6809::SUBAi8, MC6809::EORAi8, MC6809::ANDAi8, MC6809::INCAa, MC6809::DECAa, MC6809::COMAa},
+      {MC6809::ADDBi8, MC6809::SUBBi8, MC6809::EORBi8, MC6809::ANDBi8, MC6809::INCBa, MC6809::DECBa, MC6809::COMBa},
+      {MC6809::ADDEi8, MC6809::SUBEi8, 0, 0, MC6809::INCEa, MC6809::DECEa, MC6809::COMEa},
+      {MC6809::ADDFi8, MC6809::SUBFi8, 0, 0, MC6809::INCFa, MC6809::DECFa, MC6809::COMFa},
+  };
+  bool Changed = false;
+  for (auto It = MBB.begin(); It != MBB.end();) {
+    MachineInstr &MI = *It++;
+    unsigned Opc = MI.getOpcode();
+    const Row *R = nullptr;
+    for (const Row &Each : Rows)
+      if (Opc && (Opc == Each.Add || Opc == Each.Sub || Opc == Each.Eor || Opc == Each.And))
+        R = &Each;
+    if (!R || !MI.getOperand(0).isImm())
+      continue;
+    int64_t K = MI.getOperand(0).getImm() & 0xff;
+    unsigned NewOpc = 0;
+    unsigned Differs = 0; // flags that come out differently
+    if ((Opc == R->Add && K == 1) || (Opc == R->Sub && K == 0xff)) {
+      NewOpc = R->Inc;
+      Differs = MC6809CC::FlagC;
+    } else if ((Opc == R->Add && K == 0xff) || (Opc == R->Sub && K == 1)) {
+      NewOpc = R->Dec;
+      Differs = MC6809CC::FlagC;
+    } else if (Opc == R->Eor && K == 0xff) {
+      NewOpc = R->Com;
+      Differs = MC6809CC::FlagC;
+    } else if (Opc == R->And && K == 0xff) {
+      Differs = MC6809CC::FlagsNZV;
+    } else {
+      continue;
+    }
+    // The flag that differs must be neither tested nor listed by anything
+    // that reads it before it is set again.
+    if (flagUseAfter(MBB, MI, TRI).Named & Differs)
+      continue;
+    if (NewOpc)
+      BuildMI(MBB, MI, MI.getDebugLoc(), TII.get(NewOpc));
+    MI.eraseFromParent();
+    ++NumImmediateOpsShortened;
+    Changed = true;
+  }
+  return Changed;
 }
 
 // A compare with zero that has to stay need not be a compare. What the code

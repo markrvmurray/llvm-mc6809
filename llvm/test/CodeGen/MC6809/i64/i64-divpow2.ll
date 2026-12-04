@@ -250,7 +250,6 @@ define i64 @ashr_i64_1(i64 %x) {
 ; O0-NEXT:    ldd 24,s
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    ldd #1
-; O0-NEXT:    andb #255
 ; O0-NEXT:    ldx <__rs3
 ; O0-NEXT:    stx 6,s
 ; O0-NEXT:    ldx <__rs0
@@ -336,7 +335,6 @@ define i64 @lshr_i64_2(i64 %x) {
 ; O0-NEXT:    ldd 24,s
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    ldd #2
-; O0-NEXT:    andb #255
 ; O0-NEXT:    ldx <__rs3
 ; O0-NEXT:    stx 6,s
 ; O0-NEXT:    ldx <__rs0
@@ -422,7 +420,6 @@ define i64 @shl_i64_3(i64 %x) {
 ; O0-NEXT:    ldd 24,s
 ; O0-NEXT:    std <__rs2
 ; O0-NEXT:    ldd #3
-; O0-NEXT:    andb #255
 ; O0-NEXT:    ldx <__rs3
 ; O0-NEXT:    stx 6,s
 ; O0-NEXT:    ldx <__rs0

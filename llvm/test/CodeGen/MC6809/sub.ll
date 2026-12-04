@@ -636,7 +636,7 @@ define dso_local i16 @sub_u_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; O1-NEXT:    addd 7,s
 ; O1-NEXT:    addd 9,s
 ; O1-NEXT:    sta ,s ; 1-byte Folded Spill
-; O1-NEXT:    subb #-1
+; O1-NEXT:    incb
 ; O1-NEXT:    negb
 ; O1-NEXT:    lda #32
 ; O1-NEXT:    suba ,s
@@ -653,7 +653,7 @@ define dso_local i16 @sub_u_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; O2-NEXT:    addd 7,s
 ; O2-NEXT:    addd 9,s
 ; O2-NEXT:    sta ,s ; 1-byte Folded Spill
-; O2-NEXT:    subb #-1
+; O2-NEXT:    incb
 ; O2-NEXT:    negb
 ; O2-NEXT:    lda #32
 ; O2-NEXT:    suba ,s
@@ -670,7 +670,7 @@ define dso_local i16 @sub_u_i16_consts(i16 noundef %a, i16 noundef %b, i16 nound
 ; O3-NEXT:    addd 7,s
 ; O3-NEXT:    addd 9,s
 ; O3-NEXT:    sta ,s ; 1-byte Folded Spill
-; O3-NEXT:    subb #-1
+; O3-NEXT:    incb
 ; O3-NEXT:    negb
 ; O3-NEXT:    lda #32
 ; O3-NEXT:    suba ,s

@@ -325,9 +325,10 @@ body: |
 ...
 
 # Negative: the add sets the carry and the clear resets it; the successor
-# reads it, so the clear cannot go ahead of the add.
+# reads it, so the clear cannot go ahead of the add. (The add itself may
+# become an increment: the carry the successor reads is the clear's.)
 # CHECK-LABEL: name: negative_carry_read_after
-# CHECK:      ADDAi8 1
+# CHECK:      INCAa
 # CHECK-NEXT: CLRBa
 # CHECK-NEXT: TSTAa
 ---
@@ -351,10 +352,11 @@ body: |
     RTSr
 ...
 
-# The same with the carry not read: the clear moves.
+# The same with the carry not read: the clear moves, and with the carry
+# unread the add of one is an increment.
 # CHECK-LABEL: name: carry_dead_after
 # CHECK:      CLRBa
-# CHECK-NEXT: ADDAi8 1
+# CHECK-NEXT: INCAa
 # CHECK-NEXT: Bbc_OnlyZ
 ---
 name: carry_dead_after

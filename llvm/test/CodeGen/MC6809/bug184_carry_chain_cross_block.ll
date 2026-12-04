@@ -90,7 +90,7 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:    lda 10,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    adca 21,s
 ; CHECK-NEXT:    ldb 19,s ; 1-byte Folded Reload
-; CHECK-NEXT:    addb #1
+; CHECK-NEXT:    incb
 ; CHECK-NEXT:    pshs d
 ; CHECK-NEXT:    ldb 22,s
 ; CHECK-NEXT:    lda 18,s

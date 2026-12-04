@@ -290,7 +290,7 @@ body: |
   ; CHECK-NEXT:   successors: %bb.1(0x40000000), %bb.2(0x40000000)
   ; CHECK-NEXT:   liveins: $ab
   ; CHECK-NEXT: {{  $}}
-  ; CHECK-NEXT:   ADDBi8 1, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+  ; CHECK-NEXT:   INCBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab, implicit $ab
   ; CHECK-NEXT:   TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab
   ; CHECK-NEXT:   Bbc_NoC 13, %bb.2, implicit $n, implicit $z, implicit $v
   ; CHECK-NEXT: {{  $}}
