@@ -359,15 +359,6 @@ private:
   void expandShiftRight(MachineIRBuilder &Builder, MachineInstr &MI, bool Arithmetic) const;
   void expandRotate(MachineIRBuilder &Builder, MachineInstr &MI, bool Left) const;
   void expandMulD(MachineIRBuilder &Builder, MachineInstr &MI) const;
-  void expandMul16Imm(MachineIRBuilder &Builder, MachineInstr &MI) const;
-  void expandMulH16Imm(MachineIRBuilder &Builder, MachineInstr &MI) const;
-  void expandMul16IdxImm(MachineIRBuilder &Builder, MachineInstr &MI) const;
-  void expandMulH16IdxImm(MachineIRBuilder &Builder, MachineInstr &MI) const;
-  void expandMul16IdxReg(MachineIRBuilder &Builder, MachineInstr &MI) const;
-  void expandMulH16IdxReg(MachineIRBuilder &Builder, MachineInstr &MI) const;
-  // void expandMul16Pop(MachineIRBuilder &Builder, MachineInstr &MI) const;
-  void expandMul16Reg(MachineIRBuilder &Builder, MachineInstr &MI) const;
-  void expandMulH16Reg(MachineIRBuilder &Builder, MachineInstr &MI) const;
 
   void expandANDReg(MachineIRBuilder &Builder, MachineInstr &MI) const;
   void expandORReg(MachineIRBuilder &Builder, MachineInstr &MI) const;

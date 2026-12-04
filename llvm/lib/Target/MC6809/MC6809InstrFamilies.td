@@ -1505,84 +1505,9 @@ def MULD_Imm : MC6809LogicalInstr {
   let Predicates = [IsHD6309];
 }
 
-// --- 16-bit multiply pseudo-instructions (6309 only) ---
-
-// Bug #161 round 14: widen $dst from AWc to ACC16 so back-to-back
-// multiplies in i64 multiply chains don't all collide on the single AW
-// allocation slot. Post-RA expansion emits a TFR W,<dst> after the MULD
-// when the regalloc-assigned dst isn't AW.
-//
-// Bug #251 (2026-05-09): MULD on HD6309 clobbers BOTH AD (high half) and
-// AW (low half = the multiply result). Defs must list AW too, otherwise
-// regalloc may keep an unrelated acc16 value in AW across the pseudo and
-// silently lose it when MULD overwrites AW with the LOW product.
-// Concrete case: picolibc's calloc has `elem` (the second arg of
-// __builtin_mul_overflow) regalloc'd to AW; MULD destroys it; the
-// subsequent `max(elem, 1)` overflow-check divisor reads the freshly-
-// written LOW product instead of `elem`, calloc(SIZE_MAX, SIZE_MAX) no
-// longer detects overflow.
-class MC6809MultiplyBase<dag operand> : MC6809LogicalInstr {
-  let Defs = [NZ, AD, AW];
-  dag InOperandList = !con((ins ADc:$src), operand);
-  dag OutOperandList = (outs ACC16:$dst);
-}
-
-multiclass MC6809Multiply {
-  let isAsCheapAsAMove = true in {
-    def _Imm : MC6809MultiplyBase<(ins i16imm:$val)>;
-  }
-  let mayLoad = true in {
-    def _Mem : MC6809MultiplyBase<(ins INDEX16:$idx, unknown:$offset)>;
-    def _Reg : MC6809MultiplyBase<(ins ACC16:$src2)>;
-  }
-}
-
-let Predicates = [IsHD6309] in {
-  defm Multiply_i16 : MC6809Multiply;
-}
-
-// Bug #251: same Defs widening as MC6809MultiplyBase — MULD clobbers
-// both halves of the AQ register file.
-class MC6809MultiplyHighBase<dag operand> : MC6809LogicalInstr {
-  let Defs = [NZ, AD, AW];
-  dag OutOperandList = (outs ADc:$dst);
-  dag InOperandList = !con((ins ADc:$src), operand);
-}
-
-multiclass MC6809MultiplyHigh {
-  let isAsCheapAsAMove = true in {
-    def _Imm : MC6809MultiplyHighBase<(ins i16imm:$val)>;
-  }
-  let mayLoad = true in {
-    def _Mem : MC6809MultiplyHighBase<(ins INDEX16:$idx, unknown:$offset)>;
-    def _Reg : MC6809MultiplyHighBase<(ins ACC16:$src2)>;
-  }
-}
-
-let Predicates = [IsHD6309] in {
-  defm MultiplyHigh_i16 : MC6809MultiplyHigh;
-}
-
 // --- Concrete instructions (register-specific, assembler/disassembler) ---
 // Concrete multiply instructions (MUL, MULD, etc.)
 // are defined in MC6809InstrInfo.td.
-
-// --- 16-bit multiply patterns ---
-
-multiclass MC6809MultiplyPat<SDNode node, string inst> {
-  def _Imm : Pat<(i16 (node ADc:$src, imm:$val)), (!cast<Instruction>(inst#"_i16_Imm") ADc:$src, imm:$val)>;
-  def _Idx_Imm : Pat<(i16 (node ADc:$src, (am_indexed_imm_offset INDEX16:$idx, i16imm:$offset))), (!cast<Instruction>(inst#"_i16_Mem") ADc:$src, INDEX16:$idx, imm:$offset)>;
-  def _Unmerge_Idx_Imm : Pat<(i16 (node ADc:$src, (am_unmerge_indexed_imm_offset INDEX16:$idx, i16imm:$offset))), (!cast<Instruction>(inst#"_i16_Mem") ADc:$src, INDEX16:$idx, imm:$offset)>;
-  def _Idx_Reg8 : Pat<(i16 (node ADc:$src, (am_indexed_imm_offset INDEX16:$idx, ACC8:$offset))), (!cast<Instruction>(inst#"_i16_Mem") ADc:$src, INDEX16:$idx, ACC8:$offset)>;
-  def _Idx_Reg16 : Pat<(i16 (node ADc:$src, (am_indexed_imm_offset INDEX16:$idx, ACC16:$offset))), (!cast<Instruction>(inst#"_i16_Mem") ADc:$src, INDEX16:$idx, ACC16:$offset)>;
-  def _Reg : Pat<(i16 (node ADc:$src, ACC16:$src2)), (!cast<Instruction>(inst#"_i16_Reg") ADc:$src, ACC16:$src2)>;
-}
-
-let Predicates = [IsHD6309] in {
-  defm MulPat_i16 : MC6809MultiplyPat<mul, "Multiply">;
-  defm MulHSPat_i16 : MC6809MultiplyPat<mulhs, "MultiplyHigh">;
-  defm MulHUPat_i16 : MC6809MultiplyPat<mulhu, "MultiplyHigh">;
-}
 
 //===----------------------------------------------------------------------===//
 // Fused Compare/Branch Patterns
