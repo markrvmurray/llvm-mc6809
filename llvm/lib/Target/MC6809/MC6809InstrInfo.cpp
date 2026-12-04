@@ -1964,12 +1964,24 @@ const TargetRegisterClass *MC6809InstrInfo::canFoldCopy(const MachineInstr &MI, 
   return nullptr;
 }
 
+// A byte operand that may be read in a direct-page byte (ACC8_AB_DP) is only
+// read there by the operation that takes it. Spilled and reloaded, it is a
+// byte in A or B like any other: narrow the class before the spill code
+// sees it. The register is not yet assigned when the spiller asks.
+static const TargetRegisterClass *spillClass(MachineBasicBlock &MBB, Register Reg, const TargetRegisterClass *RC) {
+  if (RC != &MC6809::ACC8_AB_DPRegClass)
+    return RC;
+  if (Reg.isVirtual())
+    MBB.getParent()->getRegInfo().constrainRegClass(Reg, &MC6809::ACC8_ABRegClass);
+  return &MC6809::ACC8_ABRegClass;
+}
+
 void MC6809InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, Register SrcReg, bool IsKill, int FrameIndex, const TargetRegisterClass *RC, Register VReg, MachineInstr::MIFlag Flags) const {
-  loadStoreRegStackSlot(MBB, MI, SrcReg, IsKill, FrameIndex, RC, /*IsLoad=*/false);
+  loadStoreRegStackSlot(MBB, MI, SrcReg, IsKill, FrameIndex, spillClass(MBB, SrcReg, RC), /*IsLoad=*/false);
 }
 
 void MC6809InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, Register DestReg, int FrameIndex, const TargetRegisterClass *RC, Register VReg, unsigned SubReg, MachineInstr::MIFlag Flags) const {
-  loadStoreRegStackSlot(MBB, MI, DestReg, false, FrameIndex, RC, /*IsLoad=*/true);
+  loadStoreRegStackSlot(MBB, MI, DestReg, false, FrameIndex, spillClass(MBB, DestReg, RC), /*IsLoad=*/true);
 }
 
 // Load or store one register from/to a location on the static stack.
@@ -1984,7 +1996,7 @@ static void loadStoreRegisterStaticStackSlot(MachineIRBuilder &Builder, MachineO
     // spill"), spill width is 8 bits.
     if (MC6809::PHANTOM_CARRYRegClass.contains(Reg))
       Size = 8;
-    else if (MC6809::CCFlagRegClass.contains(Reg) || MC6809::ACC8RegClass.contains(Reg))
+    else if (MC6809::CCFlagRegClass.contains(Reg) || MC6809::ACC8RegClass.contains(Reg) || MC6809::ACC8_AB_DPRegClass.contains(Reg))
       Size = 8;
     else if (MC6809::ACC16RegClass.contains(Reg) || MC6809::INDEX16RegClass.contains(Reg))
       Size = 16;
@@ -2002,7 +2014,7 @@ static void loadStoreRegisterStaticStackSlot(MachineIRBuilder &Builder, MachineO
       Size = 8;
     else if (MRI.getRegClass(Reg)->hasSuperClassEq(&MC6809::CCondRegClass))
       Size = 8;
-    else if (MRI.getRegClass(Reg)->hasSuperClassEq(&MC6809::ACC8RegClass))
+    else if (MRI.getRegClass(Reg)->hasSuperClassEq(&MC6809::ACC8RegClass) || MRI.getRegClass(Reg)->hasSuperClassEq(&MC6809::ACC8_AB_DPRegClass))
       Size = 8;
     else if (MRI.getRegClass(Reg)->hasSuperClassEq(&MC6809::ACC16RegClass))
       Size = 16;
