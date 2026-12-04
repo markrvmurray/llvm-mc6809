@@ -13,7 +13,8 @@ target triple = "mc6809-unknown-unknown"
 ; CHECK:       adc{{[ab]}} {{.*}}saddo16_sstk
 ; CHECK-NEXT:  tfr cc,{{[ab]}}
 ; CHECK-NEXT:  lsr{{[ab]}}
-; CHECK-NEXT:  and{{[ab]}} #1
+; CHECK:       and{{[ab]}} #1
+; CHECK-NEXT:  bne
 define internal i16 @saddo16(i16 %x, i16 %y) noinline norecurse {
 entry:
   %ny = sub i16 0, %y

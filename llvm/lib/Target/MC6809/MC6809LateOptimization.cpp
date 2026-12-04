@@ -1041,21 +1041,13 @@ bool MC6809LateOptimization::sinkStepToTest(MachineBasicBlock &MBB) const {
     }
     if (!Step || !Between)
       continue;
-    // A register step. (The ALU families are marked as loading in all their
-    // forms, the immediate one included, so mayLoad cannot tell.)
-    switch (Step->getOpcode()) {
-    case MC6809::ADDAi8: case MC6809::ADDBi8: case MC6809::ADDEi8: case MC6809::ADDFi8:
-    case MC6809::SUBAi8: case MC6809::SUBBi8: case MC6809::SUBEi8: case MC6809::SUBFi8:
-    case MC6809::INCAa: case MC6809::INCBa: case MC6809::INCEa: case MC6809::INCFa: case MC6809::INCDa: case MC6809::INCWa:
-    case MC6809::DECAa: case MC6809::DECBa: case MC6809::DECEa: case MC6809::DECFa: case MC6809::DECDa: case MC6809::DECWa:
-    case MC6809::ADDDi16: case MC6809::SUBDi16: case MC6809::ADDWi16: case MC6809::SUBWi16:
-    case MC6809::LEAXi_o5: case MC6809::LEAXi_o8: case MC6809::LEAXi_o16:
-    case MC6809::LEAYi_o5: case MC6809::LEAYi_o8: case MC6809::LEAYi_o16:
-      break;
-    default:
-      continue;
-    }
-    if (!Step->getOperand(0).isImm())
+    // A register step: no memory, no flag read (ROLA's carry would then be
+    // a different one), and only constants besides registers.
+    if (Step->mayLoadOrStore() || Step->isCall() || Step->isInlineAsm() || Step->isTerminator() || Step->isPseudo() ||
+        any_of(Step->operands(), [](const MachineOperand &MO) {
+          return MO.isReg() ? MO.isUse() && (MO.getReg() == MC6809::NZ || MO.getReg() == MC6809::N || MO.getReg() == MC6809::Z || MO.getReg() == MC6809::V || MO.getReg() == MC6809::C || MO.getReg() == MC6809::CC)
+                            : !MO.isImm();
+        }))
       continue;
     // It reads and writes nothing but the register and the flags.
     bool Own = true;
