@@ -168,6 +168,15 @@ bool MC6809IndexToAccumulator::runOnMachineFunction(MachineFunction &MF) {
           if ((MO.isReg() && MO.isDef() && MO.getReg() && TRI.regsOverlap(MO.getReg(), D)) || (MO.isRegMask() && MO.clobbersPhysReg(D)))
             return false;
       }
+      // A direct-page register loaded or stored while D holds something
+      // else goes by way of another register. With U saved anyway, a later
+      // pass carries it in U (`ldu 10,s ... tfr u,d ; std ,s`); without it,
+      // D is pushed and pulled round the access, which costs more than the
+      // save. Leave U where it is.
+      if (MI.mayLoadOrStore() && !MI.modifiesRegister(D, &TRI) && DLive() && any_of(MI.operands(), [](const MachineOperand &MO) {
+            return MO.isReg() && MO.getReg().isPhysical() && (MC6809::Imag16RegClass.contains(MO.getReg()) || MC6809::Imag8RegClass.contains(MO.getReg()));
+          }))
+        return false;
       if (MI.getOpcode() == MC6809::LEAPtrAdd_Imm)
         for (MCRegister F : {MCRegister(MC6809::N), MCRegister(MC6809::Z), MCRegister(MC6809::V), MCRegister(MC6809::C)})
           if (!Live.available(MRI, F))
