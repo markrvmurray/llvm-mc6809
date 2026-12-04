@@ -27,10 +27,13 @@ declare void @g(i16)
 ; CHECK-LABEL: save_uy:
 ; CHECK:       .cfi_def_cfa s, 2
 ; CHECK-NEXT:  .cfi_offset pc, -2
-; CHECK-NEXT:  pshs u,y
-; CHECK-NEXT:  .cfi_adjust_cfa_offset 4
-; CHECK-NEXT:  .cfi_rel_offset u, 2
-; CHECK-NEXT:  .cfi_rel_offset y, 0
+; The function's two bytes of locals are made by the same push (D, the lowest
+; in the mask), so U and Y sit two bytes further up from S, and at the same
+; places from the CFA.
+; CHECK-NEXT:  pshs u,y,d
+; CHECK-NEXT:  .cfi_adjust_cfa_offset 6
+; CHECK-NEXT:  .cfi_rel_offset u, 4
+; CHECK-NEXT:  .cfi_rel_offset y, 2
 define i16 @save_uy(i16 %a, i16 %b, i16 %c) uwtable {
   %x = call i16 @h(i16 %a)
   %y = call i16 @h(i16 %b)

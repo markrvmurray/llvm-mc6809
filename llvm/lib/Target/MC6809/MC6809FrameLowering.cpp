@@ -628,6 +628,45 @@ static void buildCFI(MachineBasicBlock &MBB, MachineBasicBlock::iterator I, cons
   BuildMI(MBB, I, DL, MF.getSubtarget().getInstrInfo()->get(TargetOpcode::CFI_INSTRUCTION)).addCFIIndex(CFIIndex).setMIFlag(Flag);
 }
 
+// A frame of one or two bytes below the callee-saved registers can be made
+// by the push that saves them: `pshs u ; leas -2,s` is `pshs u,d`, two bytes
+// shorter and two cycles quicker, the pushed value being as good as any for
+// space about to be written. B or D is added to the push; it must land below
+// every register already in it, which holds while the push saves only index
+// registers (a push stores U, Y, X before DP, B, A, CC). Each register's
+// note of where it was saved (.cfi_rel_offset, from S after the push) moves
+// up by the bytes added. Not in an interrupt handler, whose entry frame is
+// described separately.
+static bool allocateInPush(MachineFunction &MF, MachineBasicBlock &MBB, MachineBasicBlock::iterator AfterPushes, int64_t StackSize) {
+  if ((StackSize != 1 && StackSize != 2) || static_cast<const MC6809FrameLowering *>(MF.getSubtarget().getFrameLowering())->isISR(MF))
+    return false;
+  MachineInstr *Push = nullptr;
+  for (auto It = MBB.begin(); It != AfterPushes; ++It)
+    if (It->getOpcode() == MC6809::PSHSs && It->getFlag(MachineInstr::FrameSetup))
+      Push = &*It;
+  if (!Push)
+    return false;
+  for (const MachineOperand &MO : Push->explicit_operands())
+    if (MO.isReg() && MO.getReg() != MC6809::SS && MO.getReg() != MC6809::IX && MO.getReg() != MC6809::IY && MO.getReg() != MC6809::SU)
+      return false;
+  // The notes that follow the push, up to the next push.
+  SmallVector<MachineInstr *, 4> Notes;
+  for (auto It = std::next(Push->getIterator()); It != AfterPushes && It->isCFIInstruction(); ++It)
+    Notes.push_back(&*It);
+  const auto &Insts = MF.getFrameInstructions();
+  for (MachineInstr *N : Notes)
+    if (Insts[N->getOperand(0).getCFIIndex()].getOperation() != MCCFIInstruction::OpRelOffset)
+      return false;
+  Push->addOperand(MF, MachineOperand::CreateReg(StackSize == 1 ? MC6809::AB : MC6809::AD, /*isDef=*/false, /*isImp=*/false, /*isKill=*/false, /*isDead=*/false,
+                                                 /*isUndef=*/true));
+  for (MachineInstr *N : Notes) {
+    const MCCFIInstruction &Old = Insts[N->getOperand(0).getCFIIndex()];
+    buildCFI(MBB, N->getIterator(), N->getDebugLoc(), MCCFIInstruction::createRelOffset(nullptr, Old.getRegister(), Old.getOffset() + StackSize), MachineInstr::FrameSetup);
+    N->eraseFromParent();
+  }
+  return true;
+}
+
 void MC6809FrameLowering::emitPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   const TargetRegisterInfo &TRI = *MF.getRegInfo().getTargetRegisterInfo();
@@ -675,7 +714,7 @@ void MC6809FrameLowering::emitPrologue(MachineFunction &MF, MachineBasicBlock &M
     Builder.setInsertPt(MBB, AfterPushes);
     // How far each push and the allocation move S, and so the CFA, is
     // MC6809StackCFI's to say, once nothing will move them again.
-    if (StackSize)
+    if (StackSize && !allocateInPush(MF, MBB, AfterPushes, StackSize))
       offsetSP(Builder, -StackSize, MachineInstr::FrameSetup);
     return;
   }

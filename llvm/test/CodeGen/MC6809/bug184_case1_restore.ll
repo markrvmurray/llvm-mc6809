@@ -44,8 +44,7 @@ target triple = "mc6809"
 define void @sext_i16_to_i32_then_store(ptr %out, i16 %x) {
 ; CHECK-LABEL: sext_i16_to_i32_then_store:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    pshs u
-; CHECK-NEXT:    leas -1,s
+; CHECK-NEXT:    pshs u,b
 ; CHECK-NEXT:    ldu 5,s
 ; CHECK-NEXT:    blt .LBB0_2
 ; CHECK-NEXT:  ; %bb.1:
