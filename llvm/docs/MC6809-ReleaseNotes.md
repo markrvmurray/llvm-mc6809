@@ -102,6 +102,15 @@ tag with no section here is not published.
   and restored, though D was free: `pshs u ; ldu 1,x ; leau 1,u ; stu 1,x ;
   puls u,pc`. Such a value is now kept in D (`ldd 1,x ; addd #1 ; std 1,x ;
   rts`), and 50 fewer functions in the 6809 C library save U.
+* **A constant result loaded where it is returned.** Where every path into
+  a function's return block loaded its constant result into D and the block
+  moved it to X, each path now loads `ldx #0` or `ldx #12` itself and the
+  `tfr d,x` is gone.
+* **A tested condition is not tested again.** A condition a branch has
+  tested is known on both of its edges. Returned or used in a block both
+  edges reach (`if (next == r->tail) return false; ... return true;` as
+  `return next != r->tail`), it was compared a second time and its 0/1
+  built with another branch; it is now the constant each way in brings.
 
 Measured on a sample of five of the bench's levels, against 1.1.0: the 6809
 C library at `-Os` is 6.3% smaller (151,188 to 141,713 bytes of text), and
