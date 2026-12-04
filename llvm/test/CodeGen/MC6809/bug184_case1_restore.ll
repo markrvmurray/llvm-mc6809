@@ -44,8 +44,8 @@ target triple = "mc6809"
 define void @sext_i16_to_i32_then_store(ptr %out, i16 %x) {
 ; CHECK-LABEL: sext_i16_to_i32_then_store:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    pshs u,b
-; CHECK-NEXT:    ldu 5,s
+; CHECK-NEXT:    leas -1,s
+; CHECK-NEXT:    ldd 3,s
 ; CHECK-NEXT:    blt .LBB0_2
 ; CHECK-NEXT:  ; %bb.1:
 ; CHECK-NEXT:    clrb
@@ -57,9 +57,9 @@ define void @sext_i16_to_i32_then_store(ptr %out, i16 %x) {
 ; CHECK-NEXT:    negb
 ; CHECK-NEXT:    stb ,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    clrb
-; CHECK-NEXT:    subb 6,s
+; CHECK-NEXT:    subb 4,s
 ; CHECK-NEXT:    lda #0
-; CHECK-NEXT:    sbca 5,s
+; CHECK-NEXT:    sbca 3,s
 ; CHECK-NEXT:    std 2,x
 ; CHECK-NEXT:    ldb #0
 ; CHECK-NEXT:    sbcb ,s
@@ -67,7 +67,7 @@ define void @sext_i16_to_i32_then_store(ptr %out, i16 %x) {
 ; CHECK-NEXT:    sbca ,s
 ; CHECK-NEXT:    std ,x
 ; CHECK-NEXT:    leas 1,s
-; CHECK-NEXT:    puls u,pc
+; CHECK-NEXT:    rts
   %ext = sext i16 %x to i32
   %neg = sub nsw i32 0, %ext
   store i32 %neg, ptr %out, align 1

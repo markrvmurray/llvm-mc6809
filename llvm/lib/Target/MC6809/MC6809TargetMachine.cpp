@@ -75,6 +75,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809BundleCCPass(PR);
   initializeMC6809CombinerPass(PR);
   initializeMC6809CopyOptPass(PR);
+  initializeMC6809IndexToAccumulatorPass(PR);
   initializeMC6809FinalLoweringPass(PR);
   initializeMC6809CallFrameHoistPass(PR);
   initializeMC6809IncDecPhiPass(PR);
@@ -212,6 +213,7 @@ public:
   void addFastRegAlloc() override { addOptimizedRegAlloc(); }
   void addOptimizedRegAlloc() override;
 
+  void addPostRegAlloc() override;
   void addMachineLateOptimization() override;
   void addPreSched2() override;
   void addPreEmitPass() override;
@@ -348,6 +350,12 @@ void MC6809PassConfig::addOptimizedRegAlloc() {
     insertPass(&llvm::MachineSchedulerID, &llvm::LiveIntervalsID);
   }
   TargetPassConfig::addOptimizedRegAlloc();
+}
+
+void MC6809PassConfig::addPostRegAlloc() {
+  // Before the prologue is made, so that a U this moves to D is not saved.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createMC6809IndexToAccumulatorPass());
 }
 
 void MC6809PassConfig::addMachineLateOptimization() {
