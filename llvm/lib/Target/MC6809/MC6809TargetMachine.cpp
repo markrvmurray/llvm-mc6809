@@ -75,6 +75,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809BundleCCPass(PR);
   initializeMC6809CombinerPass(PR);
   initializeMC6809CopyOptPass(PR);
+  initializeMC6809BranchConditionValuesPass(PR);
   initializeMC6809IndexToAccumulatorPass(PR);
   initializeMC6809FinalLoweringPass(PR);
   initializeMC6809CallFrameHoistPass(PR);
@@ -249,8 +250,11 @@ void MC6809PassConfig::addIRPasses() {
   // LSR runs at all opt levels.
   TargetPassConfig::addIRPasses();
   // Clean up after LSR in particular.
-  if (getOptLevel() != CodeGenOptLevel::None)
+  if (getOptLevel() != CodeGenOptLevel::None) {
     addPass(createInstructionCombiningPass());
+    // Before CodeGenPrepare sinks a tested condition to its later uses.
+    addPass(createMC6809BranchConditionValuesPass());
+  }
   // Pre-freeze icmps that have multiple select users so CodeGenPrepare's
   // per-select freeze expansion does not introduce independent poison
   // resolutions (bug #136). Must be the last IR-level MC6809 pass so it
