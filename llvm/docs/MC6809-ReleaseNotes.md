@@ -73,6 +73,24 @@ tag with no section here is not published.
   loaded after the branch: `if (fd == -1) ... return 0;` was `pshs u ;
   tfr x,u ; ldx #0 ; cmpu #-1 ; beq`, and is `cmpx #-1 ; beq` with the
   `ldx #0` on the other side.
+* **Shorter forms where the long one was used.** A byte step that leaves
+  the carry unread is `incb`, `decb` or `comb`, not `addb #1`, `subb #1` or
+  `eorb #$ff`, and `andb #$ff` is gone. Shifts, rotates, negation and
+  complement of a byte in memory are one instruction (`lsr 2,x`), not a
+  load, the operation and a store. An address step is folded into the U-based
+  access or the store that follows it. A frame of one or two bytes is
+  made by the push that saves the registers (`pshs u,d`), not by a
+  `leas -2,s` after it.
+* **An unsigned comparison's value without a branch.** `return a < b;` for
+  unsigned operands was `cmpx 2,s ; blo .t ; clrb ; bra .j ; .t: ldb #1`.
+  The answer is the carry, so it is now `cmpx 2,s ; ldb #0 ; rolb`, and
+  `a >= b` is `ldb #1 ; sbcb #0`.
+* **Multiplication by a constant without a call.** `n * 10` called
+  `__mulhi3`: 12 bytes at the call and about 140 cycles. On the 6809 a
+  constant with up to three non-zero digits in signed binary, the highest
+  no more than 64, is now shifts and adds: `n * 10` is `((n << 2) + n) <<
+  1`, about 25 cycles. On the 6309 any constant is one `muld`. Other 16-bit
+  multiplies are still calls.
 
 Measured on a sample of five of the bench's levels, against 1.1.0: the 6809
 C library at `-Os` is 6.3% smaller (151,188 to 141,713 bytes of text), and
