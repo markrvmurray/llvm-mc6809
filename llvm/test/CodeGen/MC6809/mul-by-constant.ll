@@ -41,3 +41,17 @@ define i16 @m100(i16 %x) {
   %r = mul i16 %x, 100
   ret i16 %r
 }
+
+; A product of two variables: a call on the 6809; on the 6309 MULD with
+; the second factor in a direct-page register.
+; M6809-LABEL: mvar:
+; M6809:       lbsr __mulhi3
+; H6309-LABEL: mvar:
+; H6309-NOT:   __mulhi3
+; H6309:       st{{[dx]}} <__rs{{[0-9]}}
+; H6309-NEXT:  muld <__rs{{[0-9]}}
+; H6309-NEXT:  tfr w,x
+define i16 @mvar(i16 %x, i16 %y) {
+  %r = mul i16 %y, %x
+  ret i16 %r
+}

@@ -1506,6 +1506,16 @@ def MULD_Imm : MC6809LogicalInstr {
   let Predicates = [IsHD6309];
 }
 
+// And by a variable: MULD reads its second factor only from memory, so it
+// is kept in a direct-page register (`muld <__rs0`). The allocator puts it
+// there, with a copy if it was elsewhere.
+def MULD_DP : MC6809LogicalInstr {
+  dag InOperandList = (ins Imag16:$factor);
+  let Uses = [AD];
+  let Defs = [NZ, N, Z, V, C, AA, AB, AD, AE, AF, AW, AQ];
+  let Predicates = [IsHD6309];
+}
+
 // --- Concrete instructions (register-specific, assembler/disassembler) ---
 // Concrete multiply instructions (MUL, MULD, etc.)
 // are defined in MC6809InstrInfo.td.

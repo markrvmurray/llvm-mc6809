@@ -14,11 +14,12 @@ declare i16 @llvm.smulh.i16(i16, i16)
 declare i32 @llvm.umulh.i32(i32, i32)
 declare i32 @llvm.smulh.i32(i32, i32)
 
-; MUL is unsigned, so a signed high multiply must not use it directly.
+; MUL is unsigned, so a signed high multiply must not use it directly. The
+; 6309 does it with MULD, which is signed.
 ; O2-LABEL: smulh8:
 ; O2: __mulhi3
 ; HD6309-LABEL: smulh8:
-; HD6309: __mulhi3
+; HD6309: muld
 ; O0-LABEL: smulh8:
 ; O0: __mulhi3
 define i8 @smulh8(i8 %a, i8 %b) {

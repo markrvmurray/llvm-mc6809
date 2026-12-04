@@ -13,9 +13,10 @@
 ;   volatile unsigned long step; unsigned scaled;
 ;   __attribute__((interrupt)) void count_only(void) { ticks++; }
 ;   __attribute__((interrupt)) void add_long(void) { total = total + step + 0x01020304UL; }
-;   __attribute__((interrupt)) void calls_out(void) { scaled = scaled * scaled; }
+;   unsigned scale(unsigned);
+;   __attribute__((interrupt)) void calls_out(void) { scaled = scale(scaled); }
 ;   __attribute__((interrupt("firq"))) void fast_count(void) { ticks++; }
-;   __attribute__((interrupt("firq"))) void fast_calls_out(void) { scaled = scaled * scaled; }
+;   __attribute__((interrupt("firq"))) void fast_calls_out(void) { scaled = scale(scaled); }
 
 target triple = "mc6809-unknown-unknown"
 
@@ -24,6 +25,7 @@ target triple = "mc6809-unknown-unknown"
 @total = global i32 0, align 1
 @step = global i32 0, align 1
 @scaled = global i16 0, align 1
+declare i16 @scale(i16)
 
 define void @count_only() "interrupt" {
 entry:
@@ -46,7 +48,7 @@ entry:
 define void @calls_out() "interrupt" {
 entry:
   %0 = load i16, ptr @scaled, align 1
-  %mul = mul i16 %0, %0
+  %mul = call i16 @scale(i16 %0)
   store i16 %mul, ptr @scaled, align 1
   ret void
 }
@@ -62,7 +64,7 @@ entry:
 define void @fast_calls_out() "interrupt"="firq" {
 entry:
   %0 = load i16, ptr @scaled, align 1
-  %mul = mul i16 %0, %0
+  %mul = call i16 @scale(i16 %0)
   store i16 %mul, ptr @scaled, align 1
   ret void
 }
@@ -101,7 +103,7 @@ entry:
 ; CHECK:       lda <__rc14
 ; CHECK-NEXT:  ldb <__rc15
 ; CHECK-NEXT:  pshs d
-; CHECK:       lbsr __mulhi3
+; CHECK:       lbsr scale
 ; CHECK:       puls d
 ; CHECK-NEXT:  sta <__rc14
 ; CHECK-NEXT:  stb <__rc15
@@ -135,7 +137,7 @@ entry:
 ; CHECK-NEXT:  ldb <__rc15
 ; CHECK-NEXT:  pshs d
 ; H6309-NEXT:  pshsw
-; CHECK:       lbsr __mulhi3
+; CHECK:       lbsr scale
 ; H6309:       pulsw
 ; CHECK:       puls d
 ; CHECK-NEXT:  sta <__rc14

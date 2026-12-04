@@ -3821,6 +3821,9 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
   case MC6809::MULD_Imm:
     MI.setDesc(get(MC6809::MULDi16));
     break;
+  case MC6809::MULD_DP:
+    MI.setDesc(get(MC6809::MULDd));
+    break;
   case MC6809::BranchSubroutine:
     expandCallRelative(Builder, MI);
     break;

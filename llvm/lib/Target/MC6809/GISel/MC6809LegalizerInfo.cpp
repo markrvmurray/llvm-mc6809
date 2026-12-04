@@ -280,8 +280,7 @@ MC6809LegalizerInfo::MC6809LegalizerInfo(const MC6809Subtarget &STI) : Subtarget
   // convention work before it can replace narrowScalar.
   if (IsHD6309) {
     // A 16-bit multiply is custom (legalizeMul): a byte times a byte is MUL,
-    // a multiply by a constant stays a G_MUL that the selector makes MULD,
-    // and the rest call __mulhi3. Inline MULD for every multiply used to
+    // and the rest stay a G_MUL that the selector makes MULD. Inline MULD for every multiply used to
     // take its factor and give its result as operands of a pseudo that also
     // declared those registers clobbered, and register allocation went
     // wrong round it (Bug #266); the MULD_Imm form copies to and from fixed
@@ -1544,13 +1543,14 @@ bool MC6809LegalizerInfo::legalizeMul(LegalizerHelper &Helper, MachineRegisterIn
       MI.eraseFromParent();
       return true;
     }
-    // The 6309 multiplies by a constant with MULD (the selector's): one
-    // instruction of four bytes and 28 cycles. Shifts and adds would be
-    // longer there, since it shifts left only in D, and in loops that keep
-    // values in D and W they force spills.
+    // On the 6309 MULD is one instruction of three or four bytes and about
+    // 28 cycles. Shifts and adds would be longer there, since it shifts left
+    // only in D, and in loops that keep values in D and W they force spills.
+    // The 6309's every 16-bit multiply is MULD (the selector's): by a
+    // constant from the instruction, by a variable from a direct-page
+    // register.
     if (Subtarget.has6309()) {
-      if (getIConstantVRegSExtVal(MI.getOperand(1).getReg(), MRI) || getIConstantVRegSExtVal(MI.getOperand(2).getReg(), MRI))
-        return true;
+      return true;
     } else if (mulByConstant(B, MRI, MI)) {
       return true;
     }
