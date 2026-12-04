@@ -1,0 +1,43 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-expand-pseudos -verify-machineinstrs -o - %s | FileCheck %s
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=mc6809-expand-pseudos -verify-machineinstrs -o - %s | FileCheck %s --check-prefix=H6309
+
+# A byte negate expands to NEGA or NEGB, which must say that it reads and
+# writes its accumulator and sets the carry. The expansion used to drop
+# those: later passes then took the accumulator for unchanged across it
+# (moving `suba #-2` below `nega`) and the carry for whatever came before.
+
+# CHECK-LABEL: name: neg_a
+# CHECK:       NEGAa {{.*}}implicit-def {{(dead )?}}$c,{{.*}} implicit-def $aa,{{.*}} implicit {{(killed )?}}$aa
+---
+name: neg_a
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aa
+    $aa = Negate_i8 killed $aa, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    RTSr implicit $aa
+...
+
+# CHECK-LABEL: name: neg_b
+# CHECK:       NEGBa {{.*}}implicit-def {{(dead )?}}$c,{{.*}} implicit-def $ab,{{.*}} implicit {{(killed )?}}$ab
+---
+name: neg_b
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ab
+    $ab = Negate_i8 killed $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    RTSr implicit $ab
+...
+
+# H6309-LABEL: name: neg_d
+# H6309:       NEGDa {{.*}}implicit-def $ad,{{.*}} implicit {{(killed )?}}$ad
+---
+name: neg_d
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad
+    $ad = Negate_i16 killed $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    RTSr implicit $ad
+...

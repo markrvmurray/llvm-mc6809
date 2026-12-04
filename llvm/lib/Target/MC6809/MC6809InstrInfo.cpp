@@ -5902,31 +5902,32 @@ void MC6809InstrInfo::expandNegate(MachineIRBuilder &Builder, MachineInstr &MI) 
   default:
     llvm_unreachable("Illegal register for Neg(1|16)");
   case MC6809::AA:
+    // The pseudo's register operands go first: the accumulator they name
+    // must come back as NEGA's own def and use, and it would not be added
+    // while they still named it.
     MI.setDesc(Builder.getTII().get(MC6809::NEGAa));
-    addMissingImplicitOperands(MI);
     MI.removeOperand(3);
     MI.removeOperand(2);
     MI.removeOperand(1);
     MI.removeOperand(0);
-    // MI.addImplicitDefUseOperands(*MI.getMF());
+    addMissingImplicitOperands(MI);
     break;
   case MC6809::AB:
     MI.setDesc(Builder.getTII().get(MC6809::NEGBa));
-    addMissingImplicitOperands(MI);
     MI.removeOperand(3);
     MI.removeOperand(2);
     MI.removeOperand(1);
     MI.removeOperand(0);
-    // MI.addImplicitDefUseOperands(*MI.getMF());
+    addMissingImplicitOperands(MI);
     break;
   case MC6809::AD:
     if (Has6309) {
       MI.setDesc(Builder.getTII().get(MC6809::NEGDa));
-      addMissingImplicitOperands(MI);
       MI.removeOperand(3);
       MI.removeOperand(2);
       MI.removeOperand(1);
       MI.removeOperand(0);
+      addMissingImplicitOperands(MI);
     } else {
       // Standard 6809: no NEGD. Use COMA; COMB; ADDD #1 (two's complement).
       Builder.buildInstr(MC6809::COMAa);
