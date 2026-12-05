@@ -4729,6 +4729,13 @@ static unsigned ComputeNumSignBitsImpl(const Value *V,
       Tmp = ComputeNumSignBits(U->getOperand(0), DemandedElts, Q, Depth + 1);
       if (Tmp == 1)
         break;
+      // Unless both inputs are non-negative: each is below 2^(BW-S), for S
+      // the fewer sign bits, so the difference lies strictly between
+      // -2^(BW-S) and 2^(BW-S) and keeps S sign bits. The difference of
+      // two zero-extended bytes in i16 has eight.
+      if (isKnownNonNegative(U->getOperand(0), Q, Depth + 1) &&
+          isKnownNonNegative(U->getOperand(1), Q, Depth + 1))
+        return std::min(Tmp, Tmp2);
       return std::min(Tmp, Tmp2) - 1;
 
     case Instruction::Mul: {
