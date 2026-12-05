@@ -803,6 +803,19 @@ public:
   /// Get the scale factor of spill weight for this register class.
   virtual float getSpillWeightScaleFactor(const TargetRegisterClass *RC) const;
 
+  /// Get the priority with which greedy allocates virtual register \p Reg
+  /// relative to others of its globalness (see RegAllocGreedy's priority
+  /// layout). A target can raise particular values (by their allocation hint,
+  /// say). The default is the AllocationPriority of the register's class.
+  virtual unsigned getRegAllocationPriority(Register Reg,
+                                            const MachineRegisterInfo &MRI) const;
+
+  /// Get the scale factor of spill weight for virtual register \p Reg. A
+  /// target can weigh particular values (by their allocation hint, say) where
+  /// their class alone does not tell. The default is the class's factor.
+  virtual float getSpillWeightScaleFactor(Register Reg,
+                                          const MachineRegisterInfo &MRI) const;
+
   /// Returns the preferred order for allocating registers from this register
   /// class in MF. The raw order comes directly from the .td file and may
   /// include reserved registers that are not allocatable.

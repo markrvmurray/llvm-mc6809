@@ -395,6 +395,16 @@ float TargetRegisterInfo::getSpillWeightScaleFactor(
   return 1.0;
 }
 
+unsigned TargetRegisterInfo::getRegAllocationPriority(
+    Register Reg, const MachineRegisterInfo &MRI) const {
+  return MRI.getRegClass(Reg)->AllocationPriority;
+}
+
+float TargetRegisterInfo::getSpillWeightScaleFactor(
+    Register Reg, const MachineRegisterInfo &MRI) const {
+  return getSpillWeightScaleFactor(MRI.getRegClass(Reg));
+}
+
 // Compute target-independent register allocator hints to help eliminate copies.
 bool TargetRegisterInfo::getRegAllocationHints(
     Register VirtReg, ArrayRef<MCPhysReg> Order,

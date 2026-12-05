@@ -410,9 +410,9 @@ float VirtRegAuxInfo::weightCalcHelper(LiveInterval &LI) {
   if (isRematerializable(LI, LIS, VRM, MRI, *MF.getSubtarget().getInstrInfo()))
     TotalWeight *= 0.5F;
 
-  // Finally, we scale the weight by the scale factor of register class.
-  const TargetRegisterClass *RC = MRI.getRegClass(LI.reg());
-  TotalWeight *= TRI.getSpillWeightScaleFactor(RC);
+  // Finally, we scale the weight by the scale factor of the register (by
+  // default, of its class).
+  TotalWeight *= TRI.getSpillWeightScaleFactor(LI.reg(), MRI);
 
   return normalize(TotalWeight, LI.getSize(), NumInstr);
 }

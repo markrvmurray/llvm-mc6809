@@ -599,12 +599,13 @@ unsigned DefaultPriorityAdvisor::getPriority(const LiveInterval &LI) const {
 
     // Clamp the size to fit with the priority masking scheme
     Prio = std::min(Prio, (unsigned)maxUIntN(24));
-    assert(isUInt<5>(RC.AllocationPriority) && "allocation priority overflow");
+    unsigned AllocPrio = TRI->getRegAllocationPriority(Reg, *MRI);
+    assert(isUInt<5>(AllocPrio) && "allocation priority overflow");
 
     if (RegClassPriorityTrumpsGlobalness)
-      Prio |= RC.AllocationPriority << 25 | GlobalBit << 24;
+      Prio |= AllocPrio << 25 | GlobalBit << 24;
     else
-      Prio |= GlobalBit << 29 | RC.AllocationPriority << 24;
+      Prio |= GlobalBit << 29 | AllocPrio << 24;
 
     // Mark a higher bit to prioritize global and local above RS_Split.
     Prio |= (1u << 31);
