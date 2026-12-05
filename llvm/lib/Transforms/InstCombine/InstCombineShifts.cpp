@@ -1926,6 +1926,18 @@ Instruction *InstCombinerImpl::visitAShr(BinaryOperator &I) {
       return new SExtInst(NewSh, Ty);
     }
 
+    // A shift that leaves only copies of the sign bit is the full shift:
+    // ashr X, C --> ashr X, BW-1 when X has at least BW-C sign bits. The
+    // difference of two zero-extended bytes in i16 has eight, so
+    // ashr (sub nsw (zext a), (zext b)), 8 is a's borrow, and the fold
+    // below makes it sext (icmp ult a, b). Not exact: the longer shift
+    // drops bits that the shorter one kept.
+    if (ShAmt < BitWidth - 1 &&
+        ComputeNumSignBits(Op0, &I) >= BitWidth - ShAmt) {
+      I.setIsExact(false);
+      return replaceOperand(I, 1, ConstantInt::get(Ty, BitWidth - 1));
+    }
+
     if (ShAmt == BitWidth - 1) {
       // ashr i32 or(X,-X), 31 --> sext (X != 0)
       if (match(Op0, m_OneUse(m_c_Or(m_Neg(m_Value(X)), m_Deferred(X)))))
