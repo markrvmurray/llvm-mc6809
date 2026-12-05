@@ -507,6 +507,13 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
           continue;
         if (CCIdx >= 0 && getSwappedCondition((MC6809CC::CondCode)User.getOperand(CCIdx).getImm()) == MC6809CC::RA)
           continue;
+        // An unfused compare's flags are read by other instructions, which
+        // must read the swapped condition too. A branch carries its own
+        // condition, swapped with the compare's below. A value made from the
+        // carry (CarryAsValue) cannot be: swapped, `a < b` is `b > a`, which
+        // tests C and Z. Anything else, leave alone.
+        if (CCIdx == 1 && !all_of(MRI.use_nodbg_instructions(User.getOperand(0).getReg()), [](const MachineInstr &R) { return R.getOpcode() == MC6809::ConditionalLongBranchRelative; }))
+          continue;
         Swap = true;
       }
       if (!safeToMoveLoad(Load, User, AA))
@@ -573,6 +580,14 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
         if (CCIdx >= 0)
           Kept[CCIdx] = MachineOperand::CreateImm(getSwappedCondition((MC6809CC::CondCode)User.getOperand(CCIdx).getImm()));
       }
+      // The branches on an unfused compare's flags swap their conditions
+      // with it (checked above to be all its readers).
+      auto SwapReaders = [&] {
+        if (!Swap || CCIdx != 1)
+          return;
+        for (MachineInstr &R : MRI.use_nodbg_instructions(User.getOperand(0).getReg()))
+          R.getOperand(0).setImm(getSwappedCondition((MC6809CC::CondCode)R.getOperand(0).getImm()));
+      };
       unsigned NewOpIdx = 0;
       for (unsigned I = 0; I < NumExplicit; ++I) {
         if (I == Fold->FoldIdx) {
@@ -625,6 +640,7 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
       MIB.setMemRefs(Load.memoperands());
 
       LLVM_DEBUG(dbgs() << "Folded " << Load << "  into " << User << "  giving " << *MIB);
+      SwapReaders();
       User.eraseFromParent();
       if (Copy)
         Copy->eraseFromParent();

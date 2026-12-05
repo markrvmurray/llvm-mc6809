@@ -329,6 +329,51 @@ static MachineBasicBlock *emitConditionalImm(MachineInstr &MI, MachineBasicBlock
   int64_t TrueValue = MI.getOperand(3).getImm();
   int64_t FalseValue = MI.getOperand(4).getImm();
 
+  // On the carry of an unsigned compare, 0/1 and 0/-1 come from the carry
+  // itself, with no branch: `ldb #0 ; rolb`, `ldb #1 ; sbcb #0`, `ldb #0 ;
+  // sbcb #0`, `ldb #-1 ; adcb #0`. (A loop over secrets, timingsafe_memcmp,
+  // must not branch on them.)
+  if (Condition == MC6809CC::LO || Condition == MC6809CC::HS) {
+    MachineRegisterInfo &MRI = MBB->getParent()->getRegInfo();
+    // A boolean only sign-extended (`-(a < b)`, `(a - b) >> 8` of bytes)
+    // is the 0/-1 itself; the extension becomes a copy.
+    MachineInstr *Sext = nullptr;
+    if (MRI.hasOneNonDBGUse(Dst)) {
+      MachineInstr &U = *MRI.use_instr_nodbg_begin(Dst);
+      if (U.getOpcode() == MC6809::SEX8Implicit && (TrueValue & 0xff) <= 1 && (FalseValue & 0xff) <= 1) {
+        Sext = &U;
+        TrueValue = -(TrueValue & 1);
+        FalseValue = -(FalseValue & 1);
+      }
+    }
+    // The value with the carry set, and with it clear.
+    int64_t OnC = (Condition == MC6809CC::LO ? TrueValue : FalseValue) & 0xff;
+    int64_t OnNC = (Condition == MC6809CC::LO ? FalseValue : TrueValue) & 0xff;
+    int Start = -1, Op = -1;
+    if (OnC == 1 && OnNC == 0)
+      Start = 0, Op = 0; // ROL
+    else if (OnC == 0 && OnNC == 1)
+      Start = 1, Op = 1; // SBC #0
+    else if (OnC == 0xff && OnNC == 0)
+      Start = 0, Op = 1; // SBC #0
+    else if (OnC == 0 && OnNC == 0xff)
+      Start = 0xff, Op = 2; // ADC #0
+    if (Op >= 0) {
+      const TargetInstrInfo &TII = *MBB->getParent()->getSubtarget().getInstrInfo();
+      Register Byte = MRI.createVirtualRegister(&MC6809::ACC8_ABRegClass);
+      BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(MC6809::CarryAsValue), Byte).addReg(Flag).addImm(Start).addImm(Op);
+      BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(TargetOpcode::COPY), Dst).addReg(Byte);
+      if (Sext) {
+        // Rewritten in place: FinalizeISel is walking this block.
+        Sext->setDesc(TII.get(TargetOpcode::COPY));
+        while (Sext->getNumOperands() > 2)
+          Sext->removeOperand(Sext->getNumOperands() - 1);
+      }
+      MI.eraseFromParent();
+      return MBB;
+    }
+  }
+
   const BasicBlock *LLVMBB = MBB->getBasicBlock();
   MachineFunction::iterator I = ++MBB->getIterator();
   MachineIRBuilder Builder(MI);

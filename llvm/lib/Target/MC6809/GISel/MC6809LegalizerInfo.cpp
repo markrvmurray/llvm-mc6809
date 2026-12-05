@@ -1200,6 +1200,23 @@ bool MC6809LegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &
     // which uses ONE i16 register (D) at any point — eliminating the
     // 5-simultaneous-vreg pressure spike that was bug #82b's root cause.
     // Surfaces in picolibc ftell.c / ftello.c.
+    // A 16-bit 0/-1 from a compare that answers in the carry (`<` or `>=`
+    // unsigned; MC6809CarryMasks turns `>` and `<=` round) is better as the
+    // byte and a SEX: the byte comes from the carry with no branch (`ldb #0 ;
+    // sbcb #0`, see ConditionalImm's inserter), where the select is a branch
+    // and two 16-bit loads.
+    if (SrcTy == LLT::scalar(1) && DstTy == LLT::scalar(16)) {
+      MachineInstr *Cmp = MRI.getVRegDef(SrcReg);
+      if (Cmp && Cmp->getOpcode() == TargetOpcode::G_ICMP) {
+        auto Pred = static_cast<CmpInst::Predicate>(Cmp->getOperand(1).getPredicate());
+        if (Pred == CmpInst::ICMP_ULT || Pred == CmpInst::ICMP_UGE) {
+          auto Byte = B.buildSExt(LLT::scalar(8), SrcReg);
+          B.buildSExt(DstReg, Byte);
+          MI.eraseFromParent();
+          return true;
+        }
+      }
+    }
     if (SrcTy == LLT::scalar(1)) {
       auto NegOne = B.buildConstant(DstTy, -1);
       auto Zero = B.buildConstant(DstTy, 0);

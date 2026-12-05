@@ -3650,6 +3650,18 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
     MI.eraseFromParent();
     return true;
   }
+  case MC6809::CarryAsValue: {
+    // ld #start (the carry survives a load), then take the carry in.
+    bool A = MI.getOperand(0).getReg() == MC6809::AA;
+    int64_t Start = MI.getOperand(2).getImm(), Op = MI.getOperand(3).getImm();
+    Builder.buildInstr(A ? MC6809::LDAi8 : MC6809::LDBi8).addImm(Start);
+    if (Op == 0)
+      Builder.buildInstr(A ? MC6809::ROLAa : MC6809::ROLBa);
+    else
+      Builder.buildInstr(Op == 1 ? (A ? MC6809::SBCAi8 : MC6809::SBCBi8) : (A ? MC6809::ADCAi8 : MC6809::ADCBi8)).addImm(0);
+    MI.eraseFromParent();
+    break;
+  }
   case MC6809::SEX8Implicit: {
     // Sign-extend the LSB of an 8-bit register ($aalsb/$ablsb) to 8 bits.
     // previously missing from expandPostRAPseudo, causing llc to

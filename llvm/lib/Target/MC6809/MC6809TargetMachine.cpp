@@ -77,6 +77,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809CopyOptPass(PR);
   initializeMC6809DirectPageByteOperandsPass(PR);
   initializeMC6809BranchConditionValuesPass(PR);
+  initializeMC6809CarryMasksPass(PR);
   initializeMC6809IndexToAccumulatorPass(PR);
   initializeMC6809FinalLoweringPass(PR);
   initializeMC6809CallFrameHoistPass(PR);
@@ -256,6 +257,9 @@ void MC6809PassConfig::addIRPasses() {
     addPass(createInstructionCombiningPass());
     // Before CodeGenPrepare sinks a tested condition to its later uses.
     addPass(createMC6809BranchConditionValuesPass());
+    // After every InstCombine: a select on an unsigned compare made a mask
+    // from the carry, before CodeGenPrepare makes it a branch.
+    addPass(createMC6809CarryMasksPass());
   }
   // Pre-freeze icmps that have multiple select users so CodeGenPrepare's
   // per-select freeze expansion does not introduce independent poison

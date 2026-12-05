@@ -69,19 +69,15 @@ define i16 @is_space(i16 %c) {
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    ldd #1
 ; CHECK-NEXT:    cmpx #32
-; CHECK-NEXT:    beq .LBB2_5
+; CHECK-NEXT:    beq .LBB2_3
 ; CHECK-NEXT:  ; %bb.1: ; %lor.rhs
 ; CHECK-NEXT:    clrb
 ; CHECK-NEXT:    cmpx #8
-; CHECK-NEXT:    ble .LBB2_5
+; CHECK-NEXT:    ble .LBB2_3
 ; CHECK-NEXT:  ; %bb.2: ; %land.rhs
 ; CHECK-NEXT:    cmpx #14
-; CHECK-NEXT:    blo .LBB2_4
-; CHECK-NEXT:  ; %bb.3: ; %land.rhs
-; CHECK-NEXT:    bra .LBB2_5
-; CHECK-NEXT:  .LBB2_4: ; %land.rhs
-; CHECK-NEXT:    ldb #1
-; CHECK-NEXT:  .LBB2_5: ; %lor.end
+; CHECK-NEXT:    rolb
+; CHECK-NEXT:  .LBB2_3: ; %lor.end
 ; CHECK-NEXT:    tfr d,x
 ; CHECK-NEXT:    rts
 entry:

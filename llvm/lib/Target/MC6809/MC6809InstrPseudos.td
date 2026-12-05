@@ -85,6 +85,17 @@ def ConditionalImm : MC6809Pseudo {
   let usesCustomInserter = true;
 }
 
+// A byte that is 0 or 1, or 0 or -1, by the carry an unsigned compare left,
+// with no branch. ConditionalImm's inserter makes it for a carry condition
+// and those values. LDA/LDB of $start leaves the carry; then $op takes it:
+// 0, ROL (carry -> 0/1); 1, SBC #0 (0/1 -> 0/-1 from 0, 1/0 from 1); 2,
+// ADC #0 (-1/0 from -1). The flags the ROL, SBC or ADC leave are clobbered.
+def CarryAsValue : MC6809Pseudo {
+  dag OutOperandList = (outs ACC8_AB:$dst);
+  dag InOperandList = (ins CCond:$tst, i8imm:$start, i8imm:$op);
+  let Defs = [NZ, V, C];
+}
+
 //===---------------------------------------------------------------------===//
 // Byte/word composition pseudos (bug #118 Layer 1, approach b).
 //
