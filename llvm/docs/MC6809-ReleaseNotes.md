@@ -113,7 +113,10 @@ tag with no section here is not published.
 * **Counted loops test the step's own flags.** A loop counter was stepped
   at the top of the body and tested again at the bottom (`decb ; lda ,u+ ;
   sta ,x+ ; tstb ; bne`). The step now sits next to the branch, which
-  reads its flags: `lda ,u+ ; sta ,x+ ; decb ; bne`. A 16-bit counter goes
+  reads its flags: `lda ,u+ ; sta ,x+ ; decb ; bne`. It is moved past any
+  instruction that does not touch memory; the compiler had taken every
+  instruction with an immediate operand (`ldb #8`, `cmpx #n`) for one that
+  reads memory, and could not move it past those. A 16-bit counter goes
   in X or Y, whose `lea` sets Z, rather than U, whose `leau` sets no flags
   and needed a `cmpu #0` each time round: `addd ,x++ ; leay -1,y ; bne`.
 * **U saved less often.** A 16-bit value that was only loaded, stored,
