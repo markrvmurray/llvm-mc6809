@@ -89,8 +89,24 @@ tag with no section here is not published.
   `__mulhi3`: 12 bytes at the call and about 140 cycles. On the 6809 a
   constant with up to three non-zero digits in signed binary, the highest
   no more than 64, is now shifts and adds: `n * 10` is `((n << 2) + n) <<
-  1`, about 25 cycles. On the 6309 any constant is one `muld`. Other 16-bit
-  multiplies are still calls.
+  1`, about 25 cycles. On the 6309 any constant is one `muld`, and so is a
+  multiply of two variables, the second factor in a direct-page register
+  (`ldd 2,s ; stx <__rs0 ; muld <__rs0 ; tfr w,x`); the 6309 C library no
+  longer calls `__mulhi3`. Other 16-bit multiplies on the 6809 are still
+  calls.
+* **Division by a constant without a call.** A 16-bit divide or remainder
+  by a constant called the runtime, about 815 cycles on the 6809. On the
+  6309 it is now one `divq`: `x % 10` is `tfr x,w ; clrd ; divq #10 ; tfr
+  d,x`, about 35 cycles. On the 6809, except at `-Os` and `-Oz`, it is a
+  multiply by the reciprocal and some shifts: `x / 10` at `-O2` is about
+  230 cycles in 91 bytes. At `-Os` the call stays, for size. A divisor that
+  is not a constant is still a call on both, as it could be zero.
+* **A faster runtime divide.** The 16-bit divide and remainder routines
+  share one unrolled core, with no loop counter and no register exchange
+  each step, and skip the steps that can only give zero quotient bits: a
+  full divide on the 6809 takes about 640 cycles where it took 815, and a
+  divide by 256 or more, or of a dividend under 256, about half that. Each
+  program that divides is about 160 bytes larger for it.
 * **Counted loops test the step's own flags.** A loop counter was stepped
   at the top of the body and tested again at the bottom (`decb ; lda ,u+ ;
   sta ,x+ ; tstb ; bne`). The step now sits next to the branch, which
