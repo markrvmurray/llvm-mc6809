@@ -27,6 +27,9 @@
 // against a constant k, `a >= k+1` and `a < k+1` -- where every use of the
 // compare is an extension, as the selects above leave it.
 //
+// X is frozen: where the select picks the constant, X may be poison, and the
+// OR or AND would be poison too.
+//
 // Runs last before CodeGenPrepare, after every InstCombine, which would undo
 // the rewrite.
 //
@@ -36,6 +39,7 @@
 
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/IRBuilder.h"
@@ -144,6 +148,8 @@ bool MC6809CarryMasks::runOnFunction(Function &F) {
       NC->setName(C->getName() + ".inv");
       Cond = NC;
     }
+    if (!isGuaranteedNotToBePoison(X))
+      X = B.CreateFreeze(X, X->getName() + ".fr");
     Value *Mask = B.CreateSExt(Cond, S->getType(), S->getName() + ".mask");
     Value *New = Or ? B.CreateOr(Mask, X) : B.CreateAnd(Mask, X);
     New->takeName(S);
