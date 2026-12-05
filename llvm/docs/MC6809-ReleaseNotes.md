@@ -85,15 +85,16 @@ tag with no section here is not published.
   unsigned operands was `cmpx 2,s ; blo .t ; clrb ; bra .j ; .t: ldb #1`.
   The answer is the carry, so it is now `cmpx 2,s ; ldb #0 ; rolb`, and
   `a >= b` is `ldb #1 ; sbcb #0`.
-* **Multiplication by a constant without a call.** `n * 10` called
+* **Multiplication without a call.** `n * 10` called
   `__mulhi3`: 12 bytes at the call and about 140 cycles. On the 6809 a
   constant with up to three non-zero digits in signed binary, the highest
   no more than 64, is now shifts and adds: `n * 10` is `((n << 2) + n) <<
   1`, about 25 cycles. On the 6309 any constant is one `muld`, and so is a
   multiply of two variables, the second factor in a direct-page register
   (`ldd 2,s ; stx <__rs0 ; muld <__rs0 ; tfr w,x`); the 6309 C library no
-  longer calls `__mulhi3`. Other 16-bit multiplies on the 6809 are still
-  calls.
+  longer calls `__mulhi3`. On the 6809 the rest, a constant the shifts and
+  adds do not take or two variables, are the runtime's three byte `mul`s
+  in line, about 85 cycles for 150, except at `-Os` and `-Oz`.
 * **Division by a constant without a call.** A 16-bit divide or remainder
   by a constant called the runtime, about 815 cycles on the 6809. On the
   6309 it is now one `divq`: `x % 10` is `tfr x,w ; clrd ; divq #10 ; tfr
