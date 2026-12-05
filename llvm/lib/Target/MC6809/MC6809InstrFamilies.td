@@ -1526,6 +1526,24 @@ def MULD_DP : MC6809LogicalInstr {
   let Predicates = [IsHD6309];
 }
 
+// The 6809's 16-bit multiply of two variables, where the function is not
+// optimised for size: the first factor in D, the second in a direct-page
+// register, the low half of the product left in D. It expands to three
+// byte MULs round two bytes on the stack, pushed and popped within it.
+def MUL16_DP : MC6809LogicalInstr {
+  dag InOperandList = (ins Imag16:$factor);
+  let Uses = [AD, SS];
+  let Defs = [NZ, N, Z, V, C, AA, AB, AD, SS];
+}
+
+// And by a constant the shifts and adds do not take (`n * 100`): its bytes
+// are immediates, and a zero high byte needs no product.
+def MUL16_Imm : MC6809LogicalInstr {
+  dag InOperandList = (ins i16imm:$val);
+  let Uses = [AD, SS];
+  let Defs = [NZ, N, Z, V, C, AA, AB, AD, SS];
+}
+
 // --- Concrete instructions (register-specific, assembler/disassembler) ---
 // Concrete multiply instructions (MUL, MULD, etc.)
 // are defined in MC6809InstrInfo.td.

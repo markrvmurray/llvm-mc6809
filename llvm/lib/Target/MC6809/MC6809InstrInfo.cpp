@@ -3824,6 +3824,10 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
   case MC6809::MULD_DP:
     MI.setDesc(get(MC6809::MULDd));
     break;
+  case MC6809::MUL16_DP:
+  case MC6809::MUL16_Imm:
+    expandMul16(Builder, MI);
+    break;
   case MC6809::DIVQ_Imm:
     MI.setDesc(get(MC6809::DIVQi16));
     break;
@@ -6156,6 +6160,46 @@ void MC6809InstrInfo::expandRotate(MachineIRBuilder &Builder, MachineInstr &MI, 
 void MC6809InstrInfo::expandMulD(MachineIRBuilder &Builder, MachineInstr &MI) const {
   assert(MI.getOpcode() == MC6809::MUL_D && "Invalid multiply opcode");
   MI.setDesc(Builder.getTII().get(MC6809::MULx));
+}
+
+// The 6809's 16-bit multiply of D by a direct-page register R (MUL16_DP)
+// or by a constant (MUL16_Imm), the low half of the product left in D: the
+// low bytes of ah*bl and al*bh, summed on the stack, added to the high byte
+// of al*bl. About 80 cycles.
+//
+//     pshs d                  ; ,s = ah, 1,s = al
+//     ldb <Rlo ; mul ; stb ,s ; lo(ah*bl)
+//     lda 1,s ; ldb <Rhi ; mul ; addb ,s ; stb ,s
+//     lda 1,s ; ldb <Rlo ; mul ; adda ,s++
+//
+// A constant's bytes are immediates, and the product of a zero high byte
+// is left out.
+void MC6809InstrInfo::expandMul16(MachineIRBuilder &Builder, MachineInstr &MI) const {
+  bool Imm = MI.getOpcode() == MC6809::MUL16_Imm;
+  Register R = Imm ? Register() : MI.getOperand(0).getReg();
+  int64_t K = Imm ? MI.getOperand(0).getImm() : 0;
+  auto LoadB = [&](bool High) {
+    if (Imm)
+      Builder.buildInstr(MC6809::LDBi8).addImm(High ? (K >> 8) & 0xff : K & 0xff);
+    else
+      Builder.buildInstr(MC6809::LDBd).addReg(getRegisterInfo().getSubReg(R, High ? MC6809::sub_hi_byte : MC6809::sub_lo_byte));
+  };
+  Builder.buildInstr(MC6809::PSHSs).addReg(MC6809::AD);
+  LoadB(/*High=*/false);
+  Builder.buildInstr(MC6809::MULx);
+  Builder.buildInstr(MC6809::STBi_o0).addReg(MC6809::SS);
+  if (!Imm || ((K >> 8) & 0xff) != 0) {
+    Builder.buildInstr(MC6809::LDAi_o5).addImm(1).addReg(MC6809::SS);
+    LoadB(/*High=*/true);
+    Builder.buildInstr(MC6809::MULx);
+    Builder.buildInstr(MC6809::ADDBi_o0).addReg(MC6809::SS);
+    Builder.buildInstr(MC6809::STBi_o0).addReg(MC6809::SS);
+  }
+  Builder.buildInstr(MC6809::LDAi_o5).addImm(1).addReg(MC6809::SS);
+  LoadB(/*High=*/false);
+  Builder.buildInstr(MC6809::MULx);
+  Builder.buildInstr(MC6809::ADDAi_Inc2).addReg(MC6809::SS);
+  MI.eraseFromParent();
 }
 
 void MC6809InstrInfo::expandLoad1Imm(MachineIRBuilder &Builder, MachineInstr &MI) const {

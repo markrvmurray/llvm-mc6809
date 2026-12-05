@@ -359,6 +359,7 @@ private:
   void expandShiftRight(MachineIRBuilder &Builder, MachineInstr &MI, bool Arithmetic) const;
   void expandRotate(MachineIRBuilder &Builder, MachineInstr &MI, bool Left) const;
   void expandMulD(MachineIRBuilder &Builder, MachineInstr &MI) const;
+  void expandMul16(MachineIRBuilder &Builder, MachineInstr &MI) const;
 
   void expandANDReg(MachineIRBuilder &Builder, MachineInstr &MI) const;
   void expandORReg(MachineIRBuilder &Builder, MachineInstr &MI) const;

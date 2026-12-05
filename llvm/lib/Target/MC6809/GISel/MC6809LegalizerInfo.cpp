@@ -1740,6 +1740,13 @@ bool MC6809LegalizerInfo::legalizeMul(LegalizerHelper &Helper, MachineRegisterIn
     // register.
     if (Subtarget.has6309() || mulByConstant(B, MRI, MI))
       return true;
+    // On the 6809, where the function is not optimised for size, the rest
+    // stay for the selector, which makes them MUL16_DP (two variables) or
+    // MUL16_Imm (a constant): the three byte MULs of __mulhi3 in line,
+    // without the call or the factor passed on the stack. At -Os and -Oz
+    // the call is kept.
+    if (!MI.getMF()->getFunction().hasOptSize())
+      return true;
   }
   return Helper.libcall(MI, LocObserver) != LegalizerHelper::UnableToLegalize;
 }

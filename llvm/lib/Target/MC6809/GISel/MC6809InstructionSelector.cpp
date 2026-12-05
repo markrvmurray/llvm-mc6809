@@ -2309,7 +2309,31 @@ skip_globalvalue_fold:
 
   // On the 6309 a 16-bit multiply (the legalizer keeps them all) is MULD:
   // one factor into D, the other a constant or in a direct-page register,
-  // the product's low half out of W.
+  // the product's low half out of W. On the 6809 the legalizer keeps the
+  // multiplies its shifts and adds do not take, outside -Os and -Oz: they
+  // are MUL16_Imm or MUL16_DP, with the same operands, the product left in
+  // D.
+  if (MI.getOpcode() == TargetOpcode::G_MUL && MRI->getType(MI.getOperand(0).getReg()) == LLT::scalar(16) && !STI.has6309()) {
+    Register DstReg = MI.getOperand(0).getReg(), Factor = MI.getOperand(1).getReg(), Other = MI.getOperand(2).getReg();
+    std::optional<int64_t> K = getIConstantVRegSExtVal(Other, *MRI);
+    if (!K && (K = getIConstantVRegSExtVal(Factor, *MRI)))
+      std::swap(Factor, Other);
+    for (Register R : {DstReg, Factor, Other})
+      if (!MRI->getRegClassOrNull(R))
+        MRI->setRegClass(R, &MC6809::ACC16RegClass);
+    MachineIRBuilder Builder(MI);
+    Builder.buildCopy(Register(MC6809::AD), Factor);
+    if (K) {
+      Builder.buildInstr(MC6809::MUL16_Imm).addImm(*K & 0xffff);
+    } else {
+      Register InDP = MRI->createVirtualRegister(&MC6809::Imag16RegClass);
+      Builder.buildCopy(InDP, Other);
+      Builder.buildInstr(MC6809::MUL16_DP).addReg(InDP);
+    }
+    Builder.buildCopy(DstReg, Register(MC6809::AD));
+    MI.eraseFromParent();
+    return true;
+  }
   if (MI.getOpcode() == TargetOpcode::G_MUL && MRI->getType(MI.getOperand(0).getReg()) == LLT::scalar(16) && STI.has6309()) {
     Register DstReg = MI.getOperand(0).getReg(), Factor = MI.getOperand(1).getReg(), Other = MI.getOperand(2).getReg();
     std::optional<int64_t> K = getIConstantVRegSExtVal(Other, *MRI);
