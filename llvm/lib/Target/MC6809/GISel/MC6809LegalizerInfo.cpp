@@ -24,6 +24,7 @@
 #include "llvm/CodeGen/GlobalISel/MIPatternMatch.h"
 #include "llvm/CodeGen/GlobalISel/MachineIRBuilder.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/DivisionByConstantInfo.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <functional>
@@ -1576,15 +1577,44 @@ bool MC6809LegalizerInfo::legalizeUMulH16(LegalizerHelper &Helper, MachineRegist
   return true;
 }
 
+static cl::opt<unsigned> ReciprocalDivides("mc6809-reciprocal-divides", cl::Hidden, cl::init(4),
+                                           cl::desc("On the 6809, how many 16-bit divides or remainders by a constant a function may do by the reciprocal; the rest stay calls"));
+
+// Whether MI is a divide or remainder of 16 bits or fewer by a constant: one
+// the reciprocal could take.
+static bool isDivRemByConstant(const MachineInstr &MI, const MachineRegisterInfo &MRI) {
+  switch (MI.getOpcode()) {
+  case TargetOpcode::G_SDIV:
+  case TargetOpcode::G_UDIV:
+  case TargetOpcode::G_SREM:
+  case TargetOpcode::G_UREM:
+    break;
+  default:
+    return false;
+  }
+  LLT Ty = MRI.getType(MI.getOperand(0).getReg());
+  return Ty.isScalar() && Ty.getSizeInBits() <= 16 && getIConstantVRegValWithLookThrough(MI.getOperand(2).getReg(), MRI);
+}
+
 // A 16-bit divide or remainder by a constant on the 6809, where the function
 // is not optimised for size: a multiply by the reciprocal (the high half of
-// a product with a "magic" constant, then shifts), about a hundred cycles
-// against a call of six hundred; the remainder is x - q * c. The recipe is
-// LLVM's own (TargetLowering::BuildUDIV/BuildSDIV). At -Os and -Oz the
-// call, a third the size, is kept.
+// a product with a "magic" constant, then shifts), about 230 cycles and 90
+// bytes against a call of 640 cycles and a few bytes; the remainder is
+// x - q * c. The recipe is LLVM's own (TargetLowering::BuildUDIV/BuildSDIV).
+// At -Os and -Oz the call is kept.
+//
+// A function with many of them (the calendar arithmetic of mktime has some
+// thirty) would grow by kilobytes, so only a few go this way: each one
+// legalized, by either route, leaves the function, and one takes the
+// reciprocal only when no more than the budget remain, itself included.
 bool MC6809LegalizerInfo::divRemByReciprocal(MachineIRBuilder &B, MachineRegisterInfo &MRI, MachineInstr &MI, std::optional<int64_t> K) const {
   if (!K || MI.getMF()->getFunction().hasOptSize())
     return false;
+  unsigned Remaining = 0;
+  for (const MachineBasicBlock &MBB : *MI.getMF())
+    for (const MachineInstr &I : MBB)
+      if (isDivRemByConstant(I, MRI) && ++Remaining > ReciprocalDivides)
+        return false;
   LLT S16 = LLT::scalar(16);
   unsigned Opc = MI.getOpcode();
   bool Signed = Opc == G_SDIV || Opc == G_SREM, Rem = Opc == G_SREM || Opc == G_UREM;
