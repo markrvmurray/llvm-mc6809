@@ -78,6 +78,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809DirectPageByteOperandsPass(PR);
   initializeMC6809BranchConditionValuesPass(PR);
   initializeMC6809CarryMasksPass(PR);
+  initializeMC6809NarrowLogicPass(PR);
   initializeMC6809IndexToAccumulatorPass(PR);
   initializeMC6809FinalLoweringPass(PR);
   initializeMC6809CallFrameHoistPass(PR);
@@ -268,7 +269,14 @@ void MC6809PassConfig::addIRPasses() {
   addPass(createMC6809PreCGPFreezePass());
 }
 
-bool MC6809PassConfig::addPreISel() { return false; }
+bool MC6809PassConfig::addPreISel() {
+  // Logic on byte-sized values in bytes. After CodeGenPrepare and every
+  // InstCombine: there an OR with a byte from a compare (`res |= -(a < b)`)
+  // would become a select, which this target makes a branch.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createMC6809NarrowLogicPass());
+  return false;
+}
 
 bool MC6809PassConfig::addIRTranslator() {
   addPass(new IRTranslatorLegacy(getOptLevel()));
