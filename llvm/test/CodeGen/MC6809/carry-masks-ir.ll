@@ -3,19 +3,33 @@
 ; What MC6809CarryMasks leaves for CodeGenPrepare.
 
 ; A byte chosen by `p >= lo && p < hi` is not a mask, which would make both
-; compares values where branches do better (memset_probe's check loop; its
-; pointers are loop phis, which may be poison, so InstCombine left the
-; select of i1).
+; compares values: it is a select on each compare, which CodeGenPrepare
+; makes a branch on each (memset_probe's check loop; its pointers are loop
+; phis, which may be poison, so InstCombine left the select of i1).
 define i8 @rangebyte(ptr %p, ptr %lo, ptr %hi, i8 %c) {
 ; CHECK-LABEL: define i8 @rangebyte(
-; CHECK:         %both = select i1 %ge, i1 %lt, i1 false
-; CHECK-NEXT:    %want = select i1 %both, i8 %c, i8 90
+; CHECK-NOT:     select i1 %ge, i1
+; CHECK:         %want.rhs = select i1 %lt, i8 %c, i8 90
+; CHECK-NEXT:    %want = select i1 %ge, i8 %want.rhs, i8 90
 entry:
   %ge = icmp uge ptr %p, %lo
   %lt = icmp ult ptr %p, %hi
   %both = select i1 %ge, i1 %lt, i1 false
   %want = select i1 %both, i8 %c, i8 90
   ret i8 %want
+}
+
+; `a || b ? x : y` is `a ? x : (b ? x : y)`.
+define i16 @eithersel(i8 %a, i8 %b, i8 %c, i16 %x, i16 %y) {
+; CHECK-LABEL: define i16 @eithersel(
+; CHECK:         %r.rhs = select i1 %q, i16 %x, i16 %y
+; CHECK-NEXT:    %r = select i1 %p, i16 %x, i16 %r.rhs
+entry:
+  %p = icmp ult i8 %a, %b
+  %q = icmp eq i8 %b, %c
+  %either = select i1 %p, i1 true, i1 %q
+  %r = select i1 %either, i16 %x, i16 %y
+  ret i16 %r
 }
 
 ; Branched on, it is split into a branch on each compare, as the

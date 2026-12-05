@@ -37,7 +37,11 @@
 // on each, as the IRTranslator would split it, before CodeGenPrepare makes
 // the select a diamond of 0/1 values to test (`p >= lo && p < hi` in the
 // _chk functions). B is branched on only where the select would read it, so
-// nothing need be frozen.
+// nothing need be frozen. Likewise a select on one, choosing two other
+// values, becomes a select on each compare (`select (a && b), x, y` is
+// `select a, (select b, x, y), y`), which CodeGenPrepare makes a branch on
+// each compare, where it would otherwise test a 0/1 value made from the
+// first (memset_probe's check loop).
 //
 // Runs last before CodeGenPrepare, after every InstCombine, which would undo
 // the rewrite.
@@ -66,7 +70,7 @@ using namespace llvm::PatternMatch;
 
 STATISTIC(NumSelects, "Selects on an unsigned compare made a mask");
 STATISTIC(NumTurned, "Unsigned compares turned to test the carry");
-STATISTIC(NumSplit, "Branches on a logical AND or OR split in two");
+STATISTIC(NumSplit, "Branches and selects on a logical AND or OR split in two");
 
 static cl::opt<bool> EnableCarryMasks("mc6809-enable-carry-masks", cl::init(true), cl::Hidden, cl::desc("Make a select on an unsigned compare a mask, with no branch"));
 
@@ -170,10 +174,48 @@ static bool splitLogicalBranches(Function &F) {
   return Changed;
 }
 
+// Split each select whose condition is `A && B` or `A || B` (a select of
+// i1 used only there) into a select on A of a select on B.
+static bool splitLogicalSelects(Function &F) {
+  bool Changed = false;
+  SmallVector<SelectInst *, 16> Work;
+  for (Instruction &I : instructions(F))
+    if (auto *S = dyn_cast<SelectInst>(&I); S && !S->getType()->isIntegerTy(1))
+      Work.push_back(S);
+  while (!Work.empty()) {
+    SelectInst *S = Work.pop_back_val();
+    auto *C = dyn_cast<SelectInst>(S->getCondition());
+    if (!C || !C->hasOneUse() || !C->getType()->isIntegerTy(1))
+      continue;
+    Value *A, *B;
+    bool IsAnd;
+    if (match(C, m_LogicalAnd(m_Value(A), m_Value(B))))
+      IsAnd = true;
+    else if (match(C, m_LogicalOr(m_Value(A), m_Value(B))))
+      IsAnd = false;
+    else
+      continue;
+    Value *X = S->getTrueValue(), *Y = S->getFalseValue();
+    IRBuilder<> Bld(S);
+    // A && B ? X : Y  is  A ? (B ? X : Y) : Y
+    // A || B ? X : Y  is  A ? X : (B ? X : Y)
+    auto *Inner = cast<SelectInst>(Bld.CreateSelect(B, X, Y, S->getName() + ".rhs"));
+    S->setCondition(A);
+    S->setOperand(IsAnd ? 1 : 2, Inner);
+    C->eraseFromParent();
+    Work.push_back(S);
+    Work.push_back(Inner);
+    ++NumSplit;
+    Changed = true;
+  }
+  return Changed;
+}
+
 bool MC6809CarryMasks::runOnFunction(Function &F) {
   if (!EnableCarryMasks || skipFunction(F))
     return false;
   bool Changed = splitLogicalBranches(F);
+  Changed |= splitLogicalSelects(F);
   SmallVector<SelectInst *, 16> Selects;
   for (Instruction &I : instructions(F))
     if (auto *S = dyn_cast<SelectInst>(&I))
