@@ -13,7 +13,6 @@
 #include "MC6809LegalizerInfo.h"
 #include "MC6809MachineFunctionInfo.h"
 #include "MC6809Subtarget.h"
-#include "llvm/Support/DivisionByConstantInfo.h"
 #include "MC6809TargetMachine.h"
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 
@@ -25,6 +24,7 @@
 #include "llvm/CodeGen/GlobalISel/MIPatternMatch.h"
 #include "llvm/CodeGen/GlobalISel/MachineIRBuilder.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/Support/DivisionByConstantInfo.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <functional>
 
@@ -1708,11 +1708,8 @@ bool MC6809LegalizerInfo::legalizeMul(LegalizerHelper &Helper, MachineRegisterIn
     // The 6309's every 16-bit multiply is MULD (the selector's): by a
     // constant from the instruction, by a variable from a direct-page
     // register.
-    if (Subtarget.has6309()) {
+    if (Subtarget.has6309() || mulByConstant(B, MRI, MI))
       return true;
-    } else if (mulByConstant(B, MRI, MI)) {
-      return true;
-    }
   }
   return Helper.libcall(MI, LocObserver) != LegalizerHelper::UnableToLegalize;
 }
