@@ -119,6 +119,13 @@ tag with no section here is not published.
   reads memory, and could not move it past those. A 16-bit counter goes
   in X or Y, whose `lea` sets Z, rather than U, whose `leau` sets no flags
   and needed a `cmpu #0` each time round: `addd ,x++ ; leay -1,y ; bne`.
+* **A loop's 16-bit sum stays in D on the 6809.** A loop adding into a
+  16-bit value, counted by a byte that arrived in B, kept the count in B
+  and the sum in a direct-page register, so each pass was `decb ; pshs d ;
+  ldd <__rs0 ; addd ,x++ ; std <__rs0 ; puls d ; tstb ; bne`, about 40
+  cycles. The sum now has D, and the count is stepped and tested where it
+  is kept on the stack: `dec ,s ; addd ,x++ ; tst ,s ; bne`, about 24. The
+  6309 already kept such a sum in W.
 * **U saved less often.** A 16-bit value that was only loaded, stored,
   compared or stepped was put in U when X was taken, and U had to be saved
   and restored, though D was free: `pshs u ; ldu 1,x ; leau 1,u ; stu 1,x ;
