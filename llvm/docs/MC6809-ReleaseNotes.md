@@ -99,7 +99,9 @@ tag with no section here is not published.
   6309 it is now one `divq`: `x % 10` is `tfr x,w ; clrd ; divq #10 ; tfr
   d,x`, about 35 cycles. On the 6809, except at `-Os` and `-Oz`, it is a
   multiply by the reciprocal and some shifts: `x / 10` at `-O2` is about
-  230 cycles in 91 bytes. At `-Os` the call stays, for size. A divisor that
+  230 cycles in 91 bytes. A function takes at most four that way, the rest
+  calls, so one full of them (`mktime`) does not grow by kilobytes. At
+  `-Os` the call stays, for size. A divisor that
   is not a constant is still a call on both, as it could be zero.
 * **A faster runtime divide.** The 16-bit divide and remainder routines
   share one unrolled core, with no loop counter and no register exchange
