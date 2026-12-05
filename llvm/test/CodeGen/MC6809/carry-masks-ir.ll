@@ -2,6 +2,72 @@
 
 ; What MC6809CarryMasks leaves for CodeGenPrepare.
 
+; A byte chosen by `p >= lo && p < hi` is not a mask, which would make both
+; compares values where branches do better (memset_probe's check loop; its
+; pointers are loop phis, which may be poison, so InstCombine left the
+; select of i1).
+define i8 @rangebyte(ptr %p, ptr %lo, ptr %hi, i8 %c) {
+; CHECK-LABEL: define i8 @rangebyte(
+; CHECK:         %both = select i1 %ge, i1 %lt, i1 false
+; CHECK-NEXT:    %want = select i1 %both, i8 %c, i8 90
+entry:
+  %ge = icmp uge ptr %p, %lo
+  %lt = icmp ult ptr %p, %hi
+  %both = select i1 %ge, i1 %lt, i1 false
+  %want = select i1 %both, i8 %c, i8 90
+  ret i8 %want
+}
+
+; Branched on, it is split into a branch on each compare, as the
+; IRTranslator splits an AND, before CodeGenPrepare makes the select a
+; diamond. Nothing is frozen: %lt is branched on only where the select read it.
+define i1 @rangebranch(ptr %p, ptr %lo, ptr %hi) {
+; CHECK-LABEL: define i1 @rangebranch(
+; CHECK:       entry:
+; CHECK-NOT:     freeze
+; CHECK:         br i1 %ge, label %entry.rhs, label %out
+; CHECK:       entry.rhs:
+; CHECK-NEXT:    br i1 %lt, label %in, label %out
+entry:
+  %ge = icmp uge ptr %p, %lo
+  %lt = icmp ult ptr %p, %hi
+  %both = select i1 %ge, i1 %lt, i1 false
+  br i1 %both, label %in, label %out
+
+in:
+  ret i1 true
+
+out:
+  ret i1 false
+}
+
+; `a || b`, with a phi in each successor: the one `a` reaches directly
+; gains the new block with the same value.
+define i8 @eitherphi(i8 %a, i8 %b, i8 %c) {
+; CHECK-LABEL: define i8 @eitherphi(
+; CHECK:         br i1 %x, label %yes, label %entry.rhs
+; CHECK:       entry.rhs:
+; CHECK-NEXT:    br i1 %y, label %yes, label %no
+; CHECK:       yes:
+; CHECK-NEXT:    %r = phi i8 [ 1, %entry ], [ 3, %no ], [ 1, %entry.rhs ]
+entry:
+  %x = icmp ult i8 %a, %b
+  %y = icmp ult i8 %b, %c
+  %either = select i1 %x, i1 true, i1 %y
+  br i1 %either, label %yes, label %no
+
+no:
+  %z = icmp eq i8 %c, 0
+  br i1 %z, label %yes, label %done
+
+yes:
+  %r = phi i8 [ 1, %entry ], [ 3, %no ]
+  ret i8 %r
+
+done:
+  ret i8 2
+}
+
 ; Where the select picks 0, x may be poison: it is frozen before the AND.
 define i8 @andpoison(i8 %x, i8 noundef %a, i8 noundef %b) {
 ; CHECK-LABEL: define i8 @andpoison(

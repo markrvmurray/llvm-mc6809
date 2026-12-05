@@ -192,3 +192,46 @@ entry:
 
 
 
+
+; `p >= lo && p < hi`, branched on, is a branch on each compare, not two
+; carry values tested (carry-masks-ir.ll has the select-of-i1 forms).
+define i8 @inrange(ptr noundef %p, ptr noundef %lo, ptr noundef %hi) {
+; M6809-LABEL: inrange:
+; M6809:       ; %bb.0: ; %entry
+; M6809-NEXT:    cmpx 2,s
+; M6809-NEXT:    blo .LBB7_3
+; M6809-NEXT:  ; %bb.1: ; %entry
+; M6809-NEXT:    cmpx 4,s
+; M6809-NEXT:    bhs .LBB7_3
+; M6809-NEXT:  ; %bb.2: ; %in
+; M6809-NEXT:    ldb #1
+; M6809-NEXT:    rts
+; M6809-NEXT:  .LBB7_3: ; %out
+; M6809-NEXT:    clrb
+; M6809-NEXT:    rts
+;
+; H6309-LABEL: inrange:
+; H6309:       ; %bb.0: ; %entry
+; H6309-NEXT:    cmpx 2,s
+; H6309-NEXT:    blo .LBB7_3
+; H6309-NEXT:  ; %bb.1: ; %entry
+; H6309-NEXT:    cmpx 4,s
+; H6309-NEXT:    bhs .LBB7_3
+; H6309-NEXT:  ; %bb.2: ; %in
+; H6309-NEXT:    ldb #1
+; H6309-NEXT:    rts
+; H6309-NEXT:  .LBB7_3: ; %out
+; H6309-NEXT:    clrb
+; H6309-NEXT:    rts
+entry:
+  %ge = icmp uge ptr %p, %lo
+  %lt = icmp ult ptr %p, %hi
+  %both = select i1 %ge, i1 %lt, i1 false
+  br i1 %both, label %in, label %out
+
+in:
+  ret i8 1
+
+out:
+  ret i8 0
+}

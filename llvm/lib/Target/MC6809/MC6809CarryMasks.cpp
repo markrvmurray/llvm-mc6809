@@ -15,7 +15,8 @@
 // CodeGenPrepare makes every select a branch: `x | -(a < b)`, which
 // InstCombine writes `select (a < b), -1, x`, branched on the data. A loop
 // over secrets must not (timingsafe_memcmp), and the branch is no shorter.
-// So, for a select on an unsigned compare of a byte or a word:
+// So, for a select of a byte or a word on an unsigned compare of a byte or a
+// word:
 //
 //     select c, -1, x  ->  or  (sext c), x
 //     select c, x, -1  ->  or  (sext !c), x
@@ -29,6 +30,14 @@
 //
 // X is frozen: where the select picks the constant, X may be poison, and the
 // OR or AND would be poison too.
+//
+// A select of i1 is `a && b` or `a || b`, and is not made a mask: a mask
+// would make both compares values where branches do better (a byte chosen
+// by a range test in a loop). A branch on one is split here into a branch
+// on each, as the IRTranslator would split it, before CodeGenPrepare makes
+// the select a diamond of 0/1 values to test (`p >= lo && p < hi` in the
+// _chk functions). B is branched on only where the select would read it, so
+// nothing need be frozen.
 //
 // Runs last before CodeGenPrepare, after every InstCombine, which would undo
 // the rewrite.
@@ -57,6 +66,7 @@ using namespace llvm::PatternMatch;
 
 STATISTIC(NumSelects, "Selects on an unsigned compare made a mask");
 STATISTIC(NumTurned, "Unsigned compares turned to test the carry");
+STATISTIC(NumSplit, "Branches on a logical AND or OR split in two");
 
 static cl::opt<bool> EnableCarryMasks("mc6809-enable-carry-masks", cl::init(true), cl::Hidden, cl::desc("Make a select on an unsigned compare a mask, with no branch"));
 
@@ -69,7 +79,7 @@ struct MC6809CarryMasks : public FunctionPass {
 
   bool runOnFunction(Function &F) override;
 
-  void getAnalysisUsage(AnalysisUsage &AU) const override { AU.setPreservesCFG(); }
+  void getAnalysisUsage(AnalysisUsage &) const override {}
 
   StringRef getPassName() const override { return "MC6809 Carry Masks"; }
 };
@@ -112,14 +122,62 @@ static bool turnToCarry(ICmpInst &C) {
   return true;
 }
 
+// Split each branch on `select i1 A, B, false` (A && B) or `select i1 A,
+// true, B` (A || B) into a branch on A and, in a new block, one on B.
+static bool splitLogicalBranches(Function &F) {
+  bool Changed = false;
+  SmallVector<CondBrInst *, 16> Work;
+  for (BasicBlock &BB : F)
+    if (auto *Br = dyn_cast<CondBrInst>(BB.getTerminator()))
+      Work.push_back(Br);
+  while (!Work.empty()) {
+    CondBrInst *Br = Work.pop_back_val();
+    auto *S = dyn_cast<SelectInst>(Br->getCondition());
+    if (!S || !S->hasOneUse() || !S->getType()->isIntegerTy(1))
+      continue;
+    Value *A, *B;
+    bool IsAnd;
+    if (match(S, m_LogicalAnd(m_Value(A), m_Value(B))))
+      IsAnd = true;
+    else if (match(S, m_LogicalOr(m_Value(A), m_Value(B))))
+      IsAnd = false;
+    else
+      continue;
+    BasicBlock *BB = Br->getParent(), *T = Br->getSuccessor(0), *E = Br->getSuccessor(1);
+    if (T == E)
+      continue;
+    // A && B: A false goes to E, else B decides. A || B: A true goes to T.
+    // The successor A can reach directly gains the new block as a second
+    // way in, with the values it had from BB; the other is now reached
+    // only from the new block.
+    BasicBlock *Shared = IsAnd ? E : T, *Moved = IsAnd ? T : E;
+    BasicBlock *NB = BasicBlock::Create(F.getContext(), BB->getName() + ".rhs", &F, BB->getNextNode());
+    auto *NBr = CondBrInst::Create(B, T, E, NB);
+    NBr->setDebugLoc(Br->getDebugLoc());
+    for (PHINode &P : Shared->phis())
+      P.addIncoming(P.getIncomingValueForBlock(BB), NB);
+    for (PHINode &P : Moved->phis())
+      P.replaceIncomingBlockWith(BB, NB);
+    auto *ABr = CondBrInst::Create(A, IsAnd ? NB : T, IsAnd ? E : NB, Br->getIterator());
+    ABr->setDebugLoc(Br->getDebugLoc());
+    Br->eraseFromParent();
+    S->eraseFromParent();
+    Work.push_back(ABr);
+    Work.push_back(NBr);
+    ++NumSplit;
+    Changed = true;
+  }
+  return Changed;
+}
+
 bool MC6809CarryMasks::runOnFunction(Function &F) {
   if (!EnableCarryMasks || skipFunction(F))
     return false;
-  bool Changed = false;
+  bool Changed = splitLogicalBranches(F);
   SmallVector<SelectInst *, 16> Selects;
   for (Instruction &I : instructions(F))
     if (auto *S = dyn_cast<SelectInst>(&I))
-      if (auto *IT = dyn_cast<IntegerType>(S->getType()); IT && IT->getBitWidth() <= 16 && unsignedCompare(S->getCondition()))
+      if (auto *IT = dyn_cast<IntegerType>(S->getType()); IT && IT->getBitWidth() >= 8 && IT->getBitWidth() <= 16 && unsignedCompare(S->getCondition()))
         Selects.push_back(S);
   for (SelectInst *S : Selects) {
     auto *C = unsignedCompare(S->getCondition());
