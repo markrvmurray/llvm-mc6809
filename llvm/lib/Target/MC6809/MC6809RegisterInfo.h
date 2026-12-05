@@ -27,6 +27,15 @@ class MC6809Subtarget;
 
 class Triple;
 
+namespace MC6809RI {
+// Target register-allocation hint types (MachineRegisterInfo hint pairs).
+enum HintType : unsigned {
+  // A 16-bit value worked on in place on the 6809, which wants D. Set by
+  // MC6809AccumulatorHints; the hinted register is AD.
+  PreferD = 1,
+};
+} // namespace MC6809RI
+
 class MC6809RegisterInfo : public MC6809GenRegisterInfo {
   std::unique_ptr<std::string[]> Imag8SymbolNames;
 
@@ -68,6 +77,13 @@ public:
   Register getFrameRegister(const MachineFunction &MF) const override;
 
   bool getRegAllocationHints(Register VirtReg, ArrayRef<MCPhysReg> Order, SmallSetVector<MCPhysReg, 16> &Hints, const MachineFunction &MF, const VirtRegMap *VRM = nullptr, const LiveRegMatrix *Matrix = nullptr) const override;
+
+  void updateRegAllocHint(Register Reg, Register NewReg, MachineFunction &MF) const override;
+
+  unsigned getRegAllocationPriority(Register Reg, const MachineRegisterInfo &MRI) const override;
+
+  using TargetRegisterInfo::getSpillWeightScaleFactor;
+  float getSpillWeightScaleFactor(Register Reg, const MachineRegisterInfo &MRI) const override;
 
   bool shouldCoalesce(MachineInstr *MI, const TargetRegisterClass *SrcRC, unsigned SubReg, const TargetRegisterClass *DstRC, unsigned DstSubReg, const TargetRegisterClass *NewRC, LiveIntervals &LIS) const override;
 

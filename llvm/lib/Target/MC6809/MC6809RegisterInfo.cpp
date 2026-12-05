@@ -366,6 +366,12 @@ bool MC6809RegisterInfo::getRegAllocationHints(Register VirtReg, ArrayRef<MCPhys
   for (const auto &R : enumerate(Order))
     OriginalIndex[R.value()] = R.index();
 
+  // A 16-bit value worked on in place on the 6809 (see
+  // MC6809AccumulatorHints): D, worth the `ldd`/`std` each use would cost in
+  // a direct-page register.
+  if (MRI.getRegAllocationHint(VirtReg).first == MC6809RI::PreferD && OriginalIndex.count(MC6809::AD))
+    RegScores[MC6809::AD] += MC6809InstrCost(4, 10);
+
   SmallSet<const MachineInstr *, 32> Visited;
   for (MachineInstr &MI : MRI.reg_nodbg_instructions(VirtReg)) {
     if (!Visited.insert(&MI).second)
@@ -456,6 +462,38 @@ bool MC6809RegisterInfo::getRegAllocationHints(Register VirtReg, ArrayRef<MCPhys
   });
   Hints.insert_range(make_first_range(RegsAndScores));
   return false;
+}
+
+// A 16-bit value worked on in place on the 6809 (see MC6809AccumulatorHints)
+// is allocated ahead of others of its globalness. Greedy queues a value with a
+// physical preference first, and a byte loop counter has one too (B, where it
+// arrived); placed first, the counter keeps B, and greedy will not break its
+// satisfied hint to save the word's cost per use.
+unsigned MC6809RegisterInfo::getRegAllocationPriority(Register Reg, const MachineRegisterInfo &MRI) const {
+  if (MRI.getRegAllocationHint(Reg).first == MC6809RI::PreferD)
+    return 1;
+  return TargetRegisterInfo::getRegAllocationPriority(Reg, MRI);
+}
+
+// Such a value costs a load and a store of a direct-page register at each use
+// when it is out of D, and a push and pull of D around them when A or B is
+// busy; a byte out of A and B is mostly worked on where it is. Spill weights
+// count uses only, so a byte loop counter outweighs the value the loop works
+// on, and would evict it from D for its own hint. Weigh such values double.
+float MC6809RegisterInfo::getSpillWeightScaleFactor(Register Reg, const MachineRegisterInfo &MRI) const {
+  if (MRI.getRegAllocationHint(Reg).first == MC6809RI::PreferD)
+    return 2.0f;
+  return TargetRegisterInfo::getSpillWeightScaleFactor(Reg, MRI);
+}
+
+// Coalescing merges Reg into NewReg: keep a D preference (see
+// MC6809AccumulatorHints) on the merged value, unless it has a target hint of
+// its own.
+void MC6809RegisterInfo::updateRegAllocHint(Register Reg, Register NewReg, MachineFunction &MF) const {
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  if (!NewReg.isVirtual() || MRI.getRegAllocationHint(Reg).first != MC6809RI::PreferD || MRI.getRegAllocationHint(NewReg).first != 0)
+    return;
+  MRI.setRegAllocationHint(NewReg, MC6809RI::PreferD, MC6809::AD);
 }
 
 MC6809InstrCost MC6809RegisterInfo::copyCost(Register DestReg, Register SrcReg, const MC6809Subtarget &STI) const {

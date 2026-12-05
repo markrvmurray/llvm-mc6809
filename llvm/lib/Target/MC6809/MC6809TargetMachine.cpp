@@ -102,6 +102,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809PostIncExitUsesPass(PR);
   initializeMC6809FoldCallThroughMemPass(PR);
   initializeMC6809SinkCallArgsPass(PR);
+  initializeMC6809AccumulatorHintsPass(PR);
   initializeMC6809FoldBankCrossPass(PR);
 }
 
@@ -342,6 +343,9 @@ void MC6809PassConfig::addMachineSSAOptimization() {
   // Compute each call's register arguments after its stack arguments are
   // stored, so the two do not compete for the accumulators.
   addPass(createMC6809SinkCallArgsPass());
+  // Last: record which 16-bit values want D, once the passes above have
+  // settled which instructions work on them.
+  addPass(createMC6809AccumulatorHintsPass());
 }
 
 void MC6809PassConfig::addOptimizedRegAlloc() {
