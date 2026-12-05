@@ -2377,6 +2377,31 @@ bool MC6809InstrInfo::isCommutableTwoSource(unsigned Opc) {
   }
 }
 
+// An add of +1 or -1 to a byte in place (the def tied to the source) whose
+// carry no one reads: INC or DEC can do it where the byte is kept.
+static bool isByteStepInPlace(const MachineInstr &MI) {
+  if (MI.getOpcode() != MC6809::Add_i8_Imm || !MI.isRegTiedToUseOperand(0) || !MI.getOperand(2).isImm())
+    return false;
+  int64_t Step = MI.getOperand(2).getImm();
+  return (Step == 1 || Step == -1 || Step == 255) && MI.registerDefIsDead(MC6809::C, nullptr);
+}
+
+// Is a byte stepped in stack slot FI: an add already folded there, or one
+// whose value the spiller has assigned to FI and will fold when it gets to
+// it? (The spiller assigns the slot to every piece of the spilled value
+// before it rewrites any of their uses, so the order of the folds does not
+// matter.)
+static bool slotHoldsSteppedByte(const MachineFunction &MF, int FI, const VirtRegMap &VRM) {
+  for (const MachineBasicBlock &MBB : MF)
+    for (const MachineInstr &MI : MBB) {
+      if (MI.getOpcode() == MC6809::Step_i8_Mem && MI.getOperand(0).isFI() && MI.getOperand(0).getIndex() == FI)
+        return true;
+      if (isByteStepInPlace(MI) && MI.getOperand(0).getReg().isVirtual() && VRM.getStackSlot(MI.getOperand(0).getReg()) == FI)
+        return true;
+    }
+  return false;
+}
+
 MachineInstr *MC6809InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops, int FrameIndex, MachineInstr *& /*CopyMI*/, LiveIntervals * /*LIS*/, VirtRegMap *VRM) const {
   // The fold and any auxiliary instructions are inserted at MI.
   MachineBasicBlock::iterator InsertPt = MI.getIterator();
@@ -2467,6 +2492,29 @@ MachineInstr *MC6809InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, Machin
     MachineBasicBlock &MBB = *MI.getParent();
     MachineInstr *NewMI = BuildMI(MBB, InsertPt, MI.getDebugLoc(), get(MC6809::Load_i16_Mem)).add(MI.getOperand(0)).addFrameIndex(FrameIndex, ByteOffset).addImm(0);
     return NewMI;
+  }
+
+  // A spilled byte stepped by one is stepped in its slot (`dec n,s`), so
+  // that a loop counter kept in memory needs no accumulator. Both the def
+  // and the tied use are the spilled value; the spiller passes only the def
+  // (a tied use is never offered), and the generic wrapper gives the result
+  // the slot's store memory operand, as for x86's two-address folds. INC
+  // and DEC leave C alone, so the add's C must be dead.
+  if (Opc == MC6809::Add_i8_Imm && Ops.size() == 1 && Ops[0] == 0 && isByteStepInPlace(MI)) {
+    MachineBasicBlock &MBB = *MI.getParent();
+    return BuildMI(MBB, InsertPt, MI.getDebugLoc(), get(MC6809::Step_i8_Mem)).addFrameIndex(FrameIndex, 0).addImm(0).addImm(MI.getOperand(2).getImm() == 1 ? 1 : -1);
+  }
+
+  // A spilled byte tested and branched on is tested in its slot (`tst n,s`)
+  // when that slot holds a byte stepped there too: a loop counter kept in
+  // memory, whose test would otherwise reload it into A or B, taking D from
+  // a 16-bit value the loop works on. Anywhere else a reload is better: when
+  // a register is free, `lda n,s` sets Z as `tst n,s` does, two cycles
+  // sooner. The memory form does not claim C (TST leaves it alone), so the
+  // register form's C def must be dead.
+  if (Opc == MC6809::TestBranch_i8_Reg && Ops.size() == 1 && Ops[0] == 1 && MI.registerDefIsDead(MC6809::C, nullptr) && VRM && slotHoldsSteppedByte(MF, FrameIndex, *VRM)) {
+    MachineBasicBlock &MBB = *MI.getParent();
+    return BuildMI(MBB, InsertPt, MI.getDebugLoc(), get(MC6809::TestBranch_i8_Mem)).add(MI.getOperand(0)).addFrameIndex(FrameIndex, 0).addImm(0).add(MI.getOperand(2));
   }
 
   // Fold a spilled byte half of MERGE_LOHI_i16 into its _MemLo/_MemHi
@@ -4349,6 +4397,9 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
   case MC6809::Test_i8_Mem:
   case MC6809::Test_i16_Mem:
     wrapStagedCCSources(MI, [&] { expandTestMem(Builder, MI); });
+    break;
+  case MC6809::Step_i8_Mem:
+    expandStepMem(Builder, MI);
     break;
   // Fused test-and-branch: split into Test + ConditionalLongBranchRelative.
   case MC6809::TestBranch_i8_Reg:
@@ -8222,6 +8273,24 @@ void MC6809InstrInfo::expandTestMem(MachineIRBuilder &Builder, MachineInstr &MI)
   if (OffsetSize > 0)
     NewMI.add(OffsetOp);
   NewMI.add(IndexOp);
+  MI.eraseFromParent();
+}
+
+void MC6809InstrInfo::expandStepMem(MachineIRBuilder &Builder, MachineInstr &MI) const {
+  // Operands: the base register, a constant offset (eliminateFrameIndex
+  // has resolved the slot), and the step, +1 or -1.
+  MachineOperand &IndexOp = MI.getOperand(0);
+  MachineOperand &OffsetOp = MI.getOperand(1);
+  assert(IndexOp.isReg() && OffsetOp.isImm() && "Step_i8_Mem: unresolved frame index");
+  unsigned Base = MI.getOperand(2).getImm() == 1 ? MC6809::INCi_o0 : MC6809::DECi_o0;
+  unsigned Opcode = getIdxFormForOffset(Base, OffsetOp.getImm());
+  if (!Opcode)
+    llvm_unreachable("Step_i8_Mem: offset out of range");
+  auto NewMI = Builder.buildInstr(Opcode);
+  if (Opcode != Base)
+    NewMI.add(OffsetOp);
+  NewMI.add(IndexOp);
+  NewMI->cloneMemRefs(*MI.getMF(), MI);
   MI.eraseFromParent();
 }
 

@@ -1,0 +1,85 @@
+# RUN: llc -mtriple=mc6809 -run-pass=greedy -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=MIR
+# RUN: llc -mtriple=mc6809 -start-before=greedy -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=ASM
+
+# A byte loop counter that has to live in memory (D is live across the loop,
+# so neither A nor B can hold it) is stepped and tested in its stack slot,
+# with no accumulator: the spiller folds the add of -1 into `dec n,s` and the
+# test into `tst n,s`. The test's N, Z and V defs are left live, as at -O0:
+# the memory form must define them too, or the spiller cannot fold it.
+#
+# A byte that is only tested (it lives in memory because of a call) is
+# reloaded instead: `ldb n,s` sets Z as `tst n,s` would, two cycles sooner,
+# and B is free there.
+
+--- |
+  declare void @f()
+  define void @counter() { ret void }
+  define void @tested() { ret void }
+...
+---
+name:            counter
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    successors: %bb.1
+    liveins: $ab
+    %0:acc8 = COPY $ab
+    $ad = Load_i16_Imm 0, implicit-def dead $nz, implicit-def dead $v
+
+  bb.1:
+    successors: %bb.2, %bb.1
+    liveins: $ad
+    %0:acc8 = Add_i8_Imm %0, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    TestBranch_i8_Reg 6, %0, %bb.1, implicit-def $nz, implicit-def $v, implicit-def dead $c
+
+  bb.2:
+    liveins: $ad
+    $ix = COPY $ad
+    RTSr implicit $ix
+...
+---
+name:            tested
+tracksRegLiveness: true
+frameInfo:
+  adjustsStack:    true
+  hasCalls:        true
+body:             |
+  bb.0:
+    successors: %bb.1
+    liveins: $ab
+    %0:acc8 = COPY $ab
+
+  bb.1:
+    successors: %bb.2, %bb.1
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    LongBranchSubroutine @f, mc6809_csr
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    TestBranch_i8_Reg 7, %0, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.1
+
+  bb.2:
+    RTSr
+...
+
+# MIR-LABEL: name: counter
+# MIR:       bb.1:
+# MIR-NEXT:    successors:
+# MIR-NEXT:    liveins: $ad
+# MIR-NOT:     Add_i8_Imm
+# MIR:         Step_i8_Mem %stack.0, 0, -1
+# MIR-NEXT:    TestBranch_i8_Mem 6, %stack.0, 0, %bb.1
+
+# MIR-LABEL: name: tested
+# MIR:         [[R:%[0-9]+]]:acc8 = Load_i8_Mem %stack.0, 0
+# MIR-NEXT:    TestBranch_i8_Reg 7, [[R]], %bb.2
+
+# ASM-LABEL: counter:
+# ASM:       .LBB0_1:
+# ASM-NEXT:    dec ,s
+# ASM-NEXT:    tst ,s
+# ASM-NEXT:    bne .LBB0_1
+
+# ASM-LABEL: tested:
+# ASM:         lbsr f
+# ASM-NEXT:    ldb ,s
+# ASM-NEXT:    bne

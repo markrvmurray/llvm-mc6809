@@ -1238,6 +1238,16 @@ multiclass MC6809Test<RegisterClass reg, list<Register> MemDefs = []> {
 }
 
 defm Test_i8 : MC6809Test<ACC8>;
+
+// A byte stepped by one where it lives in a stack slot: `inc n,s` or
+// `dec n,s`. Made only by the spiller's fold of an Add_i8_Imm of +1 or -1
+// whose value is spilled, so that a byte loop counter kept in memory needs
+// no accumulator to be stepped (and leaves D to a 16-bit value the loop
+// works on). INC and DEC set N, Z and V and leave C alone.
+let mayLoad = true, mayStore = true, Defs = [NZ, V] in
+def Step_i8_Mem : MC6809LogicalInstr {
+  let InOperandList = (ins INDEX16:$idx, unknown:$offset, i8imm:$step);
+}
 let Predicates = [IsHD6309] in {
   // Test_i16_Mem expansion (see MC6809InstrInfo.cpp:expandTestMem) uses LDD,
   // since no TST-memory-16 exists on MC6809 or HD6309. AD is clobbered.
@@ -1264,7 +1274,9 @@ class MC6809TestBranchBase<dag operand> : MC6809LogicalInstr {
 
 multiclass MC6809TestBranch<RegisterClass reg, list<Register> MemDefs = []> {
   def _Reg : MC6809TestBranchBase<(ins reg:$src)>;
-  let mayLoad = true, Defs = MemDefs in {
+  // The flags the TST (or LDD) sets -- N, Z and V; both leave C alone --
+  // and whatever else the memory form clobbers.
+  let mayLoad = true, Defs = !listconcat([NZ, V], MemDefs) in {
     def _Mem : MC6809TestBranchBase<(ins INDEX16:$idx, unknown:$offset)>;
   }
 }
