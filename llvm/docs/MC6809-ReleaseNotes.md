@@ -138,11 +138,17 @@ tag with no section here is not published.
   <__rs0lo ; adca <__rs0hi ; std ,x`, 14 instructions for 29 and no stack
   frame. The 6809 C library at `-Os` is 1,157 bytes smaller for it.
 
-Measured on a sample of five of the bench's levels, against 1.1.0: the 6809
-C library at `-Os` is 6.3% smaller (151,188 to 141,713 bytes of text), and
-the test suite takes 5.8-6.0% fewer cycles at `-O0`, `-O2`, `-Os` and `-Og`.
-The 6309, which leans on the direct-page registers much less, gains 2.5% in
-size and 0.5% in speed. Figures for every level come with the release.
+Measured over every level of the bench against 1.1.0, on the tests whose
+source has not changed since (about 150 a level): on the 6809 the test
+programs take 6-8% fewer cycles at every optimised level and 14-16% fewer
+at `-O0`, and are 4-5.5% smaller (all but `-O3` with link-time
+optimisation, 1% larger). On the 6309, which leans on the direct-page
+registers much less, they take 3-6% fewer cycles and are 1.5-3.5% smaller.
+The 6809 C library at `-Os` is 7.0% smaller (151,188 to 140,555 bytes of
+text). picolibc's own source moved on in the meantime, and that, not the
+compiler, is behind the few tests that got slower: the smallest programs
+pay about a thousand cycles more for its new checks at exit, and `fwrite`
+now checks that a file is open for writing.
 
 ### Corrections to 1.1.0
 
@@ -184,6 +190,16 @@ size and 0.5% in speed. Figures for every level come with the release.
   processors was open to it; unoptimised code is where a pointer sits in
   a slot that has just been written, and the 6309 was not tested
   unoptimised. It is now: the bench has an `O0-hd6309` level.
+
+* **A byte negate says what it changes.** `nega`, `negb` and, on the 6309,
+  `negd`, when the compiler made them from its own negate, named neither
+  the accumulator they negate nor the carry they set. A later pass could
+  then take A for unchanged across `nega`, or the carry for what set it
+  before. During the work on this release it did: a step was moved below
+  a `nega` to the test of A, and `stdc_bit_ceil` of an 8-bit 254 gave 2
+  instead of 0. The
+  defect is in 1.1.0 too, with passes there that could act on it; no wrong
+  code from it has been found in the 1.1.0 C library.
 
 ### Compiler failures fixed
 
