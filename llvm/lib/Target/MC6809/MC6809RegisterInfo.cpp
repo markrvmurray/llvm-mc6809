@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "MC6809RegisterInfo.h"
+#include "llvm/Support/CommandLine.h"
 #include "MC6809FrameLowering.h"
 #include "MC6809InstrInfo.h"
 #include "MC6809MachineFunctionInfo.h"
@@ -355,6 +356,38 @@ Register MC6809RegisterInfo::getFrameRegister(const MachineFunction &MF) const {
   return MF.getTarget().getTargetTriple().isOSOS9() ? MC6809::IY : MC6809::SU;
 }
 
+// A 16-bit value that is only ever the second operand of a compare (a
+// loop's bound) is read from the direct page in place (`cmpd <__rs1`), at
+// little more than a register costs. It is hinted to the direct-page
+// registers, so that it does not take a real one -- W, evicting a byte
+// compared in F, which was then reloaded on every pass -- while one of
+// those is free.
+static cl::opt<bool> CompareBoundsToDP("mc6809-compare-bounds-to-dp", cl::init(true), cl::Hidden, cl::desc("Hint the direct-page registers for a 16-bit value only ever compared in place"));
+
+static bool onlyComparedInPlace(Register Reg, const MachineRegisterInfo &MRI) {
+  bool Any = false;
+  for (const MachineOperand &MO : MRI.use_nodbg_operands(Reg)) {
+    const MachineInstr &MI = *MO.getParent();
+    unsigned Idx = MI.getOperandNo(&MO);
+    if (MI.isRegTiedToDefOperand(Idx))
+      continue; // the value's own two-address computation
+    switch (MI.getOpcode()) {
+    case MC6809::CompareBranch_i16_Reg:
+      if (Idx != 2)
+        return false;
+      break;
+    case MC6809::Compare_i16_Reg:
+      if (Idx != 3)
+        return false;
+      break;
+    default:
+      return false;
+    }
+    Any = true;
+  }
+  return Any;
+}
+
 bool MC6809RegisterInfo::getRegAllocationHints(Register VirtReg, ArrayRef<MCPhysReg> Order, SmallSetVector<MCPhysReg, 16> &Hints, const MachineFunction &MF, const VirtRegMap *VRM, const LiveRegMatrix *Matrix) const {
   const MC6809Subtarget &STI = MF.getSubtarget<MC6809Subtarget>();
   const auto &TRI = *STI.getRegisterInfo();
@@ -371,6 +404,11 @@ bool MC6809RegisterInfo::getRegAllocationHints(Register VirtReg, ArrayRef<MCPhys
   // a direct-page register.
   if (MRI.getRegAllocationHint(VirtReg).first == MC6809RI::PreferD && OriginalIndex.count(MC6809::AD))
     RegScores[MC6809::AD] += MC6809InstrCost(4, 10);
+
+  if (CompareBoundsToDP && MF.getTarget().getOptLevel() != CodeGenOptLevel::None && MC6809::ACC16RegClass.hasSubClassEq(MRI.getRegClass(VirtReg)) && onlyComparedInPlace(VirtReg, MRI))
+    for (MCPhysReg R : Order)
+      if (MC6809::Imag16RegClass.contains(R))
+        RegScores[R] += MC6809InstrCost(1, 1);
 
   SmallSet<const MachineInstr *, 32> Visited;
   for (MachineInstr &MI : MRI.reg_nodbg_instructions(VirtReg)) {
@@ -480,6 +518,7 @@ unsigned MC6809RegisterInfo::getRegAllocationPriority(Register Reg, const Machin
 // busy; a byte out of A and B is mostly worked on where it is. Spill weights
 // count uses only, so a byte loop counter outweighs the value the loop works
 // on, and would evict it from D for its own hint. Weigh such values double.
+
 float MC6809RegisterInfo::getSpillWeightScaleFactor(Register Reg, const MachineRegisterInfo &MRI) const {
   if (MRI.getRegAllocationHint(Reg).first == MC6809RI::PreferD)
     return 2.0f;
