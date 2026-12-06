@@ -97,3 +97,67 @@ body: |
     liveins: $ad, $ix, $iy, $su
     RTSr implicit $ad, implicit $ix, implicit $iy, implicit $su
 ...
+
+# A direct-page value compared with a register is compared the other way
+# round, the register against the direct-page operand in place, and the
+# branch condition swapped: rs0 < X (LO) is X > rs0 (HI).
+# CHECK-LABEL: name: lo_swapped
+# CHECK-NOT:  PSHSs
+# CHECK:      CMPXd $rs0
+# CHECK-NEXT: Bbc 2, %bb.2
+---
+name: lo_swapped
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ad, $ix, $rs0
+    CompareBranch_i16_RegIdx 5, $rs0, $ix, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+  bb.1:
+    liveins: $ad
+    RTSr implicit $ad
+  bb.2:
+    liveins: $ad
+    RTSr implicit $ad
+...
+
+# A byte, signed: rc0 >= B (GE) is B <= rc0 (LE).
+# CHECK-LABEL: name: ge_swapped_byte
+# CHECK:      CMPBd $rc0
+# CHECK-NEXT: Bbc_NoC 15, %bb.2
+---
+name: ge_swapped_byte
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab, $rc0
+    CompareBranch_i8_Reg 12, $rc0, $ab, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+  bb.1:
+    liveins: $ab
+    RTSr implicit $ab
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+
+# Negative: a sign test (MI) has no swapped form; it is staged as before.
+# CHECK-LABEL: name: mi_not_swapped
+# CHECK:      LDDd $rs0
+# CHECK:      CMPRp $ix, $ad
+# CHECK:      Bbc_NoC 11, %bb.2
+---
+name: mi_not_swapped
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ad, $ix, $rs0
+    CompareBranch_i16_RegIdx 11, $rs0, $ix, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+  bb.1:
+    liveins: $ad
+    RTSr implicit $ad
+  bb.2:
+    liveins: $ad
+    RTSr implicit $ad
+...

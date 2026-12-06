@@ -8481,6 +8481,32 @@ void MC6809InstrInfo::expandFusedCompareBranch(MachineIRBuilder &Builder, Machin
     llvm_unreachable("Unknown fused compare-branch opcode");
   }
 
+  // A register compared with a direct-page register: compare the register
+  // with the direct-page operand in place (`cmpx <__rs0`) and branch on the
+  // swapped condition, rather than stage the direct-page value through D --
+  // saved round the compare where it is live -- and the register through
+  // the stack. Equality reads the same either way round; an order swaps
+  // (HI and LO, LS and HS, GT and LT, GE and LE); the others do not.
+  unsigned DirectCmpOpc = 0;
+  Register DirectMem;
+  if ((CmpOpc == MC6809::Compare_i8_Reg || CmpOpc == MC6809::Compare_i16_Reg || CmpOpc == MC6809::Compare_i16_RegIdx) && MI.getOperand(1).isReg() && MI.getOperand(2).isReg() && needsMaterialization(MI.getOperand(1).getReg()) &&
+      !needsMaterialization(MI.getOperand(2).getReg())) {
+    static const int Swapped[16] = {-1, -1, 5, 4, 3, 2, 6, 7, -1, -1, -1, -1, 15, 14, 13, 12};
+    Register Mem = MI.getOperand(1).getReg(), Reg = MI.getOperand(2).getReg();
+    unsigned Opc = 0;
+    if (CmpOpc == MC6809::Compare_i8_Reg) {
+      if (MC6809::Imag8RegClass.contains(Mem) || isImag16ByteSubReg(Mem))
+        Opc = Reg == MC6809::AA ? MC6809::CMPAd : Reg == MC6809::AB ? MC6809::CMPBd : Reg == MC6809::AE ? MC6809::CMPEd : Reg == MC6809::AF ? MC6809::CMPFd : 0;
+    } else if (MC6809::Imag16RegClass.contains(Mem)) {
+      Opc = Reg == MC6809::AD ? MC6809::CMPDd : Reg == MC6809::AW ? MC6809::CMPWd : Reg == MC6809::IX ? MC6809::CMPXd : Reg == MC6809::IY ? MC6809::CMPYd : Reg == MC6809::SU ? MC6809::CMPUd : 0;
+    }
+    if (Opc && CC < 16 && Swapped[CC] >= 0) {
+      DirectCmpOpc = Opc;
+      DirectMem = Mem;
+      CC = Swapped[CC];
+    }
+  }
+
   // Avoid a double staging bracket. This runs inside wrapStagedCCSources,
   // which has already PUSHED the staging real for the imaginary value source
   // (e.g. $ab for an RC byte). We split into a Compare pseudo, and
@@ -8526,10 +8552,14 @@ void MC6809InstrInfo::expandFusedCompareBranch(MachineIRBuilder &Builder, Machin
   // -mllvm -verify-machineinstrs). Keeping the def live lets the verifier
   // see the sub-register defs as live; the LBlbc's killed-markers handle
   // liveness termination cleanly.
-  auto CmpMI = Builder.buildInstr(CmpOpc);
-  CmpMI.addDef(MC6809::CC);
-  for (unsigned I = 0; I < NumOps - 1; ++I)
-    CmpMI.add(MI.getOperand(I));
+  if (DirectCmpOpc) {
+    Builder.buildInstr(DirectCmpOpc).addReg(DirectMem);
+  } else {
+    auto CmpMI = Builder.buildInstr(CmpOpc);
+    CmpMI.addDef(MC6809::CC);
+    for (unsigned I = 0; I < NumOps - 1; ++I)
+      CmpMI.add(MI.getOperand(I));
+  }
 
   // Emit the conditional branch, short: BranchRelaxation widens it when the
   // target is out of range, exactly as for ConditionalBranchRelative. The
