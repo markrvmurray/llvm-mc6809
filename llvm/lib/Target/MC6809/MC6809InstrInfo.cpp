@@ -4454,6 +4454,14 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
         ExpansionMI = &*New;
         return expandPostRAPseudoImpl(*New);
       }
+    // The register-register compare stages what it must itself, and saves
+    // the staging register only where it is live, as the unfused compare
+    // does. A bracket here would save D round `cmpd <__rs0` or `cmpw
+    // <__rs0`, which read the direct-page operand in place.
+    if (is_contained({MC6809::CompareBranch_i8_Reg, MC6809::CompareBranch_i16_Reg, MC6809::CompareBranch_i16_RegIdx, MC6809::CompareBranch_ptr_Reg}, MI.getOpcode())) {
+      expandFusedCompareBranch(Builder, MI);
+      break;
+    }
     wrapStagedCCSources(MI, [&] { expandFusedCompareBranch(Builder, MI); });
     break;
   case MC6809::CompareBranch_i32_Imm: {

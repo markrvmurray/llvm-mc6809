@@ -1,0 +1,75 @@
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=mc6809-expand-pseudos,mc6809-expand-pseudos -verify-machineinstrs -o - %s | FileCheck %s
+
+# A register compared with a 16-bit direct-page register and branched on:
+# the compare reads the direct-page operand in place (`cmpd <__rs0`), so D,
+# where such a register is staged, needs no saving though it is live. (A
+# loop counter in D or W against a bound in __rs0 paid a push and a pull of
+# D on every iteration.)
+
+# CHECK-LABEL: name: d_against_direct_page
+# CHECK-NOT:  PSHSs
+# CHECK:      CMPDd $rs0
+# CHECK-NOT:  PULSs
+# CHECK:      Bbc_OnlyZ
+---
+name: d_against_direct_page
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ad, $rs0
+    CompareBranch_i16_Reg 7, $ad, $rs0, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+  bb.1:
+    liveins: $ad
+    RTSr implicit $ad
+  bb.2:
+    liveins: $ad
+    RTSr implicit $ad
+...
+
+# CHECK-LABEL: name: w_against_direct_page
+# CHECK-NOT:  PSHSs
+# CHECK:      CMPWd $rs0
+# CHECK-NOT:  PULSs
+# CHECK:      Bbc_OnlyZ
+---
+name: w_against_direct_page
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ad, $aw, $rs0
+    CompareBranch_i16_Reg 7, $aw, $rs0, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+  bb.1:
+    liveins: $ad, $aw
+    RTSr implicit $ad, implicit $aw
+  bb.2:
+    liveins: $ad, $aw
+    RTSr implicit $ad, implicit $aw
+...
+
+# Negative: both operands in the direct page. One is staged through D,
+# which is live, so D is saved round the compare -- once.
+# CHECK-LABEL: name: both_direct_page
+# CHECK:      PSHSs
+# CHECK-NOT:  PSHSs
+# CHECK:      LDDd $rs
+# CHECK:      CMPDd $rs
+# CHECK:      $ad = PULSs
+# CHECK-NOT:  PULSs
+# CHECK:      Bbc_OnlyZ
+---
+name: both_direct_page
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ad, $rs0, $rs1
+    CompareBranch_i16_Reg 7, $rs1, $rs0, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+  bb.1:
+    liveins: $ad
+    RTSr implicit $ad
+  bb.2:
+    liveins: $ad
+    RTSr implicit $ad
+...
