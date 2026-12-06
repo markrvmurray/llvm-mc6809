@@ -55,6 +55,7 @@ STATISTIC(NumUnusedLeasPairs, "Unused leas -N/+N pairs removed");
 STATISTIC(NumPostIncPull, "op ,s; leas W,s folded to op ,s+/,s++");
 STATISTIC(NumIndirectSelfLoad, "ldy n,b; ldy ,y folded to ldy [n,b]");
 STATISTIC(NumIndirectConsumer, "ldy n,b; op ,y folded to op [n,b]");
+STATISTIC(NumStoresBack, "Stores of a value back to where it was just loaded from removed");
 
 using namespace llvm;
 
@@ -321,6 +322,46 @@ static bool getBaseAndOffset(const MachineInstr &MI, Register &BaseReg, int &Off
   Offset = static_cast<int>(Off);
   return Found;
 }
+/// A value loaded and at once stored back where it came from:
+///
+///     ldy 26,s ; sty 26,s
+///
+/// (a reload and a spill of the same value, split around nothing). The store
+/// writes the bytes it was loaded from and sets the flags the load set, so it
+/// goes. Not where the access is volatile, or where the loaded register is
+/// the base the store addresses through.
+static bool deleteStoresBack(MachineBasicBlock &MBB, const TargetRegisterInfo &TRI) {
+  bool Changed = false;
+  SmallVector<MachineInstr *, 4> Dead;
+  for (MachineInstr &Ld : MBB) {
+    auto L = MC6809InstrInfo::getIdxLoadStore(Ld.getOpcode());
+    if (!L || L->IsStore)
+      continue;
+    MachineInstr *St = Ld.getNextNode();
+    while (St && St->isDebugInstr())
+      St = St->getNextNode();
+    if (!St)
+      continue;
+    auto S = MC6809InstrInfo::getIdxLoadStore(St->getOpcode());
+    if (!S || !S->IsStore || S->Value != L->Value)
+      continue;
+    Register LB, SB;
+    int64_t LO, SO;
+    if (!MC6809InstrInfo::getIdxBaseOffset(Ld, LB, LO) || !MC6809InstrInfo::getIdxBaseOffset(*St, SB, SO) || LB != SB || LO != SO || TRI.regsOverlap(LB, L->Value))
+      continue;
+    if (Ld.memoperands_empty() || St->memoperands_empty() || Ld.hasOrderedMemoryRef() || St->hasOrderedMemoryRef())
+      continue;
+    Dead.push_back(St);
+  }
+  for (MachineInstr *St : Dead) {
+    LLVM_DEBUG(dbgs() << "SpillOpt: store back to where it was loaded from: " << *St);
+    St->eraseFromParent();
+    ++NumStoresBack;
+    Changed = true;
+  }
+  return Changed;
+}
+
 namespace {
 
 class MC6809PostRASpillOpt : public MachineFunctionPass {
@@ -343,6 +384,7 @@ bool MC6809PostRASpillOpt::runOnMachineFunction(MachineFunction &MF) {
     // Bug #367: fold `ld R,mem; tfr R,R2 → ld R2,mem` first, so the slot loop
     // below (and #368) sees the cleaned-up loads.
     Changed |= foldLoadIntoCopy(MBB, TRI, *MF.getSubtarget().getInstrInfo());
+    Changed |= deleteStoresBack(MBB, TRI);
 
     // Track slot contents: which register holds which slot. (Dead stores
     // are FinalLowering's, on the same tracker.)

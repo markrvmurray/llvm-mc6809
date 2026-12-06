@@ -1,0 +1,52 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-spill-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# A value loaded and at once stored back where it came from (a reload and a
+# spill of the same value): the store writes the bytes it was loaded from
+# and sets the flags the load set, and goes.
+
+# CHECK-LABEL: name: store_back
+# CHECK:      LDYi_o8 4, $ss
+# CHECK-NOT:  STYi
+# CHECK:      RTSr
+
+# Negative: the loaded register is the base, so the store addresses
+# somewhere else.
+# CHECK-LABEL: name: through_base
+# CHECK:      LDXi_o8 4, $ix
+# CHECK-NEXT: STXi_o8 4, $ix
+
+# Negative: volatile.
+# CHECK-LABEL: name: volatile_kept
+# CHECK:      LDDi_o8 4, $ix
+# CHECK-NEXT: STDi_o8 4, $ix
+---
+name: store_back
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 2 }
+body: |
+  bb.0:
+    LDYi_o8 4, $ss, implicit-def $iy, implicit-def $nz, implicit-def $v, implicit-def $n, implicit-def $z :: (load (s16) from %stack.0)
+    STYi_o8 4, $ss, implicit $iy, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v :: (store (s16) into %stack.0)
+    RTSr implicit $iy
+...
+---
+name: through_base
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix
+    LDXi_o8 4, $ix, implicit-def $ix, implicit-def $nz, implicit-def $v, implicit-def $n, implicit-def $z :: (load (s16))
+    STXi_o8 4, $ix, implicit $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v :: (store (s16))
+    RTSr implicit $ix
+...
+---
+name: volatile_kept
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix
+    LDDi_o8 4, $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit-def $aq :: (volatile load (s16))
+    STDi_o8 4, $ix, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v :: (volatile store (s16))
+    RTSr implicit $ad
+...
