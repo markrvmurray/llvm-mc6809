@@ -41,10 +41,12 @@ body: |
     RTSr implicit $ab
 ...
 
-# Negative: the other register is still live after the operation.
+# The other register is still live after the operation: it is copied
+# across first, and the copy takes the byte from memory.
 # CHECK-LABEL: name: other_live
-# CHECK:      $aa = Load_i8_Mem
-# CHECK-NEXT: $aa = OR_i8_Reg
+# CHECK:      $aa = COPY $ab
+# CHECK-NEXT: $aa = OR_i8_Mem killed $aa, $ss, 2
+# CHECK-NOT:  Load_i8_Mem
 ---
 name: other_live
 tracksRegLiveness: true

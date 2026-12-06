@@ -148,6 +148,9 @@ static unsigned commutedMemForm(unsigned Opc) {
 //     R2 = OP_Mem R2, m ; R1 = COPY R2        (`ora m ; tfr a,b`)
 //
 // or, where the result is only stored, be stored from R2 (`ora m ; sta`).
+// Where R2 lives on, it is copied across first instead:
+//
+//     R1 = COPY R2 ; R1 = OP_Mem R1, m        (`tfr b,a ; ora m`)
 static bool commuteLoadedByteOps(MachineBasicBlock &MBB, const TargetInstrInfo &TII, const TargetRegisterInfo &TRI) {
   struct Cand {
     MachineInstr *Ld, *Op, *Store;
@@ -200,9 +203,29 @@ static bool commuteLoadedByteOps(MachineBasicBlock &MBB, const TargetInstrInfo &
   }
   bool Changed = false;
   for (const Cand &C : Cands) {
-    if (!OtherDeadAfter.count(C.Op))
-      continue;
     MachineInstr &Ld = *C.Ld, *Op = C.Op;
+    if (!OtherDeadAfter.count(C.Op)) {
+      // The other accumulator lives on: copy it across first and take the
+      // byte from memory into the copy (`tfr b,a ; ora m`), still shorter
+      // than pushing it.
+      DebugLoc DL = Op->getDebugLoc();
+      BuildMI(MBB, Op->getIterator(), DL, TII.get(TargetOpcode::COPY), C.R1).addReg(C.R2);
+      MachineInstrBuilder New = BuildMI(MBB, Op->getIterator(), DL, TII.get(C.MemOpc), C.R1).addReg(C.R1, RegState::Kill).add(Ld.getOperand(1)).add(Ld.getOperand(2)).cloneMemRefs(Ld);
+      for (MachineOperand &MO : New->implicit_operands())
+        if (MO.isDef())
+          MO.setIsDead(Op->registerDefIsDead(MO.getReg(), nullptr));
+      for (const MachineOperand &MO : Op->implicit_operands()) {
+        if (MO.isUse() && !New->readsRegister(MO.getReg(), nullptr))
+          New.addReg(MO.getReg(), RegState::Implicit | getKillRegState(MO.isKill()));
+        else if (MO.isDef() && !New->definesRegister(MO.getReg(), nullptr))
+          New.addReg(MO.getReg(), RegState::ImplicitDefine | getDeadRegState(MO.isDead()));
+      }
+      LLVM_DEBUG(dbgs() << "MC6809CopyOpt: commuted loaded byte op, other kept: " << *New);
+      Op->eraseFromParent();
+      Ld.eraseFromParent();
+      Changed = true;
+      continue;
+    }
     // The load's flags are overwritten by the operation's, which the memory
     // form sets alike; nothing between reads them.
     DebugLoc DL = Op->getDebugLoc();
