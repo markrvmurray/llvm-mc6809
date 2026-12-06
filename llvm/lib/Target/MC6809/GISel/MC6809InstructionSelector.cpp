@@ -2747,8 +2747,41 @@ skip_globalvalue_fold:
     // Helper: walk from `From` (exclusive) up to BRCOND (exclusive) and
     // check that no instruction between modifies any of the CC bits the
     // branch will consult. Returns true if safe to use the live CC.
+    //
+    // The block is selected bottom-up, so what lies between is mostly still
+    // generic: a G_ADD or G_UADDO declares no flags yet, but is selected
+    // into an add that sets them all (a second counter's step between a
+    // loop's exit counter and its branch on that counter's carry). A
+    // generic instruction is taken to set the flags, except the few that
+    // can only become a copy, or, where only C is read, a load, a store, an
+    // address or a byte move: those set N, Z and V at most.
+    auto GenericLeavesFlags = [](const MachineInstr &I, bool OnlyCarry) {
+      switch (I.getOpcode()) {
+      case TargetOpcode::G_FREEZE:
+      case TargetOpcode::G_BITCAST:
+      case TargetOpcode::G_INTTOPTR:
+      case TargetOpcode::G_PTRTOINT:
+      case TargetOpcode::G_IMPLICIT_DEF:
+        return true;
+      case TargetOpcode::G_LOAD:
+      case TargetOpcode::G_STORE:
+      case TargetOpcode::G_FRAME_INDEX:
+      case TargetOpcode::G_GLOBAL_VALUE:
+      case TargetOpcode::G_MERGE_VALUES:
+      case TargetOpcode::G_UNMERGE_VALUES:
+      case TargetOpcode::G_TRUNC:
+        return OnlyCarry;
+      default:
+        return false;
+      }
+    };
     auto CCBitsSurvive = [&](MachineInstr *From, ArrayRef<MCPhysReg> Bits) {
+      bool OnlyCarry = Bits.size() == 1 && Bits[0] == MC6809::C;
       for (auto It = std::next(MachineBasicBlock::iterator(From)), End = MachineBasicBlock::iterator(&MI); It != End; ++It) {
+        if (It->isDebugInstr())
+          continue;
+        if (isPreISelGenericOpcode(It->getOpcode()) && !GenericLeavesFlags(*It, OnlyCarry))
+          return false;
         for (MCPhysReg Bit : Bits)
           if (It->modifiesRegister(Bit, &TRI))
             return false;
