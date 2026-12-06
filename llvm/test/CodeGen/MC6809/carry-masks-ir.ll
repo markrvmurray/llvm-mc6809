@@ -1,4 +1,5 @@
 ; RUN: llc -mtriple=mc6809 -O2 -stop-after=mc6809-carry-masks %s -o - | FileCheck %s
+; RUN: llc -mc6809-carry-masks-eq-signed-width=16 -mtriple=mc6809 -O2 -stop-after=mc6809-carry-masks %s -o - | FileCheck %s --check-prefix=W16
 
 ; What MC6809CarryMasks leaves for CodeGenPrepare.
 
@@ -151,10 +152,14 @@ define i8 @eqval(i8 %a, i8 %b) {
   ret i8 %v
 }
 
-; Negative: a word equality is left to branch (the word's exclusive or
-; and mask cost more than the branch on the 6809).
+; Negative: a word equality is left to branch (the word's difference and
+; 16-bit mask cost more than the branch on the 6809), unless words are asked
+; for (constant-time code with int masks).
 ; CHECK-LABEL: define i16 @eqword(
 ; CHECK:         %c = icmp eq i16 %a, %b
+; W16-LABEL:   define i16 @eqword(
+; W16:           %c.x = sub i16 %a, %b
+; W16-NEXT:      %c.u = icmp ult i16 %c.x, 1
 define i16 @eqword(i16 noundef %x, i16 %a, i16 %b) {
   %c = icmp eq i16 %a, %b
   %r = select i1 %c, i16 -1, i16 %x

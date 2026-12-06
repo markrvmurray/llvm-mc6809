@@ -75,6 +75,8 @@ STATISTIC(NumRewritten, "Equality and signed compares made unsigned for the carr
 
 static cl::opt<bool> EnableEqSignedMasks("mc6809-carry-masks-eq-signed", cl::init(true), cl::Hidden, cl::desc("Make byte equality and signed compares, and bools, masks or values from the carry too"));
 
+static cl::opt<unsigned> EqSignedMaxWidth("mc6809-carry-masks-eq-signed-width", cl::init(8), cl::Hidden, cl::desc("Widest equality or signed compare, and mask, made from the carry (8 or 16)"));
+
 static cl::opt<bool> EnableCarryMasks("mc6809-enable-carry-masks", cl::init(true), cl::Hidden, cl::desc("Make a select on an unsigned compare a mask, with no branch"));
 
 namespace {
@@ -117,7 +119,7 @@ static ICmpInst *asUnsignedCompare(Value *V, Instruction *InsertPt) {
   // AND or OR a word mask then takes (through the stack, on the 6809) cost
   // more than the branch they replace.
   auto *IT = dyn_cast<IntegerType>(C->getOperand(0)->getType());
-  if (!IT || IT->getBitWidth() != 8)
+  if (!IT || IT->getBitWidth() < 8 || IT->getBitWidth() > EqSignedMaxWidth)
     return nullptr;
   IRBuilder<> B(InsertPt);
   Value *L = C->getOperand(0), *R = C->getOperand(1);
@@ -279,9 +281,9 @@ bool MC6809CarryMasks::runOnFunction(Function &F) {
     auto *C = unsignedCompare(Cond);
     // A bool that is no compare (an argument, a loaded flag): its 0 or -1 is
     // its negation, `negb`.
-    bool IsBool = EnableEqSignedMasks && !C && !isa<CmpInst>(Cond) && !isa<SelectInst>(Cond) && S->getType()->isIntegerTy(8);
+    bool IsBool = EnableEqSignedMasks && !C && !isa<CmpInst>(Cond) && !isa<SelectInst>(Cond) && S->getType()->getIntegerBitWidth() <= EqSignedMaxWidth;
     if (!C && !IsBool) {
-      if (!S->getType()->isIntegerTy(8))
+      if (S->getType()->getIntegerBitWidth() > EqSignedMaxWidth)
         continue;
       C = asUnsignedCompare(Cond, S);
       if (!C)
