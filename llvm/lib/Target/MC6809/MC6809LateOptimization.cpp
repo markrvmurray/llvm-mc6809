@@ -56,6 +56,8 @@ STATISTIC(NumDPByteReloadsElided, "Direct-page byte reloads of a register's own 
 STATISTIC(NumLEAIntoLoad, "lea r,d; ld ,r folded to ld d,b");
 STATISTIC(NumMemoryRMW, "ld; op; st of one byte folded to a memory operation");
 STATISTIC(NumPostIncLeaAfter, "op ,r; lea r k,r folded to op ,r+");
+static cl::opt<bool> EnablePreDecFold("mc6809-pre-dec-fold", cl::init(true), cl::Hidden, cl::desc("Fold a step back of an index register into the access after it"));
+STATISTIC(NumPreDecLeaBefore, "Steps back of an index register folded into the access after them");
 STATISTIC(NumWalkingCompare, "Successor pointer steps folded into a walking compare");
 STATISTIC(NumWalkingCompensation, "Compensating lea inserted on the taken path of a walking compare");
 STATISTIC(NumDiamondHoist, "Diamond false-arm loads hoisted");
@@ -547,7 +549,8 @@ static bool indexedBaseOffset(const MachineInstr &MI, Register &Base, int &Off) 
 // Fold a step of an index register into the access it belongs with:
 //   op ,r ; lea r k,r      ->  op ,r+   (k = the access width)
 // (The other order, `lea r k,r ; op -k,r`, never arose in the C library or
-// its tests at any bench level, and its rewrite is gone.)
+// its tests at any bench level, and its rewrite is gone. A step back read at
+// the stepped address, `lea r -k,r ; op ,r`, becomes `op ,-r`: below.)
 // The step's own Z (LEAX/LEAY set it) must be dead, and the access must
 // neither write the register it steps (`ldx ,x+` is not `ldx ,x ; leax
 // 2,x`) nor read its value as an operand: the 6809 steps the register
@@ -888,6 +891,16 @@ bool MC6809LateOptimization::formPostIncrement(MachineBasicBlock &MBB) const {
         break;
       }
     Access.setDesc(TII.get(IncOpc));
+    // The indexed opcode does not model the register's step: say that it
+    // writes it, and keep copy propagation from renaming it -- after
+    // `tfr x,y`, `stu ,--y` is not `stu ,--x`, which would step X instead.
+    int K;
+    if (Register Stepped = leaSelfStep(Lea, K)) {
+      for (MachineOperand &MO : Access.operands())
+        if (MO.isReg() && MO.getReg() == Stepped)
+          MO.setIsRenamable(false);
+      Access.addOperand(MachineOperand::CreateReg(Stepped, /*isDef=*/true, /*isImp=*/true));
+    }
     Lea.eraseFromParent();
     Changed = true;
   };
@@ -912,6 +925,53 @@ bool MC6809LateOptimization::formPostIncrement(MachineBasicBlock &MBB) const {
     It = NextReal(NIt);
     ++NumPostIncLeaAfter;
     Rewrite(MI, Lea, IncOpc);
+  }
+  // lea r -k,r ; ... ; op ,r   ->   ... ; op ,-r
+  if (!EnablePreDecFold)
+    return Changed;
+  // A pointer stepped back and then read at the stepped address (a search
+  // backwards: `cmpb ,-x`). Nothing between may touch the register, and the
+  // step's own Z must be dead.
+  for (auto It = MBB.begin(); It != MBB.end();) {
+    MachineInstr &Lea = *It++;
+    int K;
+    Register Base = leaSelfStep(Lea, K);
+    if (!Base || K >= 0 || Base == MC6809::SS)
+      continue;
+    // `tfr x,y ; leay -2,y` becomes `leay -2,x` later, which is cheaper than
+    // `tfr x,y ; ... ,--y`: leave a step of a register just copied alone.
+    if (Lea.getIterator() != MBB.begin()) {
+      auto P = std::prev(Lea.getIterator());
+      while (P != MBB.begin() && P->isDebugInstr())
+        --P;
+      if (P->isCopy() || P->getOpcode() == MC6809::TFRp)
+        if (P->getOperand(0).isReg() && P->getOperand(0).getReg() == Base)
+          continue;
+    }
+    if (Lea.modifiesRegister(MC6809::Z, &TRI) && MBB.computeRegisterLiveness(&TRI, MC6809::Z, MachineBasicBlock::const_iterator(std::next(MachineBasicBlock::iterator(Lea)))) != MachineBasicBlock::LQR_Dead)
+      continue;
+    MachineInstr *Access = nullptr;
+    for (auto J = std::next(Lea.getIterator()); J != MBB.end(); ++J) {
+      if (J->isDebugInstr())
+        continue;
+      Register B;
+      int Off;
+      if (indexedBaseOffset(*J, B, Off) && B == Base && Off == 0 && !J->modifiesRegister(Base, &TRI) && !readsAsValue(*J, Base)) {
+        Access = &*J;
+        break;
+      }
+      if (J->readsRegister(Base, &TRI) || J->modifiesRegister(Base, &TRI) || J->isCall() || J->isTerminator())
+        break;
+    }
+    if (!Access)
+      continue;
+    unsigned DecOpc = MC6809InstrInfo::getPreDecrementOpcode(Access->getOpcode(), -K);
+    if (!DecOpc)
+      continue;
+    if (It == Access->getIterator())
+      ++It;
+    ++NumPreDecLeaBefore;
+    Rewrite(*Access, Lea, DecOpc);
   }
   return Changed;
 }

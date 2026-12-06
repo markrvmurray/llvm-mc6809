@@ -1,0 +1,24 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt,machine-cp -verify-machineinstrs -o - %s | FileCheck %s
+#
+# A step back folded into the access after it (`leay -2,y ; std ,y` into
+# `std ,--y`) steps the register the access names. Copy forwarding must not
+# put X there for the Y copied from it: `std ,--x` steps X instead and
+# leaves Y where it was.
+
+---
+name:            stepped_not_renamed
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    liveins: $ix
+
+    ; CHECK-LABEL: name: stepped_not_renamed
+    ; CHECK:       $iy = TFRp $ix
+    ; CHECK:       STDi_Dec2 {{(killed )?}}$iy,
+    $iy = TFRp $ix
+    LDBi8 7, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab
+    LEAYi_o5 -2, killed renamable $iy, implicit-def renamable $iy, implicit-def dead $z, implicit-def dead $z
+    LDDi_o0 renamable $ix, implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $aq :: (load (s16))
+    STDi_o0 killed renamable $iy, implicit killed $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v :: (store (s16))
+    RTSr implicit $ix
+...

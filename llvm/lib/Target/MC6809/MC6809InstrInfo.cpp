@@ -2309,17 +2309,17 @@ static std::optional<MC6809MemFoldInfo> memFoldSibling(unsigned Opc) {
   }
 }
 
-unsigned MC6809InstrInfo::getPostIncrementOpcode(unsigned OrigOpc, int PushWidth) {
+static unsigned stepAccessOpcode(unsigned OrigOpc, int PushWidth, bool Dec) {
   // Byte ops (A/B) -- Bytes must be 1.
 #define BYTE_VARIANT(BASE)                                                                                                                                                                                                                                     \
   case MC6809::BASE##_o0:                                                                                                                                                                                                                                      \
   case MC6809::BASE##_o5:                                                                                                                                                                                                                                      \
-    return PushWidth == 1 ? MC6809::BASE##_Inc1 : 0;
+    return PushWidth == 1 ? (Dec ? MC6809::BASE##_Dec1 : MC6809::BASE##_Inc1) : 0;
   // Word ops (D, and the index registers) -- Bytes must be 2.
 #define WORD_VARIANT(BASE)                                                                                                                                                                                                                                     \
   case MC6809::BASE##_o0:                                                                                                                                                                                                                                      \
   case MC6809::BASE##_o5:                                                                                                                                                                                                                                      \
-    return PushWidth == 2 ? MC6809::BASE##_Inc2 : 0;
+    return PushWidth == 2 ? (Dec ? MC6809::BASE##_Dec2 : MC6809::BASE##_Inc2) : 0;
 
   switch (OrigOpc) {
     // Byte loads/stores
@@ -2346,6 +2346,10 @@ unsigned MC6809InstrInfo::getPostIncrementOpcode(unsigned OrigOpc, int PushWidth
 #undef BYTE_VARIANT
 #undef WORD_VARIANT
 }
+
+unsigned MC6809InstrInfo::getPostIncrementOpcode(unsigned OrigOpc, int PushWidth) { return stepAccessOpcode(OrigOpc, PushWidth, false); }
+
+unsigned MC6809InstrInfo::getPreDecrementOpcode(unsigned OrigOpc, int PushWidth) { return stepAccessOpcode(OrigOpc, PushWidth, true); }
 
 std::optional<MC6809InstrInfo::MemFoldSibling> MC6809InstrInfo::getMemFoldSibling(unsigned Opc) {
   if (auto F = memFoldSibling(Opc))

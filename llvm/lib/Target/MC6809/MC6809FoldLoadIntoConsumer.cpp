@@ -195,6 +195,67 @@ static std::optional<StepForm> stepFormOf(unsigned Opc) {
   }
 }
 
+// An access at offset K from a pointer p, after `q = p + K` in the same block,
+// is an access at offset 0 from q:
+//
+//     q = lea K,p ; ... ; cmpb K,p     ->    q = lea K,p ; ... ; cmpb ,q
+//
+// so that p need not live on past the step beside q (a copy of the pointer
+// every pass, when a loop steps it back and reads below the old value), and
+// the later passes can make the step and the access one (`cmpb ,-x`).
+static cl::opt<bool> EnableReadThroughStep("mc6809-read-through-step", cl::init(true), cl::Hidden, cl::desc("Address an access at the stepped pointer when the step is already made"));
+
+static bool readThroughStep(MachineFunction &MF) {
+  if (!EnableReadThroughStep)
+    return false;
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  bool Changed = false;
+  for (MachineBasicBlock &MBB : MF)
+    for (MachineInstr &Step : MBB) {
+      if (Step.getOpcode() != MC6809::LEAPtrAdd_Imm)
+        continue;
+      const MachineOperand &KMO = Step.getOperand(2);
+      if (!KMO.isImm() && !KMO.isCImm())
+        continue;
+      Register Q = Step.getOperand(0).getReg(), P = Step.getOperand(1).getReg();
+      int64_t K = KMO.isImm() ? KMO.getImm() : KMO.getCImm()->getSExtValue();
+      if (!Q.isVirtual() || !P.isVirtual() || K == 0)
+        continue;
+      for (auto It = std::next(Step.getIterator()); It != MBB.end(); ++It) {
+        MachineInstr &MI = *It;
+        // The memory forms (`_Mem`: an index register and an offset); a
+        // pointer with an immediate elsewhere (a compare with a constant) is
+        // no address.
+        if (MI.isDebugInstr() || !TII.getName(MI.getOpcode()).ends_with("_Mem") || any_of(MI.memoperands(), [](const MachineMemOperand *M) { return M->isVolatile(); }))
+          continue;
+        for (unsigned I = 0, E = MI.getNumExplicitOperands(); I + 1 < E; ++I) {
+          MachineOperand &PtrMO = MI.getOperand(I), &OffMO = MI.getOperand(I + 1);
+          if (!PtrMO.isReg() || PtrMO.isDef() || PtrMO.getReg() != P || MI.isRegTiedToDefOperand(I))
+            continue;
+          int64_t Off;
+          if (OffMO.isImm())
+            Off = OffMO.getImm();
+          else if (OffMO.isCImm())
+            Off = OffMO.getCImm()->getSExtValue();
+          else
+            continue;
+          if (Off != K || !MRI.constrainRegClass(Q, MRI.getRegClass(P)))
+            continue;
+          PtrMO.setReg(Q);
+          PtrMO.setIsKill(false);
+          if (OffMO.isImm())
+            OffMO.setImm(0);
+          else
+            OffMO.ChangeToImmediate(0);
+          MRI.clearKillFlags(P);
+          Changed = true;
+        }
+      }
+    }
+  return Changed;
+}
+
 // An op that reads memory through a pointer at offset 0, and the pointer's
 // step by the access size with no other use of the pointer, become one
 // walking op (`cmpb ,x+`, `addd ,x++`, `ldb ,-x`-style `addb ,-x`): the
@@ -650,6 +711,7 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
   }
   (void)TRI;
   Changed |= foldZextByteChains(MF);
+  Changed |= readThroughStep(MF);
   Changed |= formStepMemOps(MF);
   return Changed;
 }

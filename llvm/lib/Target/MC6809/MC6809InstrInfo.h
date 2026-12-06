@@ -100,6 +100,9 @@ public:
   /// index register by Bytes (1 for byte ops, 2 for word ops); 0 if there
   /// is none or the width does not match the op's accumulator.
   static unsigned getPostIncrementOpcode(unsigned Opc, int Bytes);
+  /// Likewise the `*i_Dec1` / `*i_Dec2` pre-decrement sibling (`,-r`,
+  /// `,--r`), which steps the index register back by Bytes before the access.
+  static unsigned getPreDecrementOpcode(unsigned Opc, int Bytes);
 
   /// The concrete opcode for an indexed arithmetic/compare family member
   /// whose memory operand is a symbol (static-stack slot or global): direct
