@@ -103,3 +103,60 @@ entry:
   %r = select i1 %c, i8 %x, i8 0
   ret i8 %r
 }
+
+; A byte equality the carry does not answer is the unsigned compare that it
+; is: a == b is (a - b) <u 1, and the mask comes from the carry.
+; CHECK-LABEL: define i8 @eqmask(
+; CHECK:         %c.x = sub i8 %a, %b
+; CHECK-NEXT:    %c.u = icmp ult i8 %c.x, 1
+; CHECK-NEXT:    %r.mask = sext i1 %c.u to i8
+; CHECK-NEXT:    %r = or i8 %r.mask, %x
+define i8 @eqmask(i8 noundef %x, i8 %a, i8 %b) {
+  %c = icmp eq i8 %a, %b
+  %r = select i1 %c, i8 -1, i8 %x
+  ret i8 %r
+}
+
+; A signed order is the unsigned one with both sign bits flipped (adding
+; 0x80); a
+; constant operand takes its flip folded in. (a > -3 becomes a' >u 125,
+; then a' >=u 126 for the carry.)
+; CHECK-LABEL: define i8 @gtk(
+; CHECK:         %a.f = add i8 %a, -128
+; CHECK-NEXT:    %c.u = icmp uge i8 %a.f, 126
+define i8 @gtk(i8 noundef %x, i8 %a) {
+  %c = icmp sgt i8 %a, -3
+  %r = select i1 %c, i8 -1, i8 %x
+  ret i8 %r
+}
+
+; A bool that is no compare: its mask is its negation.
+; CHECK-LABEL: define i8 @boolmask(
+; CHECK:         %1 = zext i1 %c to i8
+; CHECK-NEXT:    %r.mask = sub i8 0, %1
+; CHECK-NEXT:    %r = or i8 %r.mask, %x
+define i8 @boolmask(i8 noundef %x, i1 %c) {
+  %r = select i1 %c, i8 -1, i8 %x
+  ret i8 %r
+}
+
+; An equality only extended is rewritten in place.
+; CHECK-LABEL: define i8 @eqval(
+; CHECK:         %c.x = sub i8 %a, %b
+; CHECK-NEXT:    %c.u = icmp ult i8 %c.x, 1
+; CHECK-NEXT:    %v = zext i1 %c.u to i8
+define i8 @eqval(i8 %a, i8 %b) {
+  %c = icmp eq i8 %a, %b
+  %v = zext i1 %c to i8
+  ret i8 %v
+}
+
+; Negative: a word equality is left to branch (the word's exclusive or
+; and mask cost more than the branch on the 6809).
+; CHECK-LABEL: define i16 @eqword(
+; CHECK:         %c = icmp eq i16 %a, %b
+define i16 @eqword(i16 noundef %x, i16 %a, i16 %b) {
+  %c = icmp eq i16 %a, %b
+  %r = select i1 %c, i16 -1, i16 %x
+  ret i16 %r
+}

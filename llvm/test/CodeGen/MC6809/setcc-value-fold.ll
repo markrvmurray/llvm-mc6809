@@ -17,14 +17,11 @@ define dso_local range(i16 0, 2) i16 @eqv(ptr noundef readonly captures(none) %p
 ; MC6809:       ; %bb.0: ; %entry
 ; MC6809-NEXT:    pshs u
 ; MC6809-NEXT:    tfr s,u
-; MC6809-NEXT:    cmpb ,x
-; MC6809-NEXT:    beq .LBB0_2
-; MC6809-NEXT:  ; %bb.1: ; %entry
-; MC6809-NEXT:    clrb
-; MC6809-NEXT:    bra .LBB0_3
-; MC6809-NEXT:  .LBB0_2: ; %entry
-; MC6809-NEXT:    ldb #1
-; MC6809-NEXT:  .LBB0_3: ; %entry
+; MC6809-NEXT:    subb ,x
+; MC6809-NEXT:    negb
+; MC6809-NEXT:    cmpb #1
+; MC6809-NEXT:    ldb #0
+; MC6809-NEXT:    rolb
 ; MC6809-NEXT:    clra
 ; MC6809-NEXT:    tfr d,x
 ; MC6809-NEXT:    tfr u,s
@@ -34,14 +31,11 @@ define dso_local range(i16 0, 2) i16 @eqv(ptr noundef readonly captures(none) %p
 ; HD6309:       ; %bb.0: ; %entry
 ; HD6309-NEXT:    pshs u
 ; HD6309-NEXT:    tfr s,u
-; HD6309-NEXT:    cmpb ,x
-; HD6309-NEXT:    beq .LBB0_2
-; HD6309-NEXT:  ; %bb.1: ; %entry
-; HD6309-NEXT:    clrb
-; HD6309-NEXT:    bra .LBB0_3
-; HD6309-NEXT:  .LBB0_2: ; %entry
-; HD6309-NEXT:    ldb #1
-; HD6309-NEXT:  .LBB0_3: ; %entry
+; HD6309-NEXT:    subb ,x
+; HD6309-NEXT:    negb
+; HD6309-NEXT:    cmpb #1
+; HD6309-NEXT:    ldb #0
+; HD6309-NEXT:    rolb
 ; HD6309-NEXT:    clra
 ; HD6309-NEXT:    tfr d,x
 ; HD6309-NEXT:    tfr u,s
@@ -59,14 +53,11 @@ define dso_local range(i16 0, 2) i16 @idxv(ptr noundef readonly captures(none) %
 ; MC6809:       ; %bb.0: ; %entry
 ; MC6809-NEXT:    pshs u
 ; MC6809-NEXT:    tfr s,u
-; MC6809-NEXT:    cmpb 3,x
-; MC6809-NEXT:    beq .LBB1_2
-; MC6809-NEXT:  ; %bb.1: ; %entry
-; MC6809-NEXT:    clrb
-; MC6809-NEXT:    bra .LBB1_3
-; MC6809-NEXT:  .LBB1_2: ; %entry
-; MC6809-NEXT:    ldb #1
-; MC6809-NEXT:  .LBB1_3: ; %entry
+; MC6809-NEXT:    subb 3,x
+; MC6809-NEXT:    negb
+; MC6809-NEXT:    cmpb #1
+; MC6809-NEXT:    ldb #0
+; MC6809-NEXT:    rolb
 ; MC6809-NEXT:    clra
 ; MC6809-NEXT:    tfr d,x
 ; MC6809-NEXT:    tfr u,s
@@ -76,14 +67,11 @@ define dso_local range(i16 0, 2) i16 @idxv(ptr noundef readonly captures(none) %
 ; HD6309:       ; %bb.0: ; %entry
 ; HD6309-NEXT:    pshs u
 ; HD6309-NEXT:    tfr s,u
-; HD6309-NEXT:    cmpb 3,x
-; HD6309-NEXT:    beq .LBB1_2
-; HD6309-NEXT:  ; %bb.1: ; %entry
-; HD6309-NEXT:    clrb
-; HD6309-NEXT:    bra .LBB1_3
-; HD6309-NEXT:  .LBB1_2: ; %entry
-; HD6309-NEXT:    ldb #1
-; HD6309-NEXT:  .LBB1_3: ; %entry
+; HD6309-NEXT:    subb 3,x
+; HD6309-NEXT:    negb
+; HD6309-NEXT:    cmpb #1
+; HD6309-NEXT:    ldb #0
+; HD6309-NEXT:    rolb
 ; HD6309-NEXT:    clra
 ; HD6309-NEXT:    tfr d,x
 ; HD6309-NEXT:    tfr u,s
@@ -102,14 +90,11 @@ define dso_local range(i16 0, 2) i16 @indv(ptr noundef readonly captures(none) %
 ; MC6809:       ; %bb.0: ; %entry
 ; MC6809-NEXT:    pshs u
 ; MC6809-NEXT:    tfr s,u
-; MC6809-NEXT:    cmpb [,x]
-; MC6809-NEXT:    beq .LBB2_2
-; MC6809-NEXT:  ; %bb.1: ; %entry
-; MC6809-NEXT:    clrb
-; MC6809-NEXT:    bra .LBB2_3
-; MC6809-NEXT:  .LBB2_2: ; %entry
-; MC6809-NEXT:    ldb #1
-; MC6809-NEXT:  .LBB2_3: ; %entry
+; MC6809-NEXT:    subb [,x]
+; MC6809-NEXT:    negb
+; MC6809-NEXT:    cmpb #1
+; MC6809-NEXT:    ldb #0
+; MC6809-NEXT:    rolb
 ; MC6809-NEXT:    clra
 ; MC6809-NEXT:    tfr d,x
 ; MC6809-NEXT:    tfr u,s
@@ -119,14 +104,11 @@ define dso_local range(i16 0, 2) i16 @indv(ptr noundef readonly captures(none) %
 ; HD6309:       ; %bb.0: ; %entry
 ; HD6309-NEXT:    pshs u
 ; HD6309-NEXT:    tfr s,u
-; HD6309-NEXT:    cmpb [,x]
-; HD6309-NEXT:    beq .LBB2_2
-; HD6309-NEXT:  ; %bb.1: ; %entry
-; HD6309-NEXT:    clrb
-; HD6309-NEXT:    bra .LBB2_3
-; HD6309-NEXT:  .LBB2_2: ; %entry
-; HD6309-NEXT:    ldb #1
-; HD6309-NEXT:  .LBB2_3: ; %entry
+; HD6309-NEXT:    subb [,x]
+; HD6309-NEXT:    negb
+; HD6309-NEXT:    cmpb #1
+; HD6309-NEXT:    ldb #0
+; HD6309-NEXT:    rolb
 ; HD6309-NEXT:    clra
 ; HD6309-NEXT:    tfr d,x
 ; HD6309-NEXT:    tfr u,s

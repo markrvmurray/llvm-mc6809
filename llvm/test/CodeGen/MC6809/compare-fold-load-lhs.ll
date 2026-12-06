@@ -30,10 +30,11 @@ end:
 }
 
 ; Select-lowered value form: `(*p == x) ? -1 : 0` (sext of the setcc) must also
-; fold the LHS load rather than pushing.
+; fold the LHS load rather than pushing. (The equality is made from the
+; carry, with no branch: `(*p - x) <u 1`.)
 define i16 @load_lhs_select_m1(ptr readonly %p, i8 signext %x) {
 ; CHECK-LABEL: load_lhs_select_m1:
-; CHECK:         cmpb ,x
+; CHECK:         subb ,x
 ; CHECK-NOT:     pshs b
 ; CHECK-NOT:     cmpa ,s
 entry:

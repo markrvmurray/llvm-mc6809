@@ -71,6 +71,9 @@ using namespace llvm::PatternMatch;
 STATISTIC(NumSelects, "Selects on an unsigned compare made a mask");
 STATISTIC(NumTurned, "Unsigned compares turned to test the carry");
 STATISTIC(NumSplit, "Branches and selects on a logical AND or OR split in two");
+STATISTIC(NumRewritten, "Equality and signed compares made unsigned for the carry");
+
+static cl::opt<bool> EnableEqSignedMasks("mc6809-carry-masks-eq-signed", cl::init(true), cl::Hidden, cl::desc("Make byte equality and signed compares, and bools, masks or values from the carry too"));
 
 static cl::opt<bool> EnableCarryMasks("mc6809-enable-carry-masks", cl::init(true), cl::Hidden, cl::desc("Make a select on an unsigned compare a mask, with no branch"));
 
@@ -99,6 +102,41 @@ static ICmpInst *unsignedCompare(Value *V) {
   if (Ty->isPointerTy() || (Ty->isIntegerTy() && Ty->getIntegerBitWidth() <= 16))
     return C;
   return nullptr;
+}
+
+// An equality or signed compare of a byte, which the carry does
+// not answer, as the unsigned compare that it is (a new instruction before
+// InsertPt): `a == b` is `(a - b) <u 1`, `a != b` is `(a - b) >=u 1`, and a
+// signed order is the unsigned order with both sign bits flipped (by adding
+// 0x80, folded into a constant operand). Null for anything else.
+static ICmpInst *asUnsignedCompare(Value *V, Instruction *InsertPt) {
+  auto *C = dyn_cast<ICmpInst>(V);
+  if (!EnableEqSignedMasks || !C || C->isUnsigned())
+    return nullptr;
+  // Bytes only: a word's exclusive or, or its sign flips, and the 16-bit
+  // AND or OR a word mask then takes (through the stack, on the 6809) cost
+  // more than the branch they replace.
+  auto *IT = dyn_cast<IntegerType>(C->getOperand(0)->getType());
+  if (!IT || IT->getBitWidth() != 8)
+    return nullptr;
+  IRBuilder<> B(InsertPt);
+  Value *L = C->getOperand(0), *R = C->getOperand(1);
+  ICmpInst::Predicate P = C->getPredicate();
+  Value *NewL, *NewR;
+  ICmpInst::Predicate NewP;
+  // A difference and a sum rather than exclusive ors: the 6309 can add to
+  // and subtract from E and F, which have no EOR.
+  if (C->isEquality()) {
+    NewL = match(R, m_Zero()) ? L : B.CreateSub(L, R, C->getName() + ".x");
+    NewR = ConstantInt::get(IT, 1);
+    NewP = P == ICmpInst::ICMP_EQ ? ICmpInst::ICMP_ULT : ICmpInst::ICMP_UGE;
+  } else {
+    Constant *Sign = ConstantInt::get(IT, APInt::getSignMask(IT->getBitWidth()));
+    NewL = B.CreateAdd(L, Sign, L->getName() + ".f");
+    NewR = B.CreateAdd(R, Sign, R->getName() + ".f");
+    NewP = ICmpInst::getUnsignedPredicate(P);
+  }
+  return cast<ICmpInst>(B.CreateICmp(NewP, NewL, NewR, C->getName() + ".u"));
 }
 
 // Make C test the carry (ULT or UGE), if every use of it is an extension.
@@ -216,14 +254,40 @@ bool MC6809CarryMasks::runOnFunction(Function &F) {
     return false;
   bool Changed = splitLogicalBranches(F);
   Changed |= splitLogicalSelects(F);
+  // An equality or signed compare whose value is only extended: the
+  // unsigned compare that it is, which the carry answers.
+  for (Instruction &I : make_early_inc_range(instructions(F)))
+    if (auto *C = dyn_cast<ICmpInst>(&I); C && !C->use_empty() && all_of(C->users(), [](User *U) { return isa<SExtInst>(U) || isa<ZExtInst>(U); }))
+      if (ICmpInst *U = asUnsignedCompare(C, C)) {
+        C->replaceAllUsesWith(U);
+        C->eraseFromParent();
+        ++NumRewritten;
+        Changed = true;
+      }
   SmallVector<SelectInst *, 16> Selects;
   for (Instruction &I : instructions(F))
     if (auto *S = dyn_cast<SelectInst>(&I))
-      if (auto *IT = dyn_cast<IntegerType>(S->getType()); IT && IT->getBitWidth() >= 8 && IT->getBitWidth() <= 16 && unsignedCompare(S->getCondition()))
+      if (auto *IT = dyn_cast<IntegerType>(S->getType()); IT && IT->getBitWidth() >= 8 && IT->getBitWidth() <= 16)
         Selects.push_back(S);
   for (SelectInst *S : Selects) {
-    auto *C = unsignedCompare(S->getCondition());
     Value *T = S->getTrueValue(), *E = S->getFalseValue();
+    // Only the mask shapes: a constant -1 or 0 on one side.
+    if (!match(T, m_AllOnes()) && !match(E, m_AllOnes()) && !match(E, m_Zero()) && !match(T, m_Zero()))
+      continue;
+    Value *Cond = S->getCondition();
+    Value *OrigCond = Cond;
+    auto *C = unsignedCompare(Cond);
+    // A bool that is no compare (an argument, a loaded flag): its 0 or -1 is
+    // its negation, `negb`.
+    bool IsBool = EnableEqSignedMasks && !C && !isa<CmpInst>(Cond) && !isa<SelectInst>(Cond) && S->getType()->isIntegerTy(8);
+    if (!C && !IsBool) {
+      if (!S->getType()->isIntegerTy(8))
+        continue;
+      C = asUnsignedCompare(Cond, S);
+      if (!C)
+        continue;
+      ++NumRewritten;
+    }
     bool Or;
     bool Invert;
     Value *X;
@@ -238,7 +302,22 @@ bool MC6809CarryMasks::runOnFunction(Function &F) {
     else
       continue;
     IRBuilder<> B(S);
-    Value *Cond = C;
+    if (IsBool) {
+      if (!isGuaranteedNotToBePoison(X))
+        X = B.CreateFreeze(X, X->getName() + ".fr");
+      Value *Bit = Cond;
+      if (Invert)
+        Bit = B.CreateNot(Bit, Cond->getName() + ".not");
+      Value *Mask = B.CreateNeg(B.CreateZExt(Bit, S->getType()), S->getName() + ".mask");
+      Value *New = Or ? B.CreateOr(Mask, X) : B.CreateAnd(Mask, X);
+      New->takeName(S);
+      S->replaceAllUsesWith(New);
+      S->eraseFromParent();
+      ++NumSelects;
+      Changed = true;
+      continue;
+    }
+    Cond = C;
     if (Invert) {
       // A compare of its own, the other way: the original may have other
       // uses (a branch) that want it as it is.
@@ -257,6 +336,8 @@ bool MC6809CarryMasks::runOnFunction(Function &F) {
     S->eraseFromParent();
     if (C->use_empty())
       C->eraseFromParent();
+    if (auto *OC = dyn_cast<Instruction>(OrigCond); OC && OC != C && OC->use_empty())
+      OC->eraseFromParent();
     ++NumSelects;
     Changed = true;
   }
