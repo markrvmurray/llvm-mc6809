@@ -399,20 +399,79 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
         for (const MachineOperand &MO : MI.operands())
           if (MO.isReg() && MO.getReg().isVirtual() && Cand.count(MO.getReg()))
             LoopCandRoots.insert(Find(MO.getReg()));
+  // Whether R is live into Header: from each use, up through the
+  // predecessors to its definition (the function is still in SSA form).
+  auto LiveInto = [&](Register R, const MachineBasicBlock *Header) {
+    const MachineInstr *Def = MRI.getUniqueVRegDef(R);
+    if (!Def)
+      return false;
+    const MachineBasicBlock *DefMBB = Def->getParent();
+    SmallPtrSet<const MachineBasicBlock *, 16> LiveIn;
+    SmallVector<const MachineBasicBlock *, 16> Work;
+    auto MarkLiveOut = [&](const MachineBasicBlock *B) {
+      if (B != DefMBB && LiveIn.insert(B).second)
+        Work.push_back(B);
+    };
+    for (const MachineOperand &MO : MRI.use_nodbg_operands(R)) {
+      const MachineInstr &UseMI = *MO.getParent();
+      if (UseMI.isPHI())
+        MarkLiveOut(UseMI.getOperand(MO.getOperandNo() + 1).getMBB());
+      else
+        MarkLiveOut(UseMI.getParent());
+    }
+    while (!Work.empty()) {
+      const MachineBasicBlock *B = Work.pop_back_val();
+      if (B == Header)
+        return true;
+      for (const MachineBasicBlock *P : B->predecessors())
+        MarkLiveOut(P);
+    }
+    return false;
+  };
   struct Region {
     SmallVector<MachineBasicBlock *, 8> Blocks;
     unsigned Budget;
     bool InLoop;
+    const MachineLoop *Loop;
   };
   SmallVector<Region, 16> Regions;
   for (MachineLoop *L : MLI.getLoopsInPreorder())
-    Regions.push_back({SmallVector<MachineBasicBlock *, 8>(L->getBlocks().begin(), L->getBlocks().end()), LoopBudget, true});
+    Regions.push_back({SmallVector<MachineBasicBlock *, 8>(L->getBlocks().begin(), L->getBlocks().end()), LoopBudget, true, L});
   for (MachineBasicBlock &MBB : MF) {
     bool InLoop = MLI.getLoopFor(&MBB);
-    Regions.push_back({{&MBB}, InLoop ? LoopBudget : IndexRegs, InLoop});
+    Regions.push_back({{&MBB}, InLoop ? LoopBudget : IndexRegs, InLoop, nullptr});
   }
-  for (auto &[Blocks, Budget, InLoop] : Regions) {
+  // An index value carried through a loop without being used in it, to be
+  // used in another loop, holds its register all the same: it weighs as
+  // much as the loop's own values, and the allocator spills one of those
+  // instead (`ref_move`: a count kept for its second loop cost the first
+  // loop a reloaded pointer each pass). Where a loop would take a third
+  // index register, such values count against it. One only kept for after
+  // the loop is spilled round it, once.
+  SmallVector<Register, 32> IndexVals;
+  if (LoopBudget > IndexRegs)
+    for (unsigned I = 0, E = MRI.getNumVirtRegs(); I != E; ++I) {
+      Register R = Register::index2VirtReg(I);
+      if (MRI.reg_nodbg_empty(R))
+        continue;
+      const TargetRegisterClass *RC = MRI.getRegClassOrNull(R);
+      if (!Cand.count(R) && !(RC && MC6809::INDEX16RegClass.hasSubClassEq(RC)))
+        continue;
+      if (any_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return MLI.getLoopFor(U.getParent()); }))
+        IndexVals.push_back(R);
+    }
+  for (auto &[Blocks, Budget, InLoop, Loop] : Regions) {
     DenseSet<Register> IndexRoots, CandRoots, InRegion;
+    if (Loop && Budget > IndexRegs)
+      for (Register R : IndexVals)
+        if (none_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return Loop->contains(U.getParent()); }) && LiveInto(R, Loop->getHeader())) {
+          if (Cand.count(R)) {
+            InRegion.insert(R);
+            CandRoots.insert(Find(R));
+          } else {
+            IndexRoots.insert(Find(R));
+          }
+        }
     for (MachineBasicBlock *MBB : Blocks)
       for (MachineInstr &MI : *MBB)
         for (const MachineOperand &MO : MI.operands()) {
