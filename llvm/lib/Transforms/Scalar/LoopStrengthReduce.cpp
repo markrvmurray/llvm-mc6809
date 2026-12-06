@@ -2211,6 +2211,12 @@ class LSRInstance {
   /// instructions than the baseline is dropped all the same.
   bool BaselineMatchesIR = true;
 
+  /// Whether the baseline rates a use as reading through an existing phi it
+  /// is not built from: the loop does the add the baseline calls free, and
+  /// the baseline is cheaper than the loop by that much. No solution is
+  /// dropped for it.
+  bool BaselineUndercounts = false;
+
   /// Whether a use in the loop holds a division on a target whose divide
   /// leaves the remainder too. SCEV writes `i urem 10` as
   /// `i - 10 * (i udiv 10)`: a solution that rewrites such a use expands the
@@ -3710,22 +3716,53 @@ void LSRInstance::CollectFixupsAndInitialFormulae() {
       F.initialMatch(S, L, SE);
       BaselineCost.RateFormula(F, Regs, VisitedRegs, LU,
                                HardwareLoopProfitable);
+      // The phis the use's value is built from in the loop: the value itself,
+      // and what the adds and address computations under it take.
+      SmallPtrSet<const PHINode *, 4> BuiltFrom;
+      {
+        SmallVector<std::pair<const Value *, unsigned>, 8> Work{{LF.OperandValToReplace, 0}};
+        while (!Work.empty()) {
+          auto [V, Depth] = Work.pop_back_val();
+          const auto *I = dyn_cast<Instruction>(V);
+          if (!I || !L->contains(I))
+            continue;
+          if (const auto *PN = dyn_cast<PHINode>(I)) {
+            BuiltFrom.insert(PN);
+            continue;
+          }
+          if (Depth < 3 && (isa<GetElementPtrInst>(I) || isa<BinaryOperator>(I) || isa<CastInst>(I)))
+            for (const Value *Op : I->operands())
+              Work.push_back({Op, Depth + 1});
+        }
+      }
       // A recurrence that is an existing phi plus a constant, or its
       // negation plus one (an exit test counting the other way, an access at
-      // an offset), costs the loop nothing to form.
+      // an offset), costs the loop nothing to form -- when the use is built
+      // from that phi. Matched to a phi the use is not built from (one LSR
+      // made for a later loop's start, while the use adds its base to the
+      // index), it is rated as a free register for an add the loop still
+      // does.
       auto IsComputedRecurrence = [&](const SCEV *Reg) {
         const auto *AR = dyn_cast<SCEVAddRecExpr>(Reg);
         if (!AR || AR->getLoop() != L)
           return false;
+        bool MatchedElsewhere = false;
         for (PHINode &PN : L->getHeader()->phis()) {
           if (!SE.isSCEVable(PN.getType()) || SE.getEffectiveSCEVType(PN.getType()) != SE.getEffectiveSCEVType(AR->getType()))
             continue;
           const SCEV *P = SE.getSCEV(&PN);
           const SCEV *Diff = SE.getMinusSCEV(AR, P);
-          if (Diff && !isa<SCEVCouldNotCompute>(Diff) && isa<SCEVConstant>(Diff))
+          bool Matches = (Diff && !isa<SCEVCouldNotCompute>(Diff) && isa<SCEVConstant>(Diff)) ||
+                         (!AR->getType()->isPointerTy() && !P->getType()->isPointerTy() && isa<SCEVConstant>(SE.getAddExpr(AR, P)));
+          if (!Matches)
+            continue;
+          if (BuiltFrom.contains(&PN))
             return false;
-          if (!AR->getType()->isPointerTy() && !P->getType()->isPointerTy() && isa<SCEVConstant>(SE.getAddExpr(AR, P)))
-            return false;
+          MatchedElsewhere = true;
+        }
+        if (MatchedElsewhere) {
+          BaselineUndercounts = true;
+          return false;
         }
         return true;
       };
@@ -5840,10 +5877,11 @@ void LSRInstance::Solve(SmallVectorImpl<const Formula *> &Solution) const {
       Opts.lsr_drop_solution, TTI.shouldDropLSRSolutionIfLessProfitable());
 
   if (BaselineCost.isLess(SolutionCost)) {
-    if (EnableDropUnprofitableSolution && LSRBaselineMustMatch && !BaselineMatchesIR && !HasDivisionUse && SolutionCost.getInsns() <= BaselineCost.getInsns())
+    if (EnableDropUnprofitableSolution && LSRBaselineMustMatch && !HasDivisionUse && (BaselineUndercounts || (!BaselineMatchesIR && SolutionCost.getInsns() <= BaselineCost.getInsns())))
       LLVM_DEBUG(dbgs() << "Baseline is more profitable than chosen "
                            "solution, but it rates recurrences the loop "
-                           "computes afresh as registers: keeping the "
+                           "computes afresh as registers, or as phis the "
+                           "uses are not built from: keeping the "
                            "solution.\n");
     else if (!EnableDropUnprofitableSolution)
       LLVM_DEBUG(
