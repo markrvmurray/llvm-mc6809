@@ -102,6 +102,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809FoldAddSub16Pass(PR);
   initializeMC6809FoldLoadIntoConsumerPass(PR);
   initializeMC6809PostIncExitUsesPass(PR);
+  initializeMC6809SinkCarryProducersPass(PR);
   initializeMC6809FoldCallThroughMemPass(PR);
   initializeMC6809SinkCallArgsPass(PR);
   initializeMC6809AccumulatorHintsPass(PR);
@@ -318,6 +319,10 @@ void MC6809PassConfig::addPreGlobalInstructionSelect() {
   // block, which can greatly improve machine scheduling, as they can now be
   // moved around to keep register pressure low.
   addPass(new LocalizerLegacy());
+  // After the localizer, which may put constants between: a branch on an
+  // add's carry tests C directly only with nothing between them.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createMC6809SinkCarryProducersPass());
 }
 
 bool MC6809PassConfig::addGlobalInstructionSelect() {

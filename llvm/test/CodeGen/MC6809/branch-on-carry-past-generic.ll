@@ -1,11 +1,12 @@
-; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs -mc6809-enable-sink-carry-producers=false < %s | FileCheck %s
 
 ; A branch on an add's carry-out, with a second add between them. The
 ; block is selected bottom-up: when the branch is selected, the second add
 ; is still generic and declares no flags, but it becomes an add that sets
 ; the carry. The branch must not test the live carry, which by then is the
 ; second add's (it took the loop's exit at once); the carry it means is
-; kept apart at its add and tested.
+; kept apart at its add and tested. (Moving the add down to the branch
+; first, as is done by default, avoids the case; it is turned off here.)
 
 ; CHECK-LABEL: two_counters:
 ; CHECK:       adca #0
