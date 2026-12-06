@@ -1085,6 +1085,15 @@ public:
   virtual bool shouldRegionSplitForVirtReg(const MachineFunction &MF,
                                            const LiveInterval &VirtReg) const;
 
+  /// Whether a value split around a compact region (kept in a register where
+  /// it is used, spilled elsewhere) is spilled rather than given a register
+  /// with a per-use cost. For a target whose spare registers are memory, the
+  /// region in one only moves the value between its stack slot and that
+  /// memory, and adds the copies.
+  virtual bool compactRegionNeedsCheapReg(const MachineFunction &MF) const {
+    return false;
+  }
+
   /// Last chance recoloring has a high compile time cost especially for
   /// targets with a lot of registers.
   /// This method is used to decide whether or not \p VirtReg should

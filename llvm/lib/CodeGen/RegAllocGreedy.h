@@ -277,6 +277,10 @@ private:
   /// Set of broken hints that may be reconciled later because of eviction.
   SmallSetVector<const LiveInterval *, 8> SetOfBrokenHints;
 
+  /// The intervals a split around a compact region made to hold the value in
+  /// a register where it is used.
+  DenseSet<Register> CompactRegionIntervals;
+
   /// The register cost values. This list will be recreated for each Machine
   /// Function
   ArrayRef<uint8_t> RegCosts;
@@ -330,6 +334,8 @@ private:
                                      const AllocationOrder &Order);
   bool calcCompactRegion(GlobalSplitCandidate &);
   void splitAroundRegion(LiveRangeEdit &, ArrayRef<unsigned>);
+  MCRegister spillVirtReg(const LiveInterval &, AllocationOrder &,
+                          SmallVectorImpl<Register> &);
   void calcGapWeights(MCRegister, SmallVectorImpl<float> &);
   void evictInterference(const LiveInterval &, MCRegister,
                          SmallVectorImpl<Register> &);

@@ -644,3 +644,15 @@ MC6809InstrCost MC6809RegisterInfo::copyCost(Register DestReg, Register SrcReg, 
   // Guard: any remaining pair is impossible (size mismatch, nonsensical).
   return ImpossibleCost;
 }
+
+// A compact region keeps a value in a register where it is used and spills
+// it elsewhere. That pays only in a real register. The imaginary registers
+// are direct-page memory: a region in one moves the value between its stack
+// slot and the direct page and back, and costs the copies. A loop counter
+// kept on the stack across a call was reloaded into __rs0 in the latch,
+// stepped there, carried over the backedge and spilled back to its slot at
+// the top of the loop, because D was busy there. The region's value is
+// spilled instead when only an imaginary register is left for it.
+static cl::opt<bool> CompactRegionNeedsRealReg("mc6809-compact-region-needs-real-reg", cl::init(true), cl::Hidden, cl::desc("Spill a value split around a compact region rather than keep it in an imaginary register"));
+
+bool MC6809RegisterInfo::compactRegionNeedsCheapReg(const MachineFunction &MF) const { return CompactRegionNeedsRealReg; }

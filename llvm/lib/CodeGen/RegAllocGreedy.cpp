@@ -1308,12 +1308,19 @@ void RAGreedy::splitAroundRegion(LiveRangeEdit &LREdit,
   // - Candidate intervals can be assigned to Cand.PhysReg.
   // - Block-local splits are candidates for local splitting.
   // - DCE leftovers should go back on the queue.
+  unsigned CompactIntv = 0;
+  for (unsigned C : UsedCands)
+    if (!GlobalCand[C].PhysReg)
+      CompactIntv = GlobalCand[C].IntvIdx;
   for (unsigned I = 0, E = LREdit.size(); I != E; ++I) {
     const LiveInterval &Reg = LIS->getInterval(LREdit.get(I));
 
     // Ignore old intervals from DCE.
     if (ExtraInfo->getOrInitStage(Reg.reg()) != RS_New)
       continue;
+
+    if (CompactIntv && IntvMap[I] == CompactIntv)
+      CompactRegionIntervals.insert(Reg.reg());
 
     // Remainder interval. Don't try splitting again, spill if it doesn't
     // allocate.
@@ -2882,6 +2889,17 @@ MCRegister RAGreedy::selectOrSplitImpl(const LiveInterval &VirtReg,
       AllocationOrder::create(VirtReg.reg(), *VRM, RegClassInfo, Matrix);
   if (MCRegister PhysReg =
           tryAssign(VirtReg, Order, NewVRegs, FixedRegisters)) {
+    // A compact region holds a value in a register where it is used, so as
+    // not to reload it there. In a register that costs a memory access each
+    // use, it is no better than the stack slot: spill it.
+    if (RegCosts[PhysReg] && NewVRegs.empty() && VirtReg.isSpillable() &&
+        CompactRegionIntervals.contains(VirtReg.reg()) &&
+        TRI->compactRegionNeedsCheapReg(*MF)) {
+      LLVM_DEBUG(dbgs() << "Compact region interval would take "
+                        << printReg(PhysReg, TRI) << ", which costs a use; "
+                        << "spilling it instead.\n");
+      return spillVirtReg(VirtReg, Order, NewVRegs);
+    }
     // When NewVRegs is not empty, we may have made decisions such as evicting
     // a virtual register, go with the earlier decisions and use the physical
     // register.
@@ -3001,6 +3019,12 @@ MCRegister RAGreedy::selectOrSplitImpl(const LiveInterval &VirtReg,
   }
 
   // Finally spill VirtReg itself.
+  return spillVirtReg(VirtReg, Order, NewVRegs);
+}
+
+MCRegister RAGreedy::spillVirtReg(const LiveInterval &VirtReg,
+                                  AllocationOrder &Order,
+                                  SmallVectorImpl<Register> &NewVRegs) {
   NamedRegionTimer T("spill", "Spiller", TimerGroupName,
                      TimerGroupDescription, TimePassesIsEnabled);
   LiveRangeEdit LRE(&VirtReg, NewVRegs, *MF, *LIS, VRM, this, &DeadRemats);
@@ -3284,6 +3308,7 @@ bool RAGreedy::run(MachineFunction &mf) {
   IntfCache.init(MF, Matrix->getLiveUnions(), Indexes, LIS, TRI);
   GlobalCand.resize(32);  // This will grow as needed.
   SetOfBrokenHints.clear();
+  CompactRegionIntervals.clear();
 
   // MC6809 Bug #290: register as LiveIntervals clobber delegate so
   // spiller-driven physreg clobbers re-enqueue already-assigned
