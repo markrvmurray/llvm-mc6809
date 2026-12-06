@@ -48,6 +48,10 @@ public:
   /// second register), keep the original.
   bool shouldDropLSRSolutionIfLessProfitable() const override { return true; }
 
+  /// The 6309's DIVD and DIVQ leave the quotient and the remainder both: a
+  /// remainder costs no more than the quotient, up to 16 bits.
+  bool hasDivRemOp(Type *DataType, bool IsSigned) const override { return ST->has6309() && DataType->isIntegerTy() && DataType->getIntegerBitWidth() <= 16; }
+
   /// An address that is a register plus a 16-bit index has no mode (see
   /// isLegalAddressingMode): it is computed with `leax d,x` through D every
   /// time, and D is where a loop's bytes are, saved round it. While a loop's

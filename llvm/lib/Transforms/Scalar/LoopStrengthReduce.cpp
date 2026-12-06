@@ -2211,6 +2211,14 @@ class LSRInstance {
   /// instructions than the baseline is dropped all the same.
   bool BaselineMatchesIR = true;
 
+  /// Whether a use in the loop holds a division on a target whose divide
+  /// leaves the remainder too. SCEV writes `i urem 10` as
+  /// `i - 10 * (i udiv 10)`: a solution that rewrites such a use expands the
+  /// division and the multiply and subtract around it, where the loop took
+  /// the remainder from the divide, at a cost its formula does not count, so
+  /// it is no better than the baseline says.
+  bool HasDivisionUse = false;
+
   /// Interesting use types, to facilitate truncation reuse.
   SmallSetVector<Type *, 4> Types;
 
@@ -3724,6 +3732,8 @@ void LSRInstance::CollectFixupsAndInitialFormulae() {
       if (any_of(F.BaseRegs, IsComputedRecurrence) ||
           (F.ScaledReg && IsComputedRecurrence(F.ScaledReg)))
         BaselineMatchesIR = false;
+      if (SCEVExprContains(S, [&](const SCEV *X) { return isa<SCEVUDivExpr>(X) && TTI.hasDivRemOp(X->getType(), /*IsSigned=*/false); }))
+        HasDivisionUse = true;
       VisitedLSRUse.insert(LUIdx);
     }
 
@@ -5830,7 +5840,7 @@ void LSRInstance::Solve(SmallVectorImpl<const Formula *> &Solution) const {
       Opts.lsr_drop_solution, TTI.shouldDropLSRSolutionIfLessProfitable());
 
   if (BaselineCost.isLess(SolutionCost)) {
-    if (EnableDropUnprofitableSolution && LSRBaselineMustMatch && !BaselineMatchesIR && SolutionCost.getInsns() <= BaselineCost.getInsns())
+    if (EnableDropUnprofitableSolution && LSRBaselineMustMatch && !BaselineMatchesIR && !HasDivisionUse && SolutionCost.getInsns() <= BaselineCost.getInsns())
       LLVM_DEBUG(dbgs() << "Baseline is more profitable than chosen "
                            "solution, but it rates recurrences the loop "
                            "computes afresh as registers: keeping the "
