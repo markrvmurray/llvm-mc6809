@@ -85,7 +85,7 @@ jobs:
       # the bundle ran correctly, so a floating branch would change what
       # rebuilding this tag means.  picolibc is pinned by tag because it is
       # released alongside this one; usim is not, so it is pinned by commit.
-      USIM_SHA: 2fbbd332f6c22c716d34ec4714d1d37e2f934597
+      USIM_SHA: bddad5b48da1cb870a798bfc8bb23670e000f693
 
     steps:
       - name: Check out llvm-mc6809 at the tag

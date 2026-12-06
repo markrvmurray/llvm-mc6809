@@ -50,7 +50,7 @@ jobs:
       PICOLIBC_REPO: markrvmurray/picolibc
       PICOLIBC_SHA: 15026d6dfe70039be734943337caa441d847419c
       USIM_REPO: markrvmurray/usim
-      USIM_SHA: 2fbbd332f6c22c716d34ec4714d1d37e2f934597
+      USIM_SHA: bddad5b48da1cb870a798bfc8bb23670e000f693
 
       # The acceptance check, minus what a runner cannot have.  Measured for
       # 1.1.0 (2026-11-28, on every release host): 48 pass and 9 not run
