@@ -8123,6 +8123,17 @@ void MC6809InstrInfo::expandCompareReg(MachineIRBuilder &Builder, MachineInstr &
         MI.eraseFromParent();
         return;
       }
+      // Two 16-bit direct-page words: load the second into a free X, U or
+      // Y and compare it with the first in place (`ldx <a ; cmpx <b` sets
+      // the flags CMPD would), rather than staging it through a live D
+      // saved and restored round the compare.
+      if (Src1Imag && MIOpc != MC6809::Compare_i8_Reg && MC6809::Imag16RegClass.contains(Src2))
+        if (Register Transit = freeTransitIndex(MI, Register())) {
+          Builder.buildInstr(transitLoadDP(Transit)).addDef(Transit, RegState::Implicit).addReg(Src2);
+          Builder.buildInstr(PickCmpD(Transit)).addReg(Src1);
+          MI.eraseFromParent();
+          return;
+        }
       // Src1 is imaginary or a real register distinct from Src2's
       // staging register. Stage Src2 (preserving the staging register
       // -- it is not a declared def of the compare and may be live),

@@ -48,14 +48,12 @@ body: |
     RTSr implicit $ad, implicit $aw
 ...
 
-# Negative: both operands in the direct page. One is staged through D,
-# which is live, so D is saved round the compare -- once.
+# Both operands in the direct page, D live: one is loaded into a free
+# index register and compared with the other in place, nothing saved.
 # CHECK-LABEL: name: both_direct_page
-# CHECK:      PSHSs
 # CHECK-NOT:  PSHSs
-# CHECK:      LDDd $rs
-# CHECK:      CMPDd $rs
-# CHECK:      $ad = PULSs
+# CHECK:      LDXd $rs1
+# CHECK-NEXT: CMPXd $rs0
 # CHECK-NOT:  PULSs
 # CHECK:      Bbc_OnlyZ
 ---
@@ -72,4 +70,30 @@ body: |
   bb.2:
     liveins: $ad
     RTSr implicit $ad
+...
+
+# Negative: no index register is free either. One operand is staged
+# through D, which is live, so D is saved round the compare -- once.
+# CHECK-LABEL: name: nothing_free
+# CHECK:      PSHSs
+# CHECK-NOT:  PSHSs
+# CHECK:      LDDd $rs1
+# CHECK:      CMPDd $rs0
+# CHECK:      $ad = PULSs
+# CHECK-NOT:  PULSs
+# CHECK:      Bbc_OnlyZ
+---
+name: nothing_free
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ad, $ix, $iy, $su, $rs0, $rs1
+    CompareBranch_i16_Reg 7, $rs1, $rs0, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+  bb.1:
+    liveins: $ad, $ix, $iy, $su
+    RTSr implicit $ad, implicit $ix, implicit $iy, implicit $su
+  bb.2:
+    liveins: $ad, $ix, $iy, $su
+    RTSr implicit $ad, implicit $ix, implicit $iy, implicit $su
 ...
