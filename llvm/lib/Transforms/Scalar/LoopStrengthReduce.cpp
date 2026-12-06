@@ -127,6 +127,11 @@
 #include <utility>
 
 using namespace llvm;
+
+static cl::opt<bool> LSRBaselineMustMatch(
+    "lsr-baseline-must-match", cl::Hidden, cl::init(true),
+    cl::desc("Drop an unprofitable solution only when the baseline it was "
+             "judged against is the loop as it is"));
 using namespace SCEVPatternMatch;
 
 #define DEBUG_TYPE "loop-reduce"
@@ -1217,6 +1222,8 @@ public:
 
   bool isLess(const Cost &Other) const;
 
+  unsigned getInsns() const { return C.Insns; }
+
   void Lose();
 
 #ifndef NDEBUG
@@ -2194,6 +2201,15 @@ class LSRInstance {
   /// The cost of the current SCEV, the best solution by LSR will be dropped if
   /// the solution is not profitable.
   Cost BaselineCost;
+
+  /// Whether the baseline cost describes the loop as it is: every recurrence
+  /// of this loop it counts as a register is an existing phi. A recurrence
+  /// the IR computes afresh each iteration (an address `base + i`) is rated
+  /// as if it were a stepped register, so the baseline's register count is
+  /// then that of code the loop does not have, and dropping a solution for
+  /// it keeps worse code than either. A solution that takes more
+  /// instructions than the baseline is dropped all the same.
+  bool BaselineMatchesIR = true;
 
   /// Interesting use types, to facilitate truncation reuse.
   SmallSetVector<Type *, 4> Types;
@@ -3686,6 +3702,28 @@ void LSRInstance::CollectFixupsAndInitialFormulae() {
       F.initialMatch(S, L, SE);
       BaselineCost.RateFormula(F, Regs, VisitedRegs, LU,
                                HardwareLoopProfitable);
+      // A recurrence that is an existing phi plus a constant, or its
+      // negation plus one (an exit test counting the other way, an access at
+      // an offset), costs the loop nothing to form.
+      auto IsComputedRecurrence = [&](const SCEV *Reg) {
+        const auto *AR = dyn_cast<SCEVAddRecExpr>(Reg);
+        if (!AR || AR->getLoop() != L)
+          return false;
+        for (PHINode &PN : L->getHeader()->phis()) {
+          if (!SE.isSCEVable(PN.getType()) || SE.getEffectiveSCEVType(PN.getType()) != SE.getEffectiveSCEVType(AR->getType()))
+            continue;
+          const SCEV *P = SE.getSCEV(&PN);
+          const SCEV *Diff = SE.getMinusSCEV(AR, P);
+          if (Diff && !isa<SCEVCouldNotCompute>(Diff) && isa<SCEVConstant>(Diff))
+            return false;
+          if (!AR->getType()->isPointerTy() && !P->getType()->isPointerTy() && isa<SCEVConstant>(SE.getAddExpr(AR, P)))
+            return false;
+        }
+        return true;
+      };
+      if (any_of(F.BaseRegs, IsComputedRecurrence) ||
+          (F.ScaledReg && IsComputedRecurrence(F.ScaledReg)))
+        BaselineMatchesIR = false;
       VisitedLSRUse.insert(LUIdx);
     }
 
@@ -5792,7 +5830,12 @@ void LSRInstance::Solve(SmallVectorImpl<const Formula *> &Solution) const {
       Opts.lsr_drop_solution, TTI.shouldDropLSRSolutionIfLessProfitable());
 
   if (BaselineCost.isLess(SolutionCost)) {
-    if (!EnableDropUnprofitableSolution)
+    if (EnableDropUnprofitableSolution && LSRBaselineMustMatch && !BaselineMatchesIR && SolutionCost.getInsns() <= BaselineCost.getInsns())
+      LLVM_DEBUG(dbgs() << "Baseline is more profitable than chosen "
+                           "solution, but it rates recurrences the loop "
+                           "computes afresh as registers: keeping the "
+                           "solution.\n");
+    else if (!EnableDropUnprofitableSolution)
       LLVM_DEBUG(
           dbgs() << "Baseline is more profitable than chosen solution, "
                     "add option 'lsr-drop-solution' to drop LSR solution.\n");

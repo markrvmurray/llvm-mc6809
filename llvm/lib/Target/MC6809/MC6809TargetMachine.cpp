@@ -62,6 +62,8 @@
 
 using namespace llvm;
 
+cl::opt<bool> llvm::MC6809LSRCostModel("mc6809-lsr-cost-model", cl::init(true), cl::Hidden, cl::desc("Weigh the loop strength reducer's solutions for the 6809's four 16-bit registers and its lack of a register-plus-word address"));
+
 static cl::opt<bool> EnableIndexIV("mc6809-enable-index-iv", cl::init(true), cl::Hidden,
                                    cl::desc("Run the 8-bit index induction-variable rewrite in the IR "
                                             "loop pipeline"));

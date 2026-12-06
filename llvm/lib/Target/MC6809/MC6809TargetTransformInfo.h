@@ -24,6 +24,8 @@
 
 namespace llvm {
 
+extern cl::opt<bool> MC6809LSRCostModel;
+
 class MC6809TTIImpl : public BasicTTIImplBase<MC6809TTIImpl> {
   typedef BasicTTIImplBase<MC6809TTIImpl> BaseT;
   typedef TargetTransformInfo TTI;
@@ -45,6 +47,31 @@ public:
   /// than what it started with (`while (*p) p++` rewritten as `p[i]` needs a
   /// second register), keep the original.
   bool shouldDropLSRSolutionIfLessProfitable() const override { return true; }
+
+  /// An address that is a register plus a 16-bit index has no mode (see
+  /// isLegalAddressingMode): it is computed with `leax d,x` through D every
+  /// time, and D is where a loop's bytes are, saved round it. While a loop's
+  /// values fit in the four 16-bit registers (D, X, Y, U), such a base add
+  /// costs as much as the register a pointer induction variable would take
+  /// instead (`sta ,x+`), and of two solutions that cost the same, the one
+  /// with fewer adds is taken. Beyond four, a further register is a value
+  /// kept in memory and stepped there, which costs no less than the add, so
+  /// only registers count.
+  static unsigned lsrWeight(const TTI::LSRCost &C) {
+    const unsigned Regs = 4;
+    return std::max(C.NumRegs, std::min(C.NumRegs + C.NumBaseAdds, Regs));
+  }
+  bool isLSRCostLess(const TTI::LSRCost &C1, const TTI::LSRCost &C2) const override {
+    if (!MC6809LSRCostModel)
+      return BaseT::isLSRCostLess(C1, C2);
+    // Over four registers, every further value stepped round the loop is
+    // stepped in memory: fewer steps first, then fewer adds.
+    if (std::max(C1.NumRegs, C2.NumRegs) > 4)
+      return std::make_tuple(lsrWeight(C1), C1.AddRecCost, C1.NumBaseAdds, C1.NumRegs, C1.NumIVMuls, C1.ScaleCost, C1.ImmCost, C1.SetupCost) <
+             std::make_tuple(lsrWeight(C2), C2.AddRecCost, C2.NumBaseAdds, C2.NumRegs, C2.NumIVMuls, C2.ScaleCost, C2.ImmCost, C2.SetupCost);
+    return std::make_tuple(lsrWeight(C1), C1.NumBaseAdds, C1.NumRegs, C1.AddRecCost, C1.NumIVMuls, C1.ScaleCost, C1.ImmCost, C1.SetupCost) <
+           std::make_tuple(lsrWeight(C2), C2.NumBaseAdds, C2.NumRegs, C2.AddRecCost, C2.NumIVMuls, C2.ScaleCost, C2.ImmCost, C2.SetupCost);
+  }
 
   /// There are no vector registers. Saying so stops the SLP and loop
   /// vectorizers and VectorCombine from forming vector operations, which the
