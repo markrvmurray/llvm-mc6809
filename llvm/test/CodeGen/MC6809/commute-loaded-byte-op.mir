@@ -1,0 +1,76 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-copy-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# A byte loaded into one accumulator and combined at once with the other,
+# which dies there, has no register-to-register form on the 6809 (`lda m ;
+# pshs b ; ora ,s+`). The operation commutes: the other register takes the
+# byte from memory and the result moves across, or is stored from there.
+
+# CHECK-LABEL: name: or_then_store
+# CHECK:      $ab = OR_i8_Mem killed $ab, $ss, 2
+# CHECK-NEXT: Store_i8_Mem killed $ab, $ss, 2
+# CHECK-NOT:  Load_i8_Mem
+---
+name: or_then_store
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 4 }
+body: |
+  bb.0:
+    liveins: $ab
+    $aa = Load_i8_Mem $ss, 2, implicit-def $nz, implicit-def $v :: (load (s8) from %stack.0)
+    $aa = OR_i8_Reg killed $aa, killed $ab, implicit-def dead $nz, implicit-def dead $v
+    Store_i8_Mem killed $aa, $ss, 2, implicit-def $nz, implicit-def $v :: (store (s8) into %stack.0)
+    RTSr
+...
+
+# The result stays in A: moved there from B.
+# CHECK-LABEL: name: add_then_use
+# CHECK:      $aa = Add_i8_Mem killed $aa, $ss, 1
+# CHECK-NEXT: $ab = COPY killed $aa
+# CHECK-NEXT: RTSr implicit $ab
+---
+name: add_then_use
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 4 }
+body: |
+  bb.0:
+    liveins: $aa
+    $ab = Load_i8_Mem $ss, 1, implicit-def $nz, implicit-def $v :: (load (s8) from %stack.0)
+    $ab = Add_i8_Reg killed $ab, killed $aa, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    RTSr implicit $ab
+...
+
+# Negative: the other register is still live after the operation.
+# CHECK-LABEL: name: other_live
+# CHECK:      $aa = Load_i8_Mem
+# CHECK-NEXT: $aa = OR_i8_Reg
+---
+name: other_live
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 4 }
+body: |
+  bb.0:
+    liveins: $ab
+    $aa = Load_i8_Mem $ss, 2, implicit-def $nz, implicit-def $v :: (load (s8) from %stack.0)
+    $aa = OR_i8_Reg killed $aa, $ab, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $aa, implicit $ab
+...
+
+# Negative: a subtract does not commute.
+# CHECK-LABEL: name: sub_kept
+# CHECK:      $aa = Load_i8_Mem
+# CHECK-NEXT: $aa = Sub_i8_RegA
+---
+name: sub_kept
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 4 }
+body: |
+  bb.0:
+    liveins: $ab
+    $aa = Load_i8_Mem $ss, 2, implicit-def $nz, implicit-def $v :: (load (s8) from %stack.0)
+    $aa = Sub_i8_RegA killed $aa, killed $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    RTSr implicit $aa
+...

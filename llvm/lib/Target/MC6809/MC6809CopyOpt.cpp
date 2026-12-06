@@ -40,6 +40,7 @@
 #include "llvm/CodeGen/MachineMemOperand.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
+#include "llvm/Support/CommandLine.h"
 
 #define DEBUG_TYPE "mc6809-copy-opt"
 
@@ -104,9 +105,140 @@ template <typename AcceptDefT> static bool findReachingDefs(MachineInstr &MI, Sm
   return true;
 }
 
+static cl::opt<bool> EnableCommuteLoadedByteOps("mc6809-commute-loaded-byte-ops", cl::init(true), cl::Hidden, cl::desc("Do a byte operation on a just-loaded byte in the other accumulator (6809)"));
+
+// The memory form of a commutative byte operation on A and B.
+static unsigned commutedMemForm(unsigned Opc) {
+  switch (Opc) {
+  case MC6809::Add_i8_Reg:
+  case MC6809::Add_i8_RegA:
+    return MC6809::Add_i8_Mem;
+  case MC6809::AddSetCarry_i8_Reg:
+  case MC6809::AddSetCarry_i8_RegA:
+    return MC6809::AddSetCarry_i8_Mem;
+  case MC6809::AddSetOverflow_i8_Reg:
+  case MC6809::AddSetOverflow_i8_RegA:
+    return MC6809::AddSetOverflow_i8_Mem;
+  case MC6809::AddSetCarryUse_i8_Reg:
+  case MC6809::AddSetCarryUse_i8_RegA:
+    return MC6809::AddSetCarryUse_i8_Mem;
+  case MC6809::AddSetOverflowUse_i8_Reg:
+  case MC6809::AddSetOverflowUse_i8_RegA:
+    return MC6809::AddSetOverflowUse_i8_Mem;
+  case MC6809::AND_i8_Reg:
+    return MC6809::AND_i8_Mem;
+  case MC6809::OR_i8_Reg:
+    return MC6809::OR_i8_Mem;
+  case MC6809::XOR_i8_Reg:
+    return MC6809::XOR_i8_Mem;
+  default:
+    return 0;
+  }
+}
+
+// A byte loaded into one accumulator and at once combined with the other,
+// which dies there:
+//
+//     R1 = Load_i8_Mem m ; R1 = OP R1, R2
+//
+// has no register-to-register form on the 6809: it is `ldb m ; pshs a ;
+// orb ,s+`. The operation commutes, so the other register can take the
+// byte from memory itself, and the result move across:
+//
+//     R2 = OP_Mem R2, m ; R1 = COPY R2        (`ora m ; tfr a,b`)
+//
+// or, where the result is only stored, be stored from R2 (`ora m ; sta`).
+static bool commuteLoadedByteOps(MachineBasicBlock &MBB, const TargetInstrInfo &TII, const TargetRegisterInfo &TRI) {
+  struct Cand {
+    MachineInstr *Ld, *Op, *Store;
+    Register R1, R2;
+    unsigned MemOpc;
+  };
+  SmallVector<Cand, 8> Cands;
+  auto NextReal = [](MachineInstr *MI) {
+    MI = MI->getNextNode();
+    while (MI && MI->isDebugInstr())
+      MI = MI->getNextNode();
+    return MI;
+  };
+  for (MachineInstr &Ld : MBB) {
+    if (Ld.getOpcode() != MC6809::Load_i8_Mem || !Ld.hasOneMemOperand())
+      continue;
+    Register R1 = Ld.getOperand(0).getReg();
+    if (R1 != MC6809::AA && R1 != MC6809::AB)
+      continue;
+    MachineInstr *Op = NextReal(&Ld);
+    if (!Op)
+      continue;
+    unsigned MemOpc = commutedMemForm(Op->getOpcode());
+    if (!MemOpc || Op->getOperand(0).getReg() != R1 || Op->getOperand(1).getReg() != R1 || !Op->getOperand(2).isReg())
+      continue;
+    Register R2 = Op->getOperand(2).getReg();
+    if ((R2 != MC6809::AA && R2 != MC6809::AB) || R2 == R1)
+      continue;
+    MachineInstr *Store = NextReal(Op);
+    if (Store && (Store->getOpcode() != MC6809::Store_i8_Mem || Store->getOperand(0).getReg() != R1))
+      Store = nullptr;
+    Cands.push_back({&Ld, Op, Store, R1, R2, MemOpc});
+  }
+  if (Cands.empty())
+    return false;
+  // Liveness after each operation (and store), from the block's live-outs:
+  // kill flags are not to be trusted this late.
+  const MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
+  DenseSet<const MachineInstr *> OtherDeadAfter, ResultDeadAfterStore;
+  LivePhysRegs Live(TRI);
+  Live.addLiveOuts(MBB);
+  for (MachineInstr &MI : reverse(MBB)) {
+    for (const Cand &C : Cands) {
+      if (&MI == C.Op && Live.available(MRI, C.R2))
+        OtherDeadAfter.insert(C.Op);
+      if (&MI == C.Store && Live.available(MRI, C.R1))
+        ResultDeadAfterStore.insert(C.Op);
+    }
+    Live.stepBackward(MI);
+  }
+  bool Changed = false;
+  for (const Cand &C : Cands) {
+    if (!OtherDeadAfter.count(C.Op))
+      continue;
+    MachineInstr &Ld = *C.Ld, *Op = C.Op;
+    // The load's flags are overwritten by the operation's, which the memory
+    // form sets alike; nothing between reads them.
+    DebugLoc DL = Op->getDebugLoc();
+    MachineInstrBuilder New = BuildMI(MBB, Op->getIterator(), DL, TII.get(C.MemOpc), C.R2).addReg(C.R2, RegState::Kill).add(Ld.getOperand(1)).add(Ld.getOperand(2)).cloneMemRefs(Ld);
+    for (MachineOperand &MO : New->implicit_operands())
+      if (MO.isDef())
+        MO.setIsDead(Op->registerDefIsDead(MO.getReg(), nullptr));
+    // Carry the operation's own implicit operands across (a carry read, the
+    // phantom carry register an add-with-carry chain is tied by).
+    for (const MachineOperand &MO : Op->implicit_operands()) {
+      if (MO.isUse() && !New->readsRegister(MO.getReg(), nullptr))
+        New.addReg(MO.getReg(), RegState::Implicit | getKillRegState(MO.isKill()));
+      else if (MO.isDef() && !New->definesRegister(MO.getReg(), nullptr))
+        New.addReg(MO.getReg(), RegState::ImplicitDefine | getDeadRegState(MO.isDead()));
+    }
+    if (C.Store && ResultDeadAfterStore.count(Op)) {
+      C.Store->getOperand(0).setReg(C.R2);
+      C.Store->getOperand(0).setIsKill();
+    } else {
+      BuildMI(MBB, Op->getIterator(), DL, TII.get(TargetOpcode::COPY), C.R1).addReg(C.R2, RegState::Kill);
+    }
+    LLVM_DEBUG(dbgs() << "MC6809CopyOpt: commuted loaded byte op: " << *New);
+    Op->eraseFromParent();
+    Ld.eraseFromParent();
+    Changed = true;
+  }
+  return Changed;
+}
+
 bool MC6809CopyOpt::runOnMachineFunction(MachineFunction &MF) {
   const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
   bool Changed = false;
+
+  if (EnableCommuteLoadedByteOps && !MF.getSubtarget<MC6809Subtarget>().has6309())
+    for (MachineBasicBlock &MBB : MF)
+      Changed |= commuteLoadedByteOps(MBB, *MF.getSubtarget().getInstrInfo(), TRI);
 
   SmallVector<MachineInstr *, 16> ToDelete;
 
