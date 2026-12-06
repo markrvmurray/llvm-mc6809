@@ -155,6 +155,10 @@ static cl::opt<bool> EnableIndexPromotion("mc6809-enable-index-promotion", cl::i
                                           cl::desc("Re-class 16-bit accumulator values whose every use has an "
                                                    "index-register form into the index bank"));
 
+static cl::opt<bool> EnableLoopThirdIndex("mc6809-loop-third-index", cl::init(true), cl::Hidden,
+                                          cl::desc("Let a loop promote a value into a third index register (U) "
+                                                   "where the function can allocate it (6809)"));
+
 // The index-bank sibling of an accumulator-bank pseudo for a promoted value
 // in operand OpIdx. Returns 0 when the operand may not be promoted; appends
 // to Linked the other values that must be promoted along (a phi's inputs
@@ -304,6 +308,23 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
   // values and candidates referenced inside it; where that exceeds two,
   // the candidates of that loop stay in the accumulator bank (and drag
   // their linked values along through the fixed point below).
+  //
+  // A loop may count U as a third where the function can allocate it (U is
+  // reserved as the frame pointer, and on OS-9): the save of a third
+  // callee-saved register is paid once a call, where an accumulator value
+  // staged through the direct page pays on every pass, with D saved round
+  // it when D holds the loop's bytes (`timingsafe_memcmp`'s count beside
+  // its two pointers), and so may each of its blocks. A block outside any
+  // loop stays at two: there a third value is not paid for again and again.
+  // Not on the 6309, whose W is a second accumulator register: a count kept
+  // there costs nothing, and taking it into the index bank only crowds X,
+  // Y and U.
+  const BitVector Reserved = MF.getSubtarget().getRegisterInfo()->getReservedRegs(MF);
+  unsigned LoopIndexRegs = 0;
+  if (EnableLoopThirdIndex && !MF.getSubtarget<MC6809Subtarget>().has6309())
+    for (MCPhysReg R : MC6809::INDEX16RegClass)
+      if (!Reserved.test(R))
+        ++LoopIndexRegs;
   const unsigned IndexRegs = 2;
   bool Dropped = false;
   // Union-find over the function's values: a phi and its inputs, a copy's
@@ -366,12 +387,31 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
   // Regions to budget: every loop (its counter competes with the loop's
   // pointers for the whole trip) and every block (a straight-line stretch
   // holding three 16-bit values at once cannot keep them all in X and Y).
-  SmallVector<SmallVector<MachineBasicBlock *, 8>, 16> Regions;
-  for (MachineLoop *L : MLI.getLoopsInPreorder())
-    Regions.emplace_back(L->getBlocks().begin(), L->getBlocks().end());
+  //
+  // A candidate group used inside a loop is budgeted by that loop: a block
+  // outside it (the entry, setting up a count beside two pointers) does
+  // not count it again.
+  const unsigned LoopBudget = std::max(IndexRegs, LoopIndexRegs);
+  DenseSet<Register> LoopCandRoots;
   for (MachineBasicBlock &MBB : MF)
-    Regions.push_back({&MBB});
-  for (auto &Blocks : Regions) {
+    if (MLI.getLoopFor(&MBB))
+      for (MachineInstr &MI : MBB)
+        for (const MachineOperand &MO : MI.operands())
+          if (MO.isReg() && MO.getReg().isVirtual() && Cand.count(MO.getReg()))
+            LoopCandRoots.insert(Find(MO.getReg()));
+  struct Region {
+    SmallVector<MachineBasicBlock *, 8> Blocks;
+    unsigned Budget;
+    bool InLoop;
+  };
+  SmallVector<Region, 16> Regions;
+  for (MachineLoop *L : MLI.getLoopsInPreorder())
+    Regions.push_back({SmallVector<MachineBasicBlock *, 8>(L->getBlocks().begin(), L->getBlocks().end()), LoopBudget, true});
+  for (MachineBasicBlock &MBB : MF) {
+    bool InLoop = MLI.getLoopFor(&MBB);
+    Regions.push_back({{&MBB}, InLoop ? LoopBudget : IndexRegs, InLoop});
+  }
+  for (auto &[Blocks, Budget, InLoop] : Regions) {
     DenseSet<Register> IndexRoots, CandRoots, InRegion;
     for (MachineBasicBlock *MBB : Blocks)
       for (MachineInstr &MI : *MBB)
@@ -380,6 +420,8 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
             continue;
           Register R = MO.getReg();
           if (Cand.count(R)) {
+            if (!InLoop && LoopCandRoots.count(Find(R)))
+              continue;
             InRegion.insert(R);
             CandRoots.insert(Find(R));
             continue;
@@ -396,7 +438,7 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
     for (Register R : CandRoots)
       if (!IndexRoots.count(R))
         ++Extra;
-    if (IndexRoots.size() + Extra > IndexRegs) {
+    if (IndexRoots.size() + Extra > Budget) {
       LLVM_DEBUG(dbgs() << "promote: region with " << IndexRoots.size() << " index values and " << Extra << " candidate groups -- keeping candidates in the accumulator\n");
       for (Register R : InRegion)
         Cand.erase(R);
