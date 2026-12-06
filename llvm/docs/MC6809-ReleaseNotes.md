@@ -147,6 +147,26 @@ tag with no section here is not published.
   `*a += *b` on 32 bits is `ldd 2,x ; addd <__rs1 ; std 2,x ; ldd ,x ; adcb
   <__rs0lo ; adca <__rs0hi ; std ,x`, 14 instructions for 29 and no stack
   frame. The 6809 C library at `-Os` is 1,157 bytes smaller for it.
+* **An unsigned compare's value without a branch.** `a < b` used as a
+  value, or as a mask in `x | -(a < b)`, was built by branching on the
+  compare. It now comes from the carry the compare leaves: `cmpb ,s+ ; ldb
+  #0 ; sbcb #0` is 0 or -1. Flags and masks carried round a loop that fit
+  in a byte are kept in bytes and widened once after it. So
+  `timingsafe_memcmp` no longer branches on the bytes it compares, and
+  takes the same time whatever they hold, as its name promises; at `-Os`
+  it is 96 bytes where it was 149.
+* **`&&` and `||` branch on each compare.** A branch or a choice of value
+  on `p >= lo && p < hi` built a 0 or 1 from the first compare and tested
+  it; it now branches on each compare in turn. The C library is 0.3-0.6%
+  smaller at every optimised level.
+* **Compares with the direct page save nothing.** A compare and branch of
+  D or W against a direct-page register (`cmpd <__rs0`) was wrapped in a
+  push and pull of D, which it does not touch, and two direct-page words
+  were compared through a saved D (`pshs d ; ldd <__rs0 ; cmpd <__rs1 ;
+  puls d`); they are now compared through a free index register (`ldx
+  <__rs0 ; cmpx <__rs1`). A loop bounded by a direct-page register no longer
+  pays 11-14 cycles a pass for it: `test-malloc-stress` is 19% faster on
+  the 6309, and `memset_probe` 20% faster at `-Og`.
 
 Measured over every level of the bench against 1.1.0, on the tests whose
 source has not changed since (about 150 a level): on the 6809 the test
