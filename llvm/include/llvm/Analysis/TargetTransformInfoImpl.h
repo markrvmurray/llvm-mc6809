@@ -346,6 +346,11 @@ public:
                     C2.ScaleCost, C2.ImmCost, C2.SetupCost);
   }
 
+  virtual bool isLSRFormulaCostLess(const TTI::LSRCost &C1,
+                                    const TTI::LSRCost &C2) const {
+    return isLSRCostLess(C1, C2);
+  }
+
   virtual bool isNumRegsMajorCostOfLSR() const { return true; }
 
   virtual bool shouldDropLSRSolutionIfLessProfitable() const { return false; }

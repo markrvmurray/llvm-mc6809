@@ -1249,6 +1249,9 @@ public:
   void print(raw_ostream &OS) const;
   void dump() const;
 
+  /// Choose the lower cost of two formulas each rated alone for one use.
+  bool isLessAlone(const Cost &Other) const;
+
 private:
   void RateRegister(const Formula &F, const SCEV *Reg,
                     SmallPtrSetImpl<const SCEV *> &Regs, const LSRUse &LU,
@@ -1640,6 +1643,12 @@ bool Cost::isLess(const Cost &Other) const {
   if (Opts->lsr_insns_cost == BoolOrDefault::True && C.Insns != Other.C.Insns)
     return C.Insns < Other.C.Insns;
   return TTI->isLSRCostLess(C, Other.C);
+}
+
+bool Cost::isLessAlone(const Cost &Other) const {
+  if (Opts->lsr_insns_cost == BoolOrDefault::True && C.Insns != Other.C.Insns)
+    return C.Insns < Other.C.Insns;
+  return TTI->isLSRFormulaCostLess(C, Other.C);
 }
 
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
@@ -5067,7 +5076,7 @@ void LSRInstance::FilterOutUndesirableDedicatedRegisters() {
         Regs.clear();
         CostBest.RateFormula(Best, Regs, VisitedRegs, LU,
                              HardwareLoopProfitable);
-        if (CostF.isLess(CostBest))
+        if (CostF.isLessAlone(CostBest))
           std::swap(F, Best);
         LLVM_DEBUG(dbgs() << "  Filtering out formula "; F.print(dbgs());
                    dbgs() << "\n"
@@ -5337,7 +5346,7 @@ void LSRInstance::NarrowSearchSpaceByFilterFormulaWithSameScaledReg() {
       CostFA.RateFormula(FA, Regs, VisitedRegs, LU, HardwareLoopProfitable);
       Regs.clear();
       CostFB.RateFormula(FB, Regs, VisitedRegs, LU, HardwareLoopProfitable);
-      return CostFA.isLess(CostFB);
+      return CostFA.isLessAlone(CostFB);
     };
 
     bool Any = false;

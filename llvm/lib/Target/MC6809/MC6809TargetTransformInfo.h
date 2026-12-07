@@ -25,6 +25,7 @@
 namespace llvm {
 
 extern cl::opt<bool> MC6809LSRCostModel;
+extern cl::opt<bool> MC6809LSRFormulaRegsFirst;
 
 class MC6809TTIImpl : public BasicTTIImplBase<MC6809TTIImpl> {
   typedef BasicTTIImplBase<MC6809TTIImpl> BaseT;
@@ -75,6 +76,18 @@ public:
              std::make_tuple(lsrWeight(C2), C2.AddRecCost, C2.NumBaseAdds, C2.NumRegs, C2.NumIVMuls, C2.ScaleCost, C2.ImmCost, C2.SetupCost);
     return std::make_tuple(lsrWeight(C1), C1.NumBaseAdds, C1.NumRegs, C1.AddRecCost, C1.NumIVMuls, C1.ScaleCost, C1.ImmCost, C1.SetupCost) <
            std::make_tuple(lsrWeight(C2), C2.NumBaseAdds, C2.NumRegs, C2.AddRecCost, C2.NumIVMuls, C2.ScaleCost, C2.ImmCost, C2.SetupCost);
+  }
+  /// A formula rated alone never holds more than four registers, so under
+  /// isLSRCostLess a register it adds looks no dearer than an add it saves.
+  /// Whether that trade pays depends on the loop's total: past four, the
+  /// register is a value stepped in memory. Deleting a formula is for good,
+  /// so judge the pair as though the loop were full, which is the order
+  /// isLSRCostLess uses there: registers, then steps, then adds.
+  bool isLSRFormulaCostLess(const TTI::LSRCost &C1, const TTI::LSRCost &C2) const override {
+    if (!MC6809LSRCostModel || !MC6809LSRFormulaRegsFirst)
+      return isLSRCostLess(C1, C2);
+    return std::make_tuple(C1.NumRegs, C1.AddRecCost, C1.NumBaseAdds, C1.NumIVMuls, C1.ScaleCost, C1.ImmCost, C1.SetupCost) <
+           std::make_tuple(C2.NumRegs, C2.AddRecCost, C2.NumBaseAdds, C2.NumIVMuls, C2.ScaleCost, C2.ImmCost, C2.SetupCost);
   }
 
   /// There are no vector registers. Saying so stops the SLP and loop

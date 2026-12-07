@@ -912,6 +912,15 @@ public:
   LLVM_ABI bool isLSRCostLess(const TargetTransformInfo::LSRCost &C1,
                               const TargetTransformInfo::LSRCost &C2) const;
 
+  /// Return true if the LSR cost of formula C1, rated alone for one use, is
+  /// lower than that of C2. LSR uses this to delete one of two formulas for
+  /// good, before it knows how many registers the loop as a whole will need.
+  /// A target whose isLSRCostLess weighs a register differently depending on
+  /// that total overrides this; the default is isLSRCostLess.
+  LLVM_ABI bool
+  isLSRFormulaCostLess(const TargetTransformInfo::LSRCost &C1,
+                       const TargetTransformInfo::LSRCost &C2) const;
+
   /// Return true if LSR major cost is number of registers. Targets which
   /// implement their own isLSRCostLess and unset number of registers as major
   /// cost should return false, otherwise return true.

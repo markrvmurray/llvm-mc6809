@@ -464,6 +464,11 @@ bool TargetTransformInfo::isLSRCostLess(const LSRCost &C1,
   return TTIImpl->isLSRCostLess(C1, C2);
 }
 
+bool TargetTransformInfo::isLSRFormulaCostLess(const LSRCost &C1,
+                                               const LSRCost &C2) const {
+  return TTIImpl->isLSRFormulaCostLess(C1, C2);
+}
+
 bool TargetTransformInfo::isNumRegsMajorCostOfLSR() const {
   return TTIImpl->isNumRegsMajorCostOfLSR();
 }
