@@ -159,6 +159,10 @@ static cl::opt<bool> EnableLoopThirdIndex("mc6809-loop-third-index", cl::init(tr
                                           cl::desc("Let a loop promote a value into a third index register (U) "
                                                    "where the function can allocate it (6809)"));
 
+static cl::opt<bool> EnablePromoteAcrossLoopEdge("mc6809-promote-across-loop-edge", cl::init(true), cl::Hidden,
+                                                 cl::desc("Let a phi on an edge into or out of a loop join a promoted "
+                                                          "value to one left in the accumulator bank"));
+
 // The index-bank sibling of an accumulator-bank pseudo for a promoted value
 // in operand OpIdx. Returns 0 when the operand may not be promoted; appends
 // to Linked the other values that must be promoted along (a phi's inputs
@@ -167,17 +171,45 @@ static cl::opt<bool> EnableLoopThirdIndex("mc6809-loop-third-index", cl::init(tr
 static constexpr unsigned KeepOpcode = ~0u;
 } // namespace
 
-static unsigned indexSibling(const MachineInstr &MI, unsigned OpIdx, const MachineRegisterInfo &MRI, SmallVectorImpl<Register> &Linked, bool &Rebuild) {
+// A phi joins its result to an input along an edge inside one loop. On an
+// edge into or out of a loop the two may sit in different banks: phi
+// elimination puts the copy between them (a `tfr`) on that edge, where it
+// runs once a visit to the loop, and splits an exit edge to keep it out of
+// the loop. So a count worked out in the accumulator bank (`n = end - p`)
+// may still be stepped in an index register in the loop that follows.
+//
+// Only where the loop is short of accumulator registers: one for its byte
+// work, one for each 16-bit value it carries in the accumulator bank, more
+// than D (and W on the 6309) hold. Otherwise the value is as well kept
+// where it is, and the copy and an index register saved round the function
+// are paid for nothing (`memrchr` on the 6309: its count in W, beside the
+// byte in B).
+static unsigned indexSibling(const MachineInstr &MI, unsigned OpIdx, const MachineRegisterInfo &MRI, SmallVectorImpl<Register> &Linked, bool &Rebuild,
+                             const MachineLoopInfo *MLI, const SmallPtrSetImpl<const MachineLoop *> *ShortLoops) {
   Rebuild = false;
   unsigned Opc = MI.getOpcode();
   switch (Opc) {
   // Phis and copies keep their opcode (PHI's opcode number is 0, so a
   // sentinel stands for "unchanged").
-  case TargetOpcode::PHI:
-    for (unsigned I = 1; I < MI.getNumOperands(); I += 2)
-      Linked.push_back(MI.getOperand(I).getReg());
-    Linked.push_back(MI.getOperand(0).getReg());
+  case TargetOpcode::PHI: {
+    // Only the side within the loop may leave the other behind: the result
+    // of a phi on the way in, an input on the way out. A value outside the
+    // loop promoted alone would cost the loop a copy each pass.
+    auto Within = [](const MachineLoop *A, const MachineLoop *B) { return A && A != B && (!B || B->contains(A)); };
+    auto LoopOf = [&](const MachineBasicBlock *MBB) { return MLI ? MLI->getLoopFor(MBB) : nullptr; };
+    const MachineLoop *PhiLoop = LoopOf(MI.getParent());
+    auto Crosses = [&](const MachineLoop *Inner, const MachineLoop *Outer) {
+      return EnablePromoteAcrossLoopEdge && Within(Inner, Outer) && ShortLoops && ShortLoops->count(Inner);
+    };
+    if (OpIdx == 0) {
+      for (unsigned I = 1; I < MI.getNumOperands(); I += 2)
+        if (!Crosses(PhiLoop, LoopOf(MI.getOperand(I + 1).getMBB())))
+          Linked.push_back(MI.getOperand(I).getReg());
+    } else if (!Crosses(LoopOf(MI.getOperand(OpIdx + 1).getMBB()), PhiLoop)) {
+      Linked.push_back(MI.getOperand(0).getReg());
+    }
     return KeepOpcode;
+  }
   case TargetOpcode::COPY: {
     Register Other = MI.getOperand(OpIdx == 0 ? 1 : 0).getReg();
     if (Other.isPhysical())
@@ -243,6 +275,31 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
   MachineRegisterInfo &MRI = MF.getRegInfo();
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
 
+  // Loops short of accumulator registers (see indexSibling).
+  SmallPtrSet<const MachineLoop *, 8> ShortLoops;
+  {
+    const bool Has6309 = MF.getSubtarget<MC6809Subtarget>().has6309();
+    const BitVector Reserved = MF.getSubtarget().getRegisterInfo()->getReservedRegs(MF);
+    unsigned AccRegs = !Reserved.test(MC6809::AD);
+    if (Has6309 && !Reserved.test(MC6809::AW))
+      ++AccRegs;
+    for (const MachineLoop *L : MLI.getLoopsInPreorder()) {
+      unsigned Carried = 0;
+      for (const MachineInstr &Phi : L->getHeader()->phis())
+        if (const TargetRegisterClass *RC = MRI.getRegClassOrNull(Phi.getOperand(0).getReg()))
+          if (MC6809::ACC16RegClass.hasSubClassEq(RC))
+            ++Carried;
+      bool Bytes = false;
+      for (const MachineBasicBlock *MBB : L->getBlocks())
+        for (const MachineInstr &MI : *MBB)
+          for (const MachineOperand &MO : MI.defs())
+            if (MO.isReg() && MO.getReg().isVirtual())
+              if (const TargetRegisterClass *RC = MRI.getRegClassOrNull(MO.getReg()))
+                Bytes |= MC6809::ACC8RegClass.hasSubClassEq(RC);
+      if (Carried + Bytes > AccRegs)
+        ShortLoops.insert(L);
+    }
+  }
   // Candidates: 16-bit accumulator-class virtual registers used whole.
   DenseSet<Register> Cand;
   for (unsigned I = 0, E = MRI.getNumVirtRegs(); I != E; ++I) {
@@ -273,7 +330,7 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
         const MachineInstr &MI = *MO.getParent();
         SmallVector<Register, 4> Linked;
         bool Rebuild;
-        if (!indexSibling(MI, MO.getOperandNo(), MRI, Linked, Rebuild)) {
+        if (!indexSibling(MI, MO.getOperandNo(), MRI, Linked, Rebuild, &MLI, &ShortLoops)) {
           LLVM_DEBUG(dbgs() << "promote: " << printReg(R) << " blocked by " << MI);
           Ok = false;
           break;
@@ -357,11 +414,13 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
         // Inputs defined in one and the same block are live at once (a
         // lowered select): they cannot share a register, so they are not
         // one value here even though the phi joins them.
+        // One input arriving from several predecessors is one value.
         SmallDenseSet<MachineBasicBlock *, 4> DefBlocks;
+        SmallDenseSet<Register, 4> Seen;
         bool Clash = false;
         for (unsigned I = 1; I < MI.getNumOperands(); I += 2) {
           Register In = MI.getOperand(I).getReg();
-          if (!In.isVirtual())
+          if (!In.isVirtual() || !Seen.insert(In).second)
             continue;
           if (MachineInstr *Def = MRI.getVRegDef(In))
             if (!DefBlocks.insert(Def->getParent()).second)
@@ -435,8 +494,15 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
     const MachineLoop *Loop;
   };
   SmallVector<Region, 16> Regions;
-  for (MachineLoop *L : MLI.getLoopsInPreorder())
-    Regions.push_back({SmallVector<MachineBasicBlock *, 8>(L->getBlocks().begin(), L->getBlocks().end()), LoopBudget, true, L});
+  // A loop's own blocks: a loop within it is a region of its own, and
+  // what is live across that inner loop is budgeted there.
+  for (MachineLoop *L : MLI.getLoopsInPreorder()) {
+    SmallVector<MachineBasicBlock *, 8> Own;
+    for (MachineBasicBlock *MBB : L->getBlocks())
+      if (MLI.getLoopFor(MBB) == L)
+        Own.push_back(MBB);
+    Regions.push_back({Own, LoopBudget, true, L});
+  }
   for (MachineBasicBlock &MBB : MF) {
     bool InLoop = MLI.getLoopFor(&MBB);
     Regions.push_back({{&MBB}, InLoop ? LoopBudget : IndexRegs, InLoop, nullptr});
@@ -447,7 +513,18 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
   // instead (`ref_move`: a count kept for its second loop cost the first
   // loop a reloaded pointer each pass). Where a loop would take a third
   // index register, such values count against it. One only kept for after
-  // the loop is spilled round it, once.
+  // the loop is spilled round it, once; so is one used only by loops
+  // around it, once a pass of theirs (`__findenv`: the walk over the
+  // environment's pointers, beside strncmp's count within it), and one
+  // used by a loop beside a loop around it, once round that. The other
+  // loop is one beside this one, under the same parent loop, or a loop
+  // within such a one.
+  auto InSiblingLoop = [&](const MachineInstr &U, const MachineLoop *L) {
+    const MachineLoop *M = MLI.getLoopFor(U.getParent());
+    while (M && M->getParentLoop() != L->getParentLoop())
+      M = M->getParentLoop();
+    return M && M != L;
+  };
   SmallVector<Register, 32> IndexVals;
   if (LoopBudget > IndexRegs)
     for (unsigned I = 0, E = MRI.getNumVirtRegs(); I != E; ++I) {
@@ -464,7 +541,9 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
     DenseSet<Register> IndexRoots, CandRoots, InRegion;
     if (Loop && Budget > IndexRegs)
       for (Register R : IndexVals)
-        if (none_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return Loop->contains(U.getParent()); }) && LiveInto(R, Loop->getHeader())) {
+        if (none_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return Loop->contains(U.getParent()); }) &&
+            any_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return InSiblingLoop(U, Loop); }) &&
+            LiveInto(R, Loop->getHeader())) {
           if (Cand.count(R)) {
             InRegion.insert(R);
             CandRoots.insert(Find(R));
@@ -498,7 +577,21 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
       if (!IndexRoots.count(R))
         ++Extra;
     if (IndexRoots.size() + Extra > Budget) {
-      LLVM_DEBUG(dbgs() << "promote: region with " << IndexRoots.size() << " index values and " << Extra << " candidate groups -- keeping candidates in the accumulator\n");
+      LLVM_DEBUG({
+        dbgs() << "promote: region ";
+        if (Loop)
+          dbgs() << "loop " << printMBBReference(*Loop->getHeader()) << " depth " << Loop->getLoopDepth();
+        else
+          dbgs() << printMBBReference(*Blocks.front());
+        dbgs() << " in " << MF.getName() << " with " << IndexRoots.size() << " index values and " << Extra << " candidate groups -- keeping candidates in the accumulator:";
+        for (Register R : IndexRoots)
+          dbgs() << " " << printReg(R);
+        dbgs() << " |";
+        for (Register R : CandRoots)
+          if (!IndexRoots.count(R))
+            dbgs() << " " << printReg(R);
+        dbgs() << "\n";
+      });
       for (Register R : InRegion)
         Cand.erase(R);
       Dropped = true;
@@ -514,7 +607,7 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
         for (const MachineOperand &MO : MRI.reg_nodbg_operands(R)) {
           SmallVector<Register, 4> Linked;
           bool Rebuild;
-          if (!indexSibling(*MO.getParent(), MO.getOperandNo(), MRI, Linked, Rebuild)) {
+          if (!indexSibling(*MO.getParent(), MO.getOperandNo(), MRI, Linked, Rebuild, &MLI, &ShortLoops)) {
             Ok = false;
             break;
           }
@@ -565,7 +658,7 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
       }
     SmallVector<Register, 4> Linked;
     bool Rebuild;
-    unsigned NewOpc = indexSibling(MI, OpIdx, MRI, Linked, Rebuild);
+    unsigned NewOpc = indexSibling(MI, OpIdx, MRI, Linked, Rebuild, &MLI, &ShortLoops);
     assert(NewOpc && "promoted value in an instruction without a sibling");
     if (!Rebuild) {
       MI.setDesc(TII.get(NewOpc));

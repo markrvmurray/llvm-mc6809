@@ -97,75 +97,72 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ;
 ; MC6809-O1-LABEL: loop:
 ; MC6809-O1:       ; %bb.0: ; %entry
-; MC6809-O1-NEXT:    pshs u
+; MC6809-O1-NEXT:    pshs u,y
 ; MC6809-O1-NEXT:    tfr s,u
-; MC6809-O1-NEXT:    clr <__rs0hi
-; MC6809-O1-NEXT:    clr <__rs0lo
+; MC6809-O1-NEXT:    ldy #0
+; MC6809-O1-NEXT:    sty <__rs0
 ; MC6809-O1-NEXT:    tstb
 ; MC6809-O1-NEXT:    ble .LBB0_3
 ; MC6809-O1-NEXT:  ; %bb.1: ; %for.body.preheader
 ; MC6809-O1-NEXT:    clra
+; MC6809-O1-NEXT:    tfr d,y
 ; MC6809-O1-NEXT:  .LBB0_2: ; %for.body
 ; MC6809-O1-NEXT:    ; =>This Inner Loop Header: Depth=1
-; MC6809-O1-NEXT:    pshs d
 ; MC6809-O1-NEXT:    ldd <__rs0
 ; MC6809-O1-NEXT:    addd ,x++
 ; MC6809-O1-NEXT:    std <__rs0
-; MC6809-O1-NEXT:    puls d
-; MC6809-O1-NEXT:    addd #-1
+; MC6809-O1-NEXT:    leay -1,y
 ; MC6809-O1-NEXT:    bne .LBB0_2
 ; MC6809-O1-NEXT:  .LBB0_3: ; %for.end
 ; MC6809-O1-NEXT:    ldx <__rs0
 ; MC6809-O1-NEXT:    tfr u,s
-; MC6809-O1-NEXT:    puls u,pc
+; MC6809-O1-NEXT:    puls u,y,pc
 ;
 ; MC6809-O2-LABEL: loop:
 ; MC6809-O2:       ; %bb.0: ; %entry
-; MC6809-O2-NEXT:    pshs u
+; MC6809-O2-NEXT:    pshs u,y
 ; MC6809-O2-NEXT:    tfr s,u
-; MC6809-O2-NEXT:    clr <__rs0hi
-; MC6809-O2-NEXT:    clr <__rs0lo
+; MC6809-O2-NEXT:    ldy #0
+; MC6809-O2-NEXT:    sty <__rs0
 ; MC6809-O2-NEXT:    tstb
 ; MC6809-O2-NEXT:    ble .LBB0_3
 ; MC6809-O2-NEXT:  ; %bb.1: ; %for.body.preheader
 ; MC6809-O2-NEXT:    clra
+; MC6809-O2-NEXT:    tfr d,y
 ; MC6809-O2-NEXT:  .LBB0_2: ; %for.body
 ; MC6809-O2-NEXT:    ; =>This Inner Loop Header: Depth=1
-; MC6809-O2-NEXT:    pshs d
 ; MC6809-O2-NEXT:    ldd <__rs0
 ; MC6809-O2-NEXT:    addd ,x++
 ; MC6809-O2-NEXT:    std <__rs0
-; MC6809-O2-NEXT:    puls d
-; MC6809-O2-NEXT:    addd #-1
+; MC6809-O2-NEXT:    leay -1,y
 ; MC6809-O2-NEXT:    bne .LBB0_2
 ; MC6809-O2-NEXT:  .LBB0_3: ; %for.end
 ; MC6809-O2-NEXT:    ldx <__rs0
 ; MC6809-O2-NEXT:    tfr u,s
-; MC6809-O2-NEXT:    puls u,pc
+; MC6809-O2-NEXT:    puls u,y,pc
 ;
 ; MC6809-O3-LABEL: loop:
 ; MC6809-O3:       ; %bb.0: ; %entry
-; MC6809-O3-NEXT:    pshs u
+; MC6809-O3-NEXT:    pshs u,y
 ; MC6809-O3-NEXT:    tfr s,u
-; MC6809-O3-NEXT:    clr <__rs0hi
-; MC6809-O3-NEXT:    clr <__rs0lo
+; MC6809-O3-NEXT:    ldy #0
+; MC6809-O3-NEXT:    sty <__rs0
 ; MC6809-O3-NEXT:    tstb
 ; MC6809-O3-NEXT:    ble .LBB0_3
 ; MC6809-O3-NEXT:  ; %bb.1: ; %for.body.preheader
 ; MC6809-O3-NEXT:    clra
+; MC6809-O3-NEXT:    tfr d,y
 ; MC6809-O3-NEXT:  .LBB0_2: ; %for.body
 ; MC6809-O3-NEXT:    ; =>This Inner Loop Header: Depth=1
-; MC6809-O3-NEXT:    pshs d
 ; MC6809-O3-NEXT:    ldd <__rs0
 ; MC6809-O3-NEXT:    addd ,x++
 ; MC6809-O3-NEXT:    std <__rs0
-; MC6809-O3-NEXT:    puls d
-; MC6809-O3-NEXT:    addd #-1
+; MC6809-O3-NEXT:    leay -1,y
 ; MC6809-O3-NEXT:    bne .LBB0_2
 ; MC6809-O3-NEXT:  .LBB0_3: ; %for.end
 ; MC6809-O3-NEXT:    ldx <__rs0
 ; MC6809-O3-NEXT:    tfr u,s
-; MC6809-O3-NEXT:    puls u,pc
+; MC6809-O3-NEXT:    puls u,y,pc
 ;
 ; HD6309-LABEL: loop:
 ; HD6309:       ; %bb.0: ; %entry
