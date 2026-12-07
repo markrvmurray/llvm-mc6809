@@ -442,7 +442,7 @@ void MC6809PassConfig::addPreEmitPass() {
   // bookkeeping by the size of every elided MI.
   addPass(createMC6809FinalLoweringPass());
 
-  // MC6809LateOptimization (tailJMP, simplifyAndZero, redundant compare-zero
+  // MC6809LateOptimization (simplifyAndZero, redundant compare-zero
   // elision) runs HERE — after FinalLowering, before BranchRelaxation — not
   // in addPreSched2. The compare-zero elision (Bug #360) drops a redundant
   // CMP/TST #0 by letting the conditional branch read the producer's flags

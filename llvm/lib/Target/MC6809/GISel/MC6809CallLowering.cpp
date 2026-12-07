@@ -34,12 +34,15 @@
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/IR/CallingConv.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Target/TargetMachine.h"
 #include <memory>
 
 using namespace llvm;
 
 #define DEBUG_TYPE "mc6809-call-lowering"
+
+static cl::opt<bool> EnableTailCalls("mc6809-tail-calls", cl::desc("Lower a call in tail position as a jump"), cl::init(true), cl::Hidden);
 
 namespace {
 
@@ -216,6 +219,34 @@ struct MC6809OutgoingReturnHandler : MC6809OutgoingValueHandler {
     MPO = MachinePointerInfo::getFixedStack(MIRBuilder.getMF(), FI);
     auto AddrReg = MIRBuilder.buildFrameIndex(LLT::pointer(0, 16), FI);
     return AddrReg.getReg(0);
+  }
+};
+
+/// Handler for the arguments of a call made as a jump. Such a call is only
+/// made when every argument passed on the stack is already where the callee
+/// will look for it, so nothing is stored. The register arguments are copied
+/// into place by \c copyRegisters, after every value has been computed: with
+/// no call frame around them, nothing else keeps an extension from landing
+/// between two of the copies.
+struct MC6809TailCallArgsHandler : MC6809OutgoingValueHandler {
+  SmallVector<std::pair<Register, Register>, 2> RegArgs;
+
+  MC6809TailCallArgsHandler(MachineIRBuilder &MIRBuilder, MachineInstrBuilder &MIB, MachineRegisterInfo &MRI) : MC6809OutgoingValueHandler(MIRBuilder, MIB, MRI) {}
+
+  void assignValueToReg(Register ValVReg, Register PhysReg, const CCValAssign &VA, ISD::ArgFlagsTy Flags) override {
+    MIB.addUse(PhysReg, RegState::Implicit);
+    RegArgs.emplace_back(PhysReg, extendRegister(ValVReg, VA));
+  }
+
+  Register getStackAddress(uint64_t Size, int64_t Offset, MachinePointerInfo &MPO, ISD::ArgFlagsTy Flags) override { return Register(); }
+
+  void assignValueToAddress(Register ValVReg, Register Addr, LLT MemTy, const MachinePointerInfo &MPO, const CCValAssign &VA) override {}
+
+  void assignValueToAddress(const CallLowering::ArgInfo &Arg, unsigned ValRegIndex, Register Addr, LLT MemTy, const MachinePointerInfo &MPO, const CCValAssign &VA) override {}
+
+  void copyRegisters() {
+    for (const auto &[PhysReg, ValVReg] : RegArgs)
+      MIRBuilder.buildCopy(PhysReg, ValVReg);
   }
 };
 
@@ -493,10 +524,150 @@ bool MC6809CallLowering::lowerFormalArguments(MachineIRBuilder &MIRBuilder, cons
   return true;
 }
 
-bool MC6809CallLowering::lowerCall(MachineIRBuilder &MIRBuilder, CallLoweringInfo &Info) const {
-  if (Info.IsMustTailCall)
-    report_fatal_error("Musttail calls not supported.");
+/// True if \p Reg holds, unchanged, the argument this function itself received
+/// in the \p Size bytes at \p Offset of its incoming argument area. Such a
+/// value is the entry block's load of an immutable fixed object; nothing ever
+/// writes one, so the bytes in memory are still the value.
+static bool isIncomingArgumentInPlace(Register Reg, int64_t Offset, uint64_t Size, const MachineRegisterInfo &MRI, const MachineFrameInfo &MFI) {
+  const MachineInstr *Load = getDefIgnoringCopies(Reg, MRI);
+  if (!Load || Load->getOpcode() != TargetOpcode::G_LOAD || !(*Load->memoperands_begin())->isInvariant())
+    return false;
+  if (MRI.getType(Reg).getSizeInBytes() != Size || MRI.getType(Load->getOperand(0).getReg()).getSizeInBytes() != Size)
+    return false;
+  // The address must be the fixed object itself. A pointer that merely
+  // started there (an incoming byval block) names memory the function may
+  // have written.
+  const MachineInstr *Addr = MRI.getVRegDef(Load->getOperand(1).getReg());
+  if (!Addr || Addr->getOpcode() != TargetOpcode::G_FRAME_INDEX)
+    return false;
+  int FI = Addr->getOperand(1).getIndex();
+  return MFI.isFixedObjectIndex(FI) && MFI.isImmutableObjectIndex(FI) && MFI.getObjectOffset(FI) == Offset && MFI.getObjectSize(FI) == static_cast<int64_t>(Size);
+}
 
+/// A call in tail position can be made as a jump when the callee can run in
+/// this function's place: it must find its arguments where it expects them
+/// and leave its result where this function's caller expects it, and the
+/// caller, who pops the arguments it pushed, must be left with a stack it
+/// recognises. So the callee may use no more argument space than this
+/// function was given. This goes further and never writes that space: each
+/// argument passed on the stack must be the very argument this function
+/// received in those bytes. The rest of the backend relies on an incoming
+/// argument's slot holding its value for the whole function.
+bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, const CallLoweringInfo &Info, ArrayRef<ArgInfo> OutArgs) const {
+  // The switch is for the optimisation; `musttail` is a demand.
+  if (!EnableTailCalls && !Info.IsMustTailCall)
+    return false;
+
+  MachineFunction &MF = MIRBuilder.getMF();
+  const Function &F = MF.getFunction();
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  const DataLayout &DL = MF.getDataLayout();
+  const TargetLowering &TLI = *getTLI();
+  const auto &TFI = static_cast<const MC6809FrameLowering &>(*MF.getSubtarget().getFrameLowering());
+
+  // An interrupt handler returns with RTI, which the callee's RTS is not.
+  if (TFI.isISR(MF))
+    return false;
+
+  // Only a call the source wrote, to a named function, for now.
+  if (!Info.CB || !Info.Callee.isGlobal())
+    return false;
+
+  // A result too large for a register comes back through a pointer to a
+  // buffer in this function's frame, which is gone by the time the callee
+  // writes it.
+  if (isLargeReturnType(Info.OrigRet.Ty, DL))
+    return false;
+
+  // A result the callee leaves on the stack lands in the argument area. This
+  // function's caller only made room for that if it expects the same result.
+  if (!Info.OrigRet.Ty->isVoidTy()) {
+    SmallVector<ArgInfo, 2> RetArgs;
+    splitToValueTypes(Info.OrigRet, RetArgs, DL);
+    SmallVector<CCValAssign, 2> RetLocs;
+    CCState RetInfo(Info.CallConv, /*IsVarArg=*/false, MF, RetLocs, F.getContext());
+    MC6809ValueAssigner RetAssigner(/*IsIncoming=*/true, MRI, MF, /*IsReturn=*/true);
+    if (!determineAssignments(RetAssigner, RetArgs, RetInfo) || RetAssigner.StackSize != 0)
+      return false;
+  }
+
+  // Work out where the arguments go on a copy: doing so rewrites the flags of
+  // a split argument, and the lowering proper must start from the originals.
+  SmallVector<ArgInfo, 8> Args(OutArgs.begin(), OutArgs.end());
+  SmallVector<CCValAssign, 8> ArgLocs;
+  CCState CCInfo(Info.CallConv, Info.IsVarArg, MF, ArgLocs, F.getContext());
+  MC6809ValueAssigner Assigner(/*IsIncoming=*/false, MRI, MF);
+  if (!determineAssignments(Assigner, Args, CCInfo))
+    return false;
+
+  unsigned Loc = 0;
+  for (const ArgInfo &Arg : Args) {
+    unsigned NumParts = Arg.Flags.size();
+    ArrayRef<CCValAssign> Locs = ArrayRef(ArgLocs).slice(Loc, NumParts);
+    Loc += NumParts;
+
+    // A byval argument is a fresh copy of the caller's block.
+    if (Arg.Flags[0].isByVal())
+      return false;
+    if (all_of(Locs, [](const CCValAssign &VA) { return VA.isRegLoc(); }))
+      continue;
+    if (Arg.Regs.size() != 1)
+      return false;
+
+    // The parts of a split value, least significant first, as the incoming
+    // side merged them.
+    SmallVector<Register, 4> Parts;
+    if (NumParts == 1) {
+      Parts.push_back(Arg.Regs[0]);
+    } else {
+      const MachineInstr *Merge = getDefIgnoringCopies(Arg.Regs[0], MRI);
+      if (!Merge || Merge->getOpcode() != TargetOpcode::G_MERGE_VALUES || Merge->getNumOperands() != NumParts + 1)
+        return false;
+      for (const MachineOperand &MO : drop_begin(Merge->operands()))
+        Parts.push_back(MO.getReg());
+    }
+
+    bool BigEndianPartOrdering = TLI.hasBigEndianPartOrdering(TLI.getValueType(DL, Arg.Ty), DL);
+    uint64_t Covered = 0;
+    for (unsigned Part = 0; Part != NumParts; ++Part) {
+      const CCValAssign &VA = Locs[BigEndianPartOrdering ? NumParts - 1 - Part : Part];
+      if (!VA.isMemLoc() || VA.getLocInfo() != CCValAssign::Full || VA.getValVT() != VA.getLocVT())
+        return false;
+      uint64_t Size = VA.getLocVT().getStoreSize();
+      if (!isIncomingArgumentInPlace(Parts[Part], VA.getLocMemOffset(), Size, MRI, MFI))
+        return false;
+      Covered += Size;
+    }
+    if (Covered != MRI.getType(Arg.Regs[0]).getSizeInBytes())
+      return false;
+  }
+  return true;
+}
+
+/// Make a call in tail position as a jump: the callee returns straight to this
+/// function's caller. Nothing is pushed and nothing is popped; the register
+/// arguments are set and the frame, if any, is taken down ahead of the jump
+/// like ahead of a return.
+bool MC6809CallLowering::lowerTailCall(MachineIRBuilder &MIRBuilder, CallLoweringInfo &Info, SmallVectorImpl<ArgInfo> &OutArgs) const {
+  MachineFunction &MF = MIRBuilder.getMF();
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
+
+  auto Jump = MIRBuilder.buildInstrNoInsert(MC6809::TailJump).add(Info.Callee).addRegMask(TRI.getCallPreservedMask(MF, Info.CallConv));
+
+  MC6809TailCallArgsHandler Handler(MIRBuilder, Jump, MRI);
+  MC6809ValueAssigner Assigner(/*IsIncoming=*/false, MRI, MF);
+  if (!determineAndHandleAssignments(Handler, Assigner, OutArgs, MIRBuilder, Info.CallConv, Info.IsVarArg))
+    return false;
+  Handler.copyRegisters();
+
+  MIRBuilder.insertInstr(Jump);
+  Info.LoweredTailCall = true;
+  return true;
+}
+
+bool MC6809CallLowering::lowerCall(MachineIRBuilder &MIRBuilder, CallLoweringInfo &Info) const {
   MachineFunction &MF = MIRBuilder.getMF();
   MachineRegisterInfo &MRI = MF.getRegInfo();
   const DataLayout &DL = MF.getDataLayout();
@@ -504,6 +675,16 @@ bool MC6809CallLowering::lowerCall(MachineIRBuilder &MIRBuilder, CallLoweringInf
   const TargetRegisterInfo &TRI = *STI.getRegisterInfo();
 
   bool IsIndirect = Info.Callee.isReg();
+
+  if (Info.IsTailCall || Info.IsMustTailCall) {
+    SmallVector<ArgInfo, 8> TailArgs;
+    for (auto &OrigArg : Info.OrigArgs)
+      splitToValueTypes(OrigArg, TailArgs, DL);
+    if (isEligibleForTailCall(MIRBuilder, Info, TailArgs))
+      return lowerTailCall(MIRBuilder, Info, TailArgs);
+    if (Info.IsMustTailCall)
+      report_fatal_error("musttail call cannot be made as a jump");
+  }
 
   // Generate the setup call frame pseudo instruction. This will record the size
   // of the outgoing stack frame once it's known. Usually, all such pseudos can

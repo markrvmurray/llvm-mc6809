@@ -1,0 +1,39 @@
+/*
+ * harness-tail-call.c — C test driver for codegen-tail-call.ll: calls in
+ * tail position made as jumps.
+ */
+
+#include "harness-common.h"
+
+extern unsigned int steps;
+extern unsigned int is_even(unsigned int n, unsigned int tag);
+extern unsigned int is_odd(unsigned int n, unsigned int tag);
+extern unsigned int framed(unsigned int x, unsigned char k);
+extern unsigned int forward(unsigned long l, unsigned int w, unsigned char b);
+
+__attribute__((noinline)) unsigned int scale(unsigned int v, unsigned char k) {
+    return v * k;
+}
+
+__attribute__((noinline)) void fill(unsigned int *p, unsigned int x) {
+    unsigned char i;
+    for (i = 0; i < 6; i++)
+        p[i] = x + i;
+}
+
+__attribute__((noinline)) unsigned int mix(unsigned long l, unsigned int w, unsigned char b) {
+    return (unsigned int)(l >> 16) + (unsigned int)l + w + b;
+}
+
+void test_main(void) {
+    h_putx(is_even(20000, 0xBEEF)); h_putnl();  /* CHECK: BEEF */
+    h_putx(steps); h_putnl();                   /* CHECK-NEXT: 4E20 */
+    h_putx(is_even(19999, 0xBEEF)); h_putnl();  /* CHECK-NEXT: 0000 */
+    h_putx(is_odd(3, 0x1234)); h_putnl();       /* CHECK-NEXT: 1234 */
+
+    /* buf[5] = 0x100 + 5; (0x105 + 0x100) * 3 = 0x60F */
+    h_putx(framed(0x100, 3)); h_putnl();        /* CHECK-NEXT: 060F */
+
+    /* 0x1000 + 0x0200 + 0x0030 + (4 + 1) = 0x1235 */
+    h_putx(forward(0x10000200UL, 0x30, 4)); h_putnl();  /* CHECK-NEXT: 1235 */
+}

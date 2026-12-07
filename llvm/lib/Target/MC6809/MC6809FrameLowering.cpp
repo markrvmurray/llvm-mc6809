@@ -930,7 +930,11 @@ bool MC6809FrameLowering::usesStaticStack(const MachineFunction &MF) const {
   if (MF.getTarget().getTargetTriple().isOSOS9())
     return false;
   const MachineFrameInfo &MFI = MF.getFrameInfo();
-  return MF.getSubtarget<MC6809Subtarget>().staticStack() && !MF.getFunction().hasOptNone() && MF.getFunction().hasFnAttribute("nonreentrant") && !MFI.hasCalls() && !MFI.isFrameAddressTaken() && !MFI.hasVarSizedObjects() && !realignsStack(MF);
+  if (!MF.getSubtarget<MC6809Subtarget>().staticStack() || MF.getFunction().hasOptNone() || !MF.getFunction().hasFnAttribute("nonreentrant") || MFI.hasCalls() || MFI.isFrameAddressTaken() || MFI.hasVarSizedObjects() || realignsStack(MF))
+    return false;
+  // A call made as a jump does not count as a call above, but a function that
+  // ends in one is no leaf: it stays with the dynamic frame it has always had.
+  return none_of(MF, [](const MachineBasicBlock &MBB) { return !MBB.empty() && MBB.back().isCall() && MBB.back().isReturn(); });
 }
 
 bool MC6809FrameLowering::isSupportedStackID(TargetStackID::Value ID) const {
