@@ -334,6 +334,7 @@ private:
                                      const AllocationOrder &Order);
   bool calcCompactRegion(GlobalSplitCandidate &);
   void splitAroundRegion(LiveRangeEdit &, ArrayRef<unsigned>);
+  bool compactRegionMeetsAssignedSibling(const LiveInterval &VirtReg) const;
   MCRegister spillVirtReg(const LiveInterval &, AllocationOrder &,
                           SmallVectorImpl<Register> &);
   void calcGapWeights(MCRegister, SmallVectorImpl<float> &);

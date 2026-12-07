@@ -2891,10 +2891,12 @@ MCRegister RAGreedy::selectOrSplitImpl(const LiveInterval &VirtReg,
           tryAssign(VirtReg, Order, NewVRegs, FixedRegisters)) {
     // A compact region holds a value in a register where it is used, so as
     // not to reload it there. In a register that costs a memory access each
-    // use, it is no better than the stack slot: spill it.
+    // use, it is no better than the stack slot the rest of the value is in,
+    // and the copies at the region's edges are loads and stores: spill it.
     if (RegCosts[PhysReg] && NewVRegs.empty() && VirtReg.isSpillable() &&
         CompactRegionIntervals.contains(VirtReg.reg()) &&
-        TRI->compactRegionNeedsCheapReg(*MF)) {
+        TRI->compactRegionNeedsCheapReg(*MF) &&
+        !compactRegionMeetsAssignedSibling(VirtReg)) {
       LLVM_DEBUG(dbgs() << "Compact region interval would take "
                         << printReg(PhysReg, TRI) << ", which costs a use; "
                         << "spilling it instead.\n");
@@ -3020,6 +3022,27 @@ MCRegister RAGreedy::selectOrSplitImpl(const LiveInterval &VirtReg,
 
   // Finally spill VirtReg itself.
   return spillVirtReg(VirtReg, Order, NewVRegs);
+}
+
+// Whether a copy joins a compact region's interval to a sibling interval of
+// the same value that already holds a register. The interval may share that
+// register, and the copy then goes; spilled, the copy becomes a load or a
+// store, and the register the interval leaves free reshapes what was already
+// decided around it.
+bool RAGreedy::compactRegionMeetsAssignedSibling(
+    const LiveInterval &VirtReg) const {
+  Register Reg = VirtReg.reg();
+  Register Original = VRM->getOriginal(Reg);
+  for (const MachineInstr &MI : MRI->reg_nodbg_instructions(Reg)) {
+    if (!MI.isCopy())
+      continue;
+    Register Dst = MI.getOperand(0).getReg();
+    Register Other = Dst == Reg ? MI.getOperand(1).getReg() : Dst;
+    if (Other.isVirtual() && VRM->getOriginal(Other) == Original &&
+        VRM->hasPhys(Other))
+      return true;
+  }
+  return false;
 }
 
 MCRegister RAGreedy::spillVirtReg(const LiveInterval &VirtReg,
