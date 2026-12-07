@@ -301,6 +301,20 @@ now checks that a file is open for writing.
   so it no longer reports a bad path number. `_os_syscall` and `_os9_sleep`
   refuse a NULL pointer the same way.
 
+### OS-9 heap
+
+* An OS-9 program's heap is the static pool and the pages `F$Mem` grants,
+  not one or the other. The pool is used first; the pages come next and
+  grow as before, and a request that does not fit in one region goes to
+  the other, so neither is wasted. At Level 1, where the kernel often
+  grants only a few pages, a program used to run on the 1 KB pool alone
+  and hand the pages back; it now has both.
+* The start-up code keeps any page the kernel grants, and when it grants
+  none, asks again when the heap needs more.
+* `__os9_grow` is gone; the runtime's `sbrk` entry point is `__os9_sbrk`.
+  A picolibc from before this change does not link with this runtime:
+  build the two together.
+
 ## 1.1.0
 
 llvm-mc6809 1.1.0.  The compiler and C library are those of 1.1.0-rc3; the

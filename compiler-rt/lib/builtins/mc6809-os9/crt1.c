@@ -17,16 +17,12 @@
 //      is part of a bare-metal one, it is the FPO9 module, shared by
 //      everything using it.  _exit gives it back (F$UnLink);
 //
-//   2. claims the heap: asks the kernel (F$Mem) for __os9_mem_request bytes
-//      of data area in total when the process has less, and hands sbrk()
-//      the pages that appear past the old top -- past the stack and the
-//      parameter area, so growing again later extends the heap in place
-//      with nothing to move (__os9_grow).  When the whole request cannot
-//      be had, it asks for less rather than giving up: a system with no
-//      DAT has one 64K space for everything, and a program left with only
-//      the static pool cannot even open a file.  The stack is whatever the
-//      module header reserved (__stack_size), which the kernel must
-//      satisfy at fork;
+//   2. claims the heap: the static pool first, then the pages it asks the
+//      kernel (F$Mem) for -- __os9_mem_request bytes of data area in total,
+//      or as much of that as it will grant -- past the stack and the
+//      parameter area, where the heap grows later with nothing to move
+//      (__os9_sbrk).  The stack is whatever the module header reserved
+//      (__stack_size), which the kernel must satisfy at fork;
 //
 //   3. builds argc/argv: argv[0] is the module's own name (the shell strips
 //      the command name from the parameter string); argv[1..] are the words
@@ -98,38 +94,53 @@ static void run_destructors(void) {
     (*--fn)();
 }
 
+// The heap is two regions: the static pool the linker script puts in the
+// data area (__heap_size), and the pages F$Mem adds past the far end of the
+// data area -- past the stack and the parameter area.  Each is handed out
+// from its start, and neither is ever given up: a request goes to the
+// region in use when it fits there, to the other when it fits there, and
+// only when it fits in neither is the kernel asked for more pages.  The
+// pages are the region that grows, and they grow in place (F$Mem only ever
+// extends the far end), so there are never more than the two.
+//
+// What sbrk() returns adjoins what it returned before except when it moves
+// from one region to the other.  malloc() takes memory that does not
+// adjoin the last as a block of its own, so the move costs nothing of the
+// heap and leaves nothing behind; and the gap between the regions is no
+// worse for fragmentation than an allocation that is never freed, since
+// the blocks on either side were never neighbours to merge.  Every region
+// starts on an even address and malloc() asks only for even sizes, so the
+// alignment it wants never needs a second, adjoining sbrk().
+//
+// __os9_heap_cur and __os9_heap_end describe the region in use.
+static char *pool_cur, *pool_end;
+static char *arena_cur;         // the pages run from here to __os9_top
+static char in_arena;           // the pages are the region in use
+
 static void claim_heap(void) {
-  char *pool = __os9_data_base + __os9_pool_off;
+  // malloc() wants even addresses; the pool follows .bss and may not start
+  // on one, and a --defsym'd size may be odd.
+  pool_cur = __os9_data_base + __os9_pool_off;
+  pool_end = pool_cur + __os9_pool_len;
+  pool_cur += (unsigned)pool_cur & 1;
+  pool_end -= (unsigned)pool_end & 1;
+  if (pool_end < pool_cur)
+    pool_end = pool_cur;
+  arena_cur = __os9_top;
+  __os9_heap_cur = pool_cur;
+  __os9_heap_end = pool_end;
+
+  // Ask for the whole request, and for less rather than nothing: a system
+  // without a DAT has one 64K space for everything, so a large program
+  // often cannot have it all, and how much there is depends on where the
+  // program landed.  Any page granted is heap the program would otherwise
+  // go without.  If none is, they are asked for again when the heap needs
+  // them.
   unsigned have = (unsigned)(__os9_top - __os9_data_base);
   unsigned want = __os9_mem_want;
   void *top;
-
-  // The kernel lays the parameter area, and the stack below it, at the far
-  // end of what it granted at fork -- the module header's ask, so the stack
-  // has __stack_size and nothing has to guess.  Growing the area adds space
-  // past all of that, and those pages are the heap: nothing moves, and a
-  // later grow (__os9_grow) extends it in place.
-  __os9_heap_cur = pool;
-  __os9_heap_end = pool + __os9_pool_len;
-
-  // Ask for less rather than nothing.  A system without a DAT has one 64K
-  // space for everything, so a large program often cannot have the whole
-  // request -- and taking the static pool instead leaves it with a heap
-  // too small to open a file.  Halve until the kernel agrees, but never
-  // below the static pool: the heap is one or the other, and growth smaller
-  // than the pool would leave the program less than the heap it declared.
-  // How much there is to have depends on where the program landed -- a
-  // module a page shorter can leave one free page above its data area --
-  // so a small grant is no rarity.
-  unsigned floor = __os9_pool_len > 256 ? __os9_pool_len : 256;
-  while (want > have && want - have > floor) {
+  while (want > have && want - have >= 256) {
     if (_os_mem(want, 0, &top) == 0 && (char *)top > __os9_top) {
-      if ((unsigned)((char *)top - __os9_top) <= __os9_pool_len) {
-        _os_mem(have, 0, &top); // no better than the pool: give it back
-        return;
-      }
-      __os9_heap_cur = __os9_top;
-      __os9_heap_end = (char *)top;
       __os9_top = (char *)top;
       return;
     }
@@ -137,33 +148,47 @@ static void claim_heap(void) {
   }
 }
 
-// Grow the heap by at least `bytes`; 0 on success.  F$Mem adds pages at the
-// far end of the data area, which is where the heap is, so the heap grows
-// in place and nothing has to move.
-//
-// It must not move, either: sbrk() takes the address it is going to hand
-// back before it asks for more, so this may extend the end and nothing
-// else.  When the kernel refused at fork and the static pool is the heap,
-// the pool is not at the far end -- there is nothing to extend, and saying
-// so is better than relocating a heap someone already holds a pointer into.
-int __os9_grow(unsigned bytes) {
-  if (__os9_heap_end != __os9_top)
-    return -1;
-
-  // F$Mem is told the size the area should be, not the increment, and gives
-  // back whole 256-byte pages -- so an ask for less than a page still moves
-  // the top by one.  The size is 16 bits like every address here, so an ask
-  // that wraps is an ask that cannot be met.
+// Extend the data area, and so the pages, by at least `bytes`; 0 when it
+// grew at all.  F$Mem is told the size the area should be, not the
+// increment, and gives back whole 256-byte pages -- so an ask for less
+// than a page still moves the far end by one.  The size is 16 bits like
+// every address here, so an ask that wraps is an ask that cannot be met.
+static int grow(unsigned bytes) {
   unsigned want = (unsigned)(__os9_top - __os9_data_base) + bytes;
   void *top;
-  if (want < bytes || _os_mem(want, 0, &top) != 0)
+  if (want < bytes || _os_mem(want, 0, &top) != 0 || (char *)top <= __os9_top)
     return -1;
-  if ((char *)top <= __os9_heap_end)      // nothing gained; leave as it was
-    return -1;
-
-  __os9_heap_end = (char *)top;
   __os9_top = (char *)top;
   return 0;
+}
+
+// sbrk() for the C library: `incr` more bytes of heap, or (void *)-1.
+void *__os9_sbrk(unsigned incr) {
+  unsigned in_pool = (unsigned)(pool_end - pool_cur);
+  char *p;
+
+  if (!in_arena && in_pool >= incr) {
+    p = pool_cur;
+  } else if ((unsigned)(__os9_top - arena_cur) >= incr ||
+             (in_pool < incr &&
+              grow(incr - (unsigned)(__os9_top - arena_cur)) == 0 &&
+              (unsigned)(__os9_top - arena_cur) >= incr)) {
+    in_arena = 1;
+    p = arena_cur;
+    arena_cur += incr;
+    __os9_heap_cur = arena_cur;
+    __os9_heap_end = __os9_top;
+    return p;
+  } else if (in_pool >= incr) {
+    p = pool_cur;
+  } else {
+    return (void *)-1;
+  }
+  in_arena = 0;
+  pool_cur += incr;
+  __os9_heap_cur = pool_cur;
+  __os9_heap_end = pool_end;
+  return p;
 }
 
 // Set by the MC6839 layer of the compiler's runtime, which is in the

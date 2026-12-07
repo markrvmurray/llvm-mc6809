@@ -45,14 +45,14 @@
  *
  * Overridable via -Wl,--defsym=:
  *   __heap_size        (default 0x0400 = 1024 B) the static heap pool,
- *                      used when the kernel grants no more memory
+ *                      the heap's first region; the pages F$Mem grants
+ *                      past the data area are its second
  *   __stack_size       (default 0x0800 = 2 KB) reserved below the
  *                      parameter area for the stack the kernel gives us;
  *                      the heap stops there
  *   __os9_mem_request  (default 0x4000 = 16 KB) the data-area size asked
  *                      for in the module header, and again with F$Mem if
- *                      the kernel granted less.  Everything between the
- *                      program's own data and the stack is the heap.
+ *                      the kernel granted less.
  */
 
 OUTPUT_FORMAT(os9-program-module)

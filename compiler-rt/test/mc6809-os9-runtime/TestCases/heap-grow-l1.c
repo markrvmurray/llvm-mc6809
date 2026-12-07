@@ -7,5 +7,5 @@
 // address space but room in the one everything shares -- so what is past
 // the far end is whatever the system has not given to something else.
 //
-// OS9: first=0 gained=yes start=same again=0 grew=yes
+// OS9: moved=pages adjoin=yes grew=yes
 #include "heap-grow.c"

@@ -2,17 +2,21 @@
 // RUN: %run_os9_case %s OS9
 // CFLAGS: -fno-builtin
 //
-// The heap grows.  F$Mem adds pages at the far end of the data area, which
-// is where the heap is, so it extends in place -- and it has to: sbrk() has
-// already taken the address it will hand back before it asks for more, so
-// the start of the heap may not move.
+// The heap grows.  Once it has moved from the static pool to the pages past
+// the data area, F$Mem extends the far end, which is where the pages are,
+// so every later request adjoins the one before -- nothing moves, and
+// malloc() can keep growing its last block in place.  Twenty-four 1 KB
+// requests are more than the 16 KB the start-up code asks for, so the area
+// has to grow at least once on the way.
 //
-// OS9: first=0 gained=yes start=same again=0 grew=yes
+// OS9: moved=pages adjoin=yes grew=yes
 #include <os9.h>
 
-extern char *__os9_heap_cur;
-extern char *__os9_heap_end;
-extern int __os9_grow(unsigned);
+extern char *__os9_top;
+extern char *__os9_data_base;
+extern unsigned __os9_pool_off;
+extern unsigned __os9_pool_len;
+extern void *__os9_sbrk(unsigned);
 
 static void put(const char *s) {
   int n = 0;
@@ -21,31 +25,28 @@ static void put(const char *s) {
   _os_write(1, s, &n);
 }
 
-static void putn(long v) {
-  char b[8];
-  int i = 0;
-  if (v < 0) { put("-"); v = -v; }
-  do { b[i++] = (char)('0' + (int)(v % 10)); v /= 10; } while (v);
-  while (i--) { int one = 1; _os_write(1, &b[i], &one); }
-}
-
 int main(void) {
-  char *start0 = __os9_heap_cur;
-  char *end0 = __os9_heap_end;
+  // Bigger than the 1 KB pool: the pages.
+  char *prev = __os9_sbrk(2048);
+  put("moved=");
+  char *pool = __os9_data_base + __os9_pool_off;
+  put(prev != (char *)-1 &&
+              (prev + 2048 <= pool || prev >= pool + __os9_pool_len)
+          ? "pages"
+          : "NO");
 
-  int rc = __os9_grow(4096);
-  put("first="); putn(rc);
-  put(" gained=");
-  put(__os9_heap_end - end0 >= 4096 ? "yes" : "NO");
-  put(" start=");
-  put(__os9_heap_cur == start0 ? "same" : "MOVED");
-
-  // Twice, because a heap that can only grow once is not a growing heap.
-  char *end1 = __os9_heap_end;
-  rc = __os9_grow(2048);
-  put(" again="); putn(rc);
+  char *top0 = __os9_top;
+  int adjoin = 1;
+  for (int i = 0; i < 24; i++) {
+    char *p = __os9_sbrk(1024);
+    if (p != prev + (i ? 1024 : 2048))
+      adjoin = 0;
+    prev = p;
+  }
+  put(" adjoin=");
+  put(adjoin ? "yes" : "NO");
   put(" grew=");
-  put(__os9_heap_end - end1 >= 2048 ? "yes" : "NO");
+  put(__os9_top > top0 ? "yes" : "NO");
   put("\n");
   return 0;
 }

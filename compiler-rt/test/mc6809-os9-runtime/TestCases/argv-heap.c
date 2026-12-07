@@ -3,11 +3,15 @@
 // ARGS: one two
 // The start-up code turns the shell's parameter string into argc/argv
 // (argv[0] is the module's own name), and claims a heap above the stack
-// from the kernel (F$Mem): __os9_heap_end - __os9_heap_cur is at least the
-// 16 KB default request minus what the module already had.
+// from the kernel (F$Mem): the data area grows to the 16 KB default request,
+// the pages past it becoming the heap once the static pool is used.
 // OS9: argc=3 argv0=argvheap argv1=one argv2=two heap=ok
 // OS9: argc=3 argv0=argvheap argv1=one argv2=two heap=ok
 #include <os9.h>
+
+extern char *__os9_data_base;
+extern char *__os9_top;
+extern unsigned __os9_mem_want;
 
 static void put(const char *s) {
   int n = 0;
@@ -30,8 +34,8 @@ int main(int argc, char **argv) {
     put(argv[i]);
   }
   put(" heap=");
-  unsigned room = (unsigned)(__os9_heap_end - __os9_heap_cur);
-  put(room >= 8192 ? "ok" : "small");
+  unsigned area = (unsigned)(__os9_top - __os9_data_base);
+  put(area >= __os9_mem_want ? "ok" : "small");
   put("\r");
   return 0;
 }
