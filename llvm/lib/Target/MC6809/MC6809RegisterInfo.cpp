@@ -29,6 +29,7 @@
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
+#include "llvm/CodeGen/VirtRegMap.h"
 #include "llvm/IR/CallingConv.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -361,10 +362,12 @@ Register MC6809RegisterInfo::getFrameRegister(const MachineFunction &MF) const {
 // little more than a register costs. It is hinted to the direct-page
 // registers, so that it does not take a real one -- W, evicting a byte
 // compared in F, which was then reloaded on every pass -- while one of
-// those is free.
-static cl::opt<bool> CompareBoundsToDP("mc6809-compare-bounds-to-dp", cl::init(true), cl::Hidden, cl::desc("Hint the direct-page registers for a 16-bit value only ever compared in place"));
+// those is free. Only a value set before the loop that compares it
+// (MC6809AccumulatorHints marks it): one loaded afresh each pass beside its
+// compare would be staged into the direct page through D, saved round it.
+static cl::opt<bool> CompareBoundsToDP("mc6809-compare-bounds-to-dp", cl::init(true), cl::Hidden, cl::desc("Hint the direct-page registers for a 16-bit loop bound only ever compared in place"));
 
-static bool onlyComparedInPlace(Register Reg, const MachineRegisterInfo &MRI) {
+bool MC6809RI::onlyComparedInPlace(Register Reg, const MachineRegisterInfo &MRI) {
   bool Any = false;
   for (const MachineOperand &MO : MRI.use_nodbg_operands(Reg)) {
     const MachineInstr &MI = *MO.getParent();
@@ -405,7 +408,11 @@ bool MC6809RegisterInfo::getRegAllocationHints(Register VirtReg, ArrayRef<MCPhys
   if (MRI.getRegAllocationHint(VirtReg).first == MC6809RI::PreferD && OriginalIndex.count(MC6809::AD))
     RegScores[MC6809::AD] += MC6809InstrCost(4, 10);
 
-  if (CompareBoundsToDP && MF.getTarget().getOptLevel() != CodeGenOptLevel::None && MC6809::ACC16RegClass.hasSubClassEq(MRI.getRegClass(VirtReg)) && onlyComparedInPlace(VirtReg, MRI))
+  // A piece split off a bound is still one: read the mark on the original.
+  Register Original = VRM ? VRM->getOriginal(VirtReg) : Register(VirtReg);
+  if (CompareBoundsToDP && MF.getTarget().getOptLevel() != CodeGenOptLevel::None && MC6809::ACC16RegClass.hasSubClassEq(MRI.getRegClass(VirtReg)) &&
+      (MRI.getRegAllocationHint(VirtReg).first == MC6809RI::CompareBound || MRI.getRegAllocationHint(Original).first == MC6809RI::CompareBound) &&
+      MC6809RI::onlyComparedInPlace(VirtReg, MRI))
     for (MCPhysReg R : Order)
       if (MC6809::Imag16RegClass.contains(R))
         RegScores[R] += MC6809InstrCost(1, 1);
@@ -530,9 +537,11 @@ float MC6809RegisterInfo::getSpillWeightScaleFactor(Register Reg, const MachineR
 // its own.
 void MC6809RegisterInfo::updateRegAllocHint(Register Reg, Register NewReg, MachineFunction &MF) const {
   MachineRegisterInfo &MRI = MF.getRegInfo();
-  if (!NewReg.isVirtual() || MRI.getRegAllocationHint(Reg).first != MC6809RI::PreferD || MRI.getRegAllocationHint(NewReg).first != 0)
+  if (!NewReg.isVirtual() || MRI.getRegAllocationHint(NewReg).first != 0)
     return;
-  MRI.setRegAllocationHint(NewReg, MC6809RI::PreferD, MC6809::AD);
+  const auto [Type, Hinted] = MRI.getRegAllocationHint(Reg);
+  if (Type == MC6809RI::PreferD || Type == MC6809RI::CompareBound)
+    MRI.setRegAllocationHint(NewReg, Type, Hinted);
 }
 
 MC6809InstrCost MC6809RegisterInfo::copyCost(Register DestReg, Register SrcReg, const MC6809Subtarget &STI) const {

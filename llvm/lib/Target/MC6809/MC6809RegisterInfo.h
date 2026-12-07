@@ -33,7 +33,14 @@ enum HintType : unsigned {
   // A 16-bit value worked on in place on the 6809, which wants D. Set by
   // MC6809AccumulatorHints; the hinted register is AD.
   PreferD = 1,
+  // A 16-bit value only ever compared in place, and defined outside every
+  // loop it is compared in (a loop's bound), which wants a direct-page
+  // register. Set by MC6809AccumulatorHints; no register is named.
+  CompareBound = 2,
 };
+/// Whether Reg is used only as the second operand of 16-bit compares (and
+/// by its own two-address computation).
+bool onlyComparedInPlace(Register Reg, const MachineRegisterInfo &MRI);
 } // namespace MC6809RI
 
 class MC6809RegisterInfo : public MC6809GenRegisterInfo {

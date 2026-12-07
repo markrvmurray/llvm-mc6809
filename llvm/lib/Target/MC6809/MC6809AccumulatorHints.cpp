@@ -41,6 +41,13 @@
 //
 // The HD6309 has W as well, and needs none of this.
 //
+// On both CPUs the pass also marks a loop's bounds (MC6809RI::CompareBound):
+// 16-bit values only ever compared in place, set before every loop that
+// compares them. getRegAllocationHints hints those to the direct-page
+// registers, read in place by the compare. A value set inside the loop that
+// compares it -- loaded afresh each pass -- is not marked: it would be
+// staged into the direct page through D, saved round it, every pass.
+//
 //===----------------------------------------------------------------------===//
 
 #include "MC6809.h"
@@ -62,6 +69,7 @@
 using namespace llvm;
 
 STATISTIC(NumHinted, "16-bit values worked on in place hinted to D");
+STATISTIC(NumBounds, "16-bit loop bounds marked for the direct page");
 
 static cl::opt<bool> EnableAccumulatorHints("mc6809-enable-accumulator-hints", cl::init(true), cl::Hidden, cl::desc("Hint D for 16-bit values worked on in place (6809)"));
 
@@ -82,11 +90,40 @@ public:
 
 } // namespace
 
+// Mark the loop bounds: values only compared in place whose definition no
+// loop that compares them contains.
+static bool markCompareBounds(MachineRegisterInfo &MRI, const MachineLoopInfo &MLI) {
+  bool Changed = false;
+  for (unsigned I = 0, E = MRI.getNumVirtRegs(); I != E; ++I) {
+    Register Reg = Register::index2VirtReg(I);
+    if (MRI.reg_nodbg_empty(Reg) || !MC6809::ACC16RegClass.hasSubClassEq(MRI.getRegClass(Reg)) || MRI.getRegAllocationHint(Reg).first ||
+        MRI.getRegAllocationHint(Reg).second || !MC6809RI::onlyComparedInPlace(Reg, MRI))
+      continue;
+    const MachineInstr *Def = MRI.getUniqueVRegDef(Reg);
+    if (!Def)
+      continue;
+    const MachineBasicBlock *DefMBB = Def->getParent();
+    if (any_of(MRI.use_nodbg_instructions(Reg), [&](const MachineInstr &U) {
+          const MachineLoop *L = MLI.getLoopFor(U.getParent());
+          return L && L->contains(DefMBB);
+        }))
+      continue;
+    LLVM_DEBUG(dbgs() << "bound " << printReg(Reg) << "\n");
+    MRI.setRegAllocationHint(Reg, MC6809RI::CompareBound, Register());
+    ++NumBounds;
+    Changed = true;
+  }
+  return Changed;
+}
+
 bool MC6809AccumulatorHints::runOnMachineFunction(MachineFunction &MF) {
-  if (!EnableAccumulatorHints || MF.getSubtarget<MC6809Subtarget>().has6309())
+  if (!EnableAccumulatorHints)
     return false;
   MachineRegisterInfo &MRI = MF.getRegInfo();
   const MachineLoopInfo &MLI = getAnalysis<MachineLoopInfoWrapperPass>().getLI();
+  bool Bounds = markCompareBounds(MRI, MLI);
+  if (MF.getSubtarget<MC6809Subtarget>().has6309())
+    return Bounds;
   // The candidates of each (innermost) loop.
   DenseMap<const MachineLoop *, SmallVector<Register, 2>> Carried;
   for (MachineBasicBlock &MBB : MF) {
@@ -120,7 +157,7 @@ bool MC6809AccumulatorHints::runOnMachineFunction(MachineFunction &MF) {
         Carried[L].push_back(Reg);
       }
   }
-  bool Changed = false;
+  bool Changed = Bounds;
   for (auto &[L, Regs] : Carried) {
     if (Regs.size() != 1)
       continue;
