@@ -20,6 +20,10 @@
 //
 //     ldd 1,x ; addd #1 ; std 1,x ; rts
 //
+// The value may also be handed from U to D (`tfr u,d`), for arithmetic or to
+// be carried to a jump: in D all along, it is handed to nothing, and the
+// transfer goes too.
+//
 //===----------------------------------------------------------------------===//
 
 #include "MC6809.h"
@@ -27,6 +31,7 @@
 #include "MC6809Subtarget.h"
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
@@ -168,9 +173,12 @@ bool MC6809IndexToAccumulator::runOnMachineFunction(MachineFunction &MF) {
     return false;
 
   // Whether U's value can move to D, and every instruction that touches U.
+  // Handovers are the copies of U's whole value to D.
   SmallVector<MachineInstr *, 16> Users;
+  SmallPtrSet<MachineInstr *, 2> Handovers;
   auto CanMove = [&]() -> bool {
     Users.clear();
+    Handovers.clear();
     // Every instruction that touches U: a copy, a debug value, or one with an
     // accumulator form in which U is the value and nothing else.
     for (MachineBasicBlock &MBB : MF) {
@@ -190,11 +198,14 @@ bool MC6809IndexToAccumulator::runOnMachineFunction(MachineFunction &MF) {
           continue;
         }
         if (MI.isCopy() || MI.isKill() || MI.isImplicitDef()) {
+          bool Handover = MI.isCopy() && MI.getOperand(0).getReg() == D && MI.getOperand(1).getReg() == U;
           for (const MachineOperand &MO : MI.operands())
-            if (MO.isReg() && MO.getReg() && !TRI.regsOverlap(MO.getReg(), U) && TRI.regsOverlap(MO.getReg(), D))
+            if (!Handover && MO.isReg() && MO.getReg() && !TRI.regsOverlap(MO.getReg(), U) && TRI.regsOverlap(MO.getReg(), D))
               return false;
           if (MI.isCopy() && MI.getOperand(0).getSubReg() + MI.getOperand(1).getSubReg())
             return false;
+          if (Handover)
+            Handovers.insert(&MI);
           Users.push_back(&MI);
           continue;
         }
@@ -225,7 +236,10 @@ bool MC6809IndexToAccumulator::runOnMachineFunction(MachineFunction &MF) {
           continue;
         bool ULiveAfter = !Live.available(MRI, U);
         bool Own = is_contained(Users, &MI);
-        if ((ULiveAfter || Own) && DLive())
+        // D is live after a handover, as it should be. If U is too, the two
+        // hold the same value, and the rules here see that neither changes
+        // while the other is still wanted.
+        if (!Handovers.count(&MI) && (ULiveAfter || Own) && DLive())
           return false;
         if (ULiveAfter && !Own) {
           for (const MachineOperand &MO : MI.operands())
@@ -281,6 +295,8 @@ bool MC6809IndexToAccumulator::runOnMachineFunction(MachineFunction &MF) {
       if (MO.isReg() && MO.getReg() == U)
         MO.setReg(D);
   }
+  for (MachineInstr *MI : Handovers)
+    MI->eraseFromParent();
   for (MachineBasicBlock &MBB : MF)
     if (MBB.isLiveIn(U)) {
       MBB.removeLiveIn(U);
