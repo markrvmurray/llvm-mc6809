@@ -185,7 +185,9 @@ static bool isCandidate(const MachineInstr *MI, Register &DefedReg,
       if (MO.isDef()) {
         if (i == 0 && !MO.isImplicit() && !MO.isDead())
           DefedReg = MO.getReg();
-        else
+        // A dead implicit def (flags nothing reads) does not stop a
+        // recomputation being deleted: nothing can observe it.
+        else if (!(MO.isImplicit() && MO.isDead()))
           return false;
       } else if (MO.getReg() && MO.getReg() != FrameReg)
         return false;

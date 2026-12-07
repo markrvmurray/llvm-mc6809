@@ -1,0 +1,48 @@
+# A recomputation of a value its register still holds is deleted after
+# allocation even when the instruction also writes flags nothing reads: an
+# address LEA sets Z, and the dead Z def used to keep the second LEA (an
+# extra `leax sym,pc` on every program's start-up path). A live flag def
+# must still keep it.
+#
+# RUN: llc -mtriple=mc6809 -run-pass=machine-latecleanup -verify-machineinstrs %s -o - | FileCheck %s
+
+--- |
+  @g = external global i8
+  define void @dead_flag_def() { ret void }
+  define void @live_flag_def() { ret void }
+...
+---
+# CHECK-LABEL: name: dead_flag_def
+# CHECK:       $ix = Lea_iPtr_Sym @g, implicit-def dead $z
+# CHECK-NEXT:  Store_iPtr_Mem $ix, $ss, 0, implicit-def dead $nz, implicit-def dead $v
+# CHECK-NEXT:  Store_iPtr_Mem killed $ix, $ss, 2, implicit-def dead $nz, implicit-def dead $v
+# CHECK-NEXT:  RTSr
+name: dead_flag_def
+tracksRegLiveness: true
+body: |
+  bb.0:
+    $ix = Lea_iPtr_Sym @g, implicit-def dead $z
+    Store_iPtr_Mem $ix, $ss, 0, implicit-def dead $nz, implicit-def dead $v
+    $ix = Lea_iPtr_Sym @g, implicit-def dead $z
+    Store_iPtr_Mem killed $ix, $ss, 2, implicit-def dead $nz, implicit-def dead $v
+    RTSr
+...
+---
+# CHECK-LABEL: name: live_flag_def
+# CHECK:       $ix = Lea_iPtr_Sym @g, implicit-def dead $z
+# CHECK-NEXT:  Store_iPtr_Mem $ix, $ss, 0, implicit-def dead $nz, implicit-def dead $v
+# CHECK-NEXT:  $ix = Lea_iPtr_Sym @g, implicit-def $z
+name: live_flag_def
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    $ix = Lea_iPtr_Sym @g, implicit-def dead $z
+    Store_iPtr_Mem $ix, $ss, 0, implicit-def dead $nz, implicit-def dead $v
+    $ix = Lea_iPtr_Sym @g, implicit-def $z
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
