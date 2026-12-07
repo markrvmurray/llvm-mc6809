@@ -639,6 +639,30 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
   // (each instruction once; phis and copies need no new opcode).
   for (Register R : Cand)
     MRI.setRegClass(R, &MC6809::INDEX16RegClass);
+
+  // A phi on the way out of a loop whose inputs are all in the index bank
+  // now, its result left in the accumulator bank: phi elimination would put
+  // the crossing copy in each predecessor, inside the loop, wherever it
+  // cannot split the edge -- a copy each pass, and a register held for it
+  // through the loop. Join the inputs in the index bank instead, and cross
+  // once, at the top of the exit block.
+  SmallPtrSet<MachineInstr *, 8> ExitPhis;
+  for (Register R : Cand)
+    for (MachineInstr &Use : MRI.use_nodbg_instructions(R))
+      if (Use.isPHI() && !Cand.count(Use.getOperand(0).getReg()))
+        ExitPhis.insert(&Use);
+  for (MachineInstr *Phi : ExitPhis) {
+    bool AllIndex = true;
+    for (unsigned I = 1; I < Phi->getNumOperands(); I += 2)
+      AllIndex &= MRI.getRegClass(Phi->getOperand(I).getReg()) == &MC6809::INDEX16RegClass;
+    if (!AllIndex)
+      continue;
+    MachineBasicBlock &MBB = *Phi->getParent();
+    Register Old = Phi->getOperand(0).getReg();
+    Register New = MRI.createVirtualRegister(&MC6809::INDEX16RegClass);
+    Phi->getOperand(0).setReg(New);
+    BuildMI(MBB, MBB.getFirstNonPHI(), Phi->getDebugLoc(), TII.get(TargetOpcode::COPY), Old).addReg(New);
+  }
   SmallPtrSet<MachineInstr *, 32> Done;
   SmallVector<MachineInstr *, 32> Work;
   for (Register R : Cand)
