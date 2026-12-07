@@ -145,9 +145,22 @@ static std::string getRelocErrorLoc(Ctx &ctx, const uint8_t *loc) {
   return getErrorLoc(ctx, loc);
 }
 
+// The data-area offset of a relocation's target, val = S + A. The body-to-data
+// mapping is linear within a region, and an input section lies wholly inside
+// one, so map S and add A afterwards: S + A itself may lie outside the object,
+// even before its region starts (a loop's base one stride before an array).
+static std::optional<uint64_t>
+getOS9TargetDataAreaOffset(Ctx &ctx, const Relocation &rel, uint64_t val) {
+  if (std::optional<uint64_t> offset =
+          getOS9DataAreaOffset(ctx, val - rel.addend))
+    return *offset + rel.addend;
+  return std::nullopt;
+}
+
 static uint64_t getOS9DataOffset(Ctx &ctx, uint8_t *loc,
                                  const Relocation &rel, uint64_t val) {
-  if (std::optional<uint64_t> offset = getOS9DataAreaOffset(ctx, val))
+  if (std::optional<uint64_t> offset =
+          getOS9TargetDataAreaOffset(ctx, rel, val))
     return *offset;
   // An undefined weak symbol (`stdin` in a program that never reads it) has
   // no place in the data area.  Offset 0 is the "undefined" sentinel the
@@ -207,7 +220,8 @@ void MC6809::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
       }
       const OutputSection *os = isec->getOutputSection();
       if (os && (os->name == ".data" || os->name == ".dp.data"))
-        if (std::optional<uint64_t> off = getOS9DataAreaOffset(ctx, val))
+        if (std::optional<uint64_t> off =
+                getOS9TargetDataAreaOffset(ctx, rel, val))
           val = *off;
     }
     write16be(loc, static_cast<unsigned short>(val));
