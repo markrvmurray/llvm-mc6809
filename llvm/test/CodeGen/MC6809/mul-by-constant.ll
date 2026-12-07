@@ -54,7 +54,8 @@ define i16 @m100(i16 %x) {
 }
 
 ; A product of two variables: on the 6809 three byte MULs in line, the
-; second factor in a direct-page register; on the 6309 MULD with it there.
+; second factor in a direct-page register; on the 6309 MULD, reading the
+; second factor where it arrives, on the stack.
 ; M6809-LABEL: mvar:
 ; M6809-NOT:   __mulhi3
 ; M6809:       pshs d
@@ -75,8 +76,8 @@ define i16 @m100(i16 %x) {
 ; M6809S:       __mulhi3
 ; H6309-LABEL: mvar:
 ; H6309-NOT:   __mulhi3
-; H6309:       st{{[dx]}} <__rs{{[0-9]}}
-; H6309-NEXT:  muld <__rs{{[0-9]}}
+; H6309:       tfr x,d
+; H6309-NEXT:  muld 2,s
 ; H6309-NEXT:  tfr w,x
 define i16 @mvar(i16 %x, i16 %y) {
   %r = mul i16 %y, %x

@@ -1555,6 +1555,17 @@ def MULD_DP : MC6809LogicalInstr {
   let Predicates = [IsHD6309];
 }
 
+// The same with the second factor read where it is in memory (`muld 2,s`):
+// a loaded factor folded in (MC6809FoldLoadIntoConsumer), or a spilled one
+// read from its slot, instead of staged through a direct-page register.
+let mayLoad = 1 in
+def MULD_Mem : MC6809LogicalInstr {
+  dag InOperandList = (ins INDEX16:$idx, unknown:$offset);
+  let Uses = [AD];
+  let Defs = [NZ, N, Z, V, C, AA, AB, AD, AE, AF, AW, AQ];
+  let Predicates = [IsHD6309];
+}
+
 // The 6809's 16-bit multiply of two variables, where the function is not
 // optimised for size: the first factor in D, the second in a direct-page
 // register, the low half of the product left in D. It expands to three

@@ -2341,6 +2341,15 @@ skip_globalvalue_fold:
     std::optional<int64_t> K = getIConstantVRegSExtVal(Other, *MRI);
     if (!K && (K = getIConstantVRegSExtVal(Factor, *MRI)))
       std::swap(Factor, Other);
+    // MULD reads its second factor from memory: a factor loaded only for
+    // the multiply goes there, where the load can fold into it (`muld 2,s`),
+    // and the other into D.
+    auto LoadedOnce = [&](Register R) {
+      const MachineInstr *Def = MRI->getVRegDef(R);
+      return Def && Def->getOpcode() == TargetOpcode::G_LOAD && MRI->hasOneNonDBGUse(R);
+    };
+    if (!K && LoadedOnce(Factor) && !LoadedOnce(Other))
+      std::swap(Factor, Other);
     for (Register R : {DstReg, Factor, Other})
       if (!MRI->getRegClassOrNull(R))
         MRI->setRegClass(R, &MC6809::ACC16RegClass);

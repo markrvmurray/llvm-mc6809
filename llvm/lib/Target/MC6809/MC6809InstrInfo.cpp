@@ -2172,6 +2172,10 @@ struct MC6809MemFoldInfo {
 } // end anonymous namespace
 static std::optional<MC6809MemFoldInfo> memFoldSibling(unsigned Opc) {
   switch (Opc) {
+  // The 6309's MULD by a variable: the factor in the direct page (operand 0)
+  // read from memory instead.
+  case MC6809::MULD_DP:
+    return MC6809MemFoldInfo{MC6809::MULD_Mem, 0};
   // Byte arithmetic (tied dst/src at 0/1, second source at 2).
   case MC6809::Add_i8_Reg:
   case MC6809::Add_i8_RegA:
@@ -3893,6 +3897,35 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
   case MC6809::MULD_DP:
     MI.setDesc(get(MC6809::MULDd));
     break;
+  case MC6809::MULD_Mem: {
+    // `muld off,r`: the zero-offset form takes only the base register.
+    MachineOperand &OffsetOp = MI.getOperand(1);
+    int64_t Offset = OffsetOp.isImm() ? OffsetOp.getImm() : OffsetOp.getCImm()->getSExtValue();
+    unsigned Opc;
+    switch (offsetSizeInBits(OffsetOp)) {
+    case 0:
+      Opc = MC6809::MULDi_o0;
+      break;
+    case 5:
+      Opc = MC6809::MULDi_o5;
+      break;
+    case 8:
+      Opc = MC6809::MULDi_o8;
+      break;
+    case 16:
+      Opc = MC6809::MULDi_o16;
+      break;
+    default:
+      llvm_unreachable("MULD offset out of range");
+    }
+    auto Mul = Builder.buildInstr(Opc);
+    if (Opc != MC6809::MULDi_o0)
+      Mul.addImm(Offset);
+    Mul.addReg(MI.getOperand(0).getReg());
+    Mul.cloneMemRefs(MI);
+    MI.eraseFromParent();
+    break;
+  }
   case MC6809::MUL16_DP:
   case MC6809::MUL16_Imm:
     expandMul16(Builder, MI);
