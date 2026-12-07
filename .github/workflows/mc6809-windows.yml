@@ -27,7 +27,7 @@ jobs:
       llvm-ref: ${{ github.sha }}
       # Pinned to a commit, as CI pins it, until a picolibc release tag
       # carries the Windows fixes and the start-up check.
-      picolibc-ref: 15026d6dfe70039be734943337caa441d847419c
+      picolibc-ref: a494c056dc164d2523ab423b36042e60ee73c688
       # A release builds clean; an on-demand run carries its compiles over.
       # Its cache is saved on the branch it ran from -- on MC6809, the
       # default branch, where every later run can read it.

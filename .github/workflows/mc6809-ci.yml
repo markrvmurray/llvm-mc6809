@@ -48,7 +48,7 @@ jobs:
       # the bundle it named, and a branch would quietly change what it means.
       # Bump these in a commit when either dependency moves.
       PICOLIBC_REPO: markrvmurray/picolibc
-      PICOLIBC_SHA: 15026d6dfe70039be734943337caa441d847419c
+      PICOLIBC_SHA: a494c056dc164d2523ab423b36042e60ee73c688
       USIM_REPO: markrvmurray/usim
       USIM_SHA: bddad5b48da1cb870a798bfc8bb23670e000f693
 
