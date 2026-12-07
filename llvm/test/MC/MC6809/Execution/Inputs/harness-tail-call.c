@@ -26,6 +26,7 @@ __attribute__((noinline)) unsigned int mix(unsigned long l, unsigned int w, unsi
 }
 
 extern unsigned long long_forward(unsigned long l, unsigned int w);
+extern int quotient(int a, int b);
 
 __attribute__((noinline)) unsigned long widen(unsigned long l, unsigned int w) {
     return l * 3 + w;
@@ -45,4 +46,6 @@ void test_main(void) {
 
     /* 0x00012345 * 3 + 0x11 = 0x000369E0 */
     h_putlong(long_forward(0x00012345UL, 0x11)); h_putnl();  /* CHECK-NEXT: 000369E0 */
+
+    h_putx(quotient(-1000, 7)); h_putnl();      /* CHECK-NEXT: FF72 */
 }

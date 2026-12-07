@@ -71,3 +71,10 @@ define i32 @long_forward(i32 %l, i16 %w) {
 }
 
 @scratch = global [6 x i16] zeroinitializer
+
+; The divide is a library routine that takes its operands where this function
+; has them.
+define i16 @quotient(i16 %a, i16 %b) {
+  %q = sdiv i16 %a, %b
+  ret i16 %q
+}

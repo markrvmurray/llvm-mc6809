@@ -574,8 +574,14 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
   if (TFI.isISR(MF))
     return false;
 
-  // Only a call the source wrote, to a named function, for now.
-  if (!Info.CB || !Info.Callee.isGlobal())
+  // Only a call to a named function, for now.
+  if (!Info.Callee.isGlobal() && !Info.Callee.isSymbol())
+    return false;
+
+  // A call the source wrote is only offered here when the optimiser marked
+  // it. A library call the legalizer makes carries no such mark, so without
+  // optimisation it is left a call, like every call the source wrote.
+  if (!Info.CB && (MF.getTarget().getOptLevel() == CodeGenOptLevel::None || F.hasOptNone()))
     return false;
 
   if (isLargeReturnType(Info.OrigRet.Ty, DL)) {

@@ -2,6 +2,7 @@
 ; RUN:   %S/Inputs/codegen-tail-call.ll -o %t-raw.s 2>/dev/null
 ; RUN: grep 'lbra[[:space:]]*is_odd' %t-raw.s
 ; RUN: grep 'lbra[[:space:]]*widen' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*__divhi3' %t-raw.s
 ; RUN: grep -v '\.directpage' %t-raw.s > %t-funcs.s
 ; RUN: %clang6809 -Oz -c -o %t-harness.o %S/Inputs/harness-tail-call.c
 ; RUN: echo '.include "runtime.inc"' > %t-all.s
@@ -16,6 +17,7 @@
 ; RUN:   %S/Inputs/codegen-tail-call.ll -o %t-raw.s 2>/dev/null
 ; RUN: grep 'lbra[[:space:]]*is_odd' %t-raw.s
 ; RUN: grep 'lbra[[:space:]]*widen' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*__divhi3' %t-raw.s
 ; RUN: grep -v '\.directpage' %t-raw.s > %t-funcs.s
 ; RUN: %clang6809 -Oz -c -o %t-harness.o %S/Inputs/harness-tail-call.c
 ; RUN: echo '.include "runtime.inc"' > %t-all.s
@@ -46,7 +48,8 @@
 ; call each other 20,000 deep, which only fits the stack because no return
 ; address is pushed; a caller with a frame and a saved register jumps out of
 ; it; arguments on the stack are passed on where they lie; and a long result
-; is written by the callee through the pointer the caller was handed.
+; is written by the callee through the pointer the caller was handed. A
+; divide jumps to its library routine.
 
 ; CHECK: BEEF
 ; CHECK-NEXT: 4E20
@@ -55,3 +58,4 @@
 ; CHECK-NEXT: 060F
 ; CHECK-NEXT: 1235
 ; CHECK-NEXT: 000369E0
+; CHECK-NEXT: FF72
