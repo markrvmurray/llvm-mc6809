@@ -84,6 +84,9 @@ public:
   bool matchFoldGlobalOffsetInt(MachineInstr &MI, std::pair<const MachineOperand *, int64_t> &MatchInfo) const;
   bool worthFoldingGlobalOffset(const MachineInstr &GlobalBase, int64_t NewOffset) const;
 
+  bool matchLoadAddressIntoAccumulator(MachineInstr &MI) const;
+  void applyLoadAddressIntoAccumulator(MachineInstr &MI) const;
+
   bool matchUnmergeHighFromLoad(MachineInstr &MI, MachineOperand *MatchInfo) const;
   void applyUnmergeHighFromLoad(MachineInstr &MI, MachineOperand *MatchInfo) const;
 
@@ -256,6 +259,30 @@ void MC6809CombinerImpl::applyFoldGlobalOffset(MachineInstr &MI, std::pair<const
   MI.setDesc(TII.get(TargetOpcode::G_GLOBAL_VALUE));
   MI.getOperand(1).ChangeToGA(GV, MatchInfo.second, Flags);
   Observer.changedInstr(MI);
+}
+
+// G_PTRTOINT (G_LOAD p0) => G_LOAD s16, when the load has no other use and
+// the integer goes nowhere but D: the target of a jump made through D.
+bool MC6809CombinerImpl::matchLoadAddressIntoAccumulator(MachineInstr &MI) const {
+  Register Dst = MI.getOperand(0).getReg();
+  Register Src = MI.getOperand(1).getReg();
+  if (MRI.getType(Dst) != LLT::scalar(16) || MRI.getType(Src) != LLT::pointer(0, 16) || !MRI.hasOneNonDBGUse(Src))
+    return false;
+  const MachineInstr *Load = MRI.getVRegDef(Src);
+  if (!Load || Load->getOpcode() != TargetOpcode::G_LOAD)
+    return false;
+  return !MRI.use_nodbg_empty(Dst) && all_of(MRI.use_nodbg_instructions(Dst), [](const MachineInstr &Use) { return Use.isCopy() && Use.getOperand(0).getReg() == MC6809::AD; });
+}
+
+void MC6809CombinerImpl::applyLoadAddressIntoAccumulator(MachineInstr &MI) const {
+  MachineInstr &Load = *MRI.getVRegDef(MI.getOperand(1).getReg());
+  MachineFunction &MF = *Load.getMF();
+  const MachineMemOperand *MMO = *Load.memoperands_begin();
+  Observer.changingInstr(Load);
+  Load.getOperand(0).setReg(MI.getOperand(0).getReg());
+  Load.setMemRefs(MF, {MF.getMachineMemOperand(MMO, MMO->getPointerInfo(), LLT::scalar(16))});
+  Observer.changedInstr(Load);
+  MI.eraseFromParent();
 }
 
 bool MC6809CombinerImpl::matchUnmergeHighFromLoad(MachineInstr &MI, MachineOperand *MatchInfo) const {

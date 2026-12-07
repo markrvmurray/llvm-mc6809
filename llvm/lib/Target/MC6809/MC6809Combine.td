@@ -135,6 +135,15 @@ def narrow_mul_i64_trunc_to_i32 : GICombineRule<
           [{ return matchNarrowMulI64TruncToI32(*${root}, ${matchinfo}); }]),
   (apply [{ Helper.applyBuildFn(*${root}, ${matchinfo}); }])>;
 
+// An address read from memory only to be put in D is read as an integer. A
+// pointer is an index-register value: read as one, with X taken, it would go
+// to U and be moved across, and U would be saved and restored for it.
+def load_address_into_accumulator : GICombineRule<
+  (defs root:$root),
+  (match (wip_match_opcode G_PTRTOINT):$root,
+          [{ return matchLoadAddressIntoAccumulator(*${root}); }]),
+  (apply [{ applyLoadAddressIntoAccumulator(*${root}); }])>;
+
 def MC6809Combiner : GICombiner<"MC6809CombinerImpl", [
     mc6809_all_combines,
     // Bug #333: narrow_i16_eq_ne_icmp removed. It rewrote `icmp eq/ne
@@ -148,6 +157,7 @@ def MC6809Combiner : GICombiner<"MC6809CombinerImpl", [
     // unmerge_low_from_load,
     fold_global_offset,
     fold_global_offset_int,
+    load_address_into_accumulator,
     // extract_low_bit,
     // uaddo_1,
     // load_store_to_memcpy,

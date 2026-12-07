@@ -170,6 +170,24 @@ void MC6809AsmPrinter::emitInstruction(const MachineInstr *MI) {
     return;
   }
 
+  // A call in tail position through a pointer: `jmp ,x`, or `tfr d,pc` when
+  // X carries an argument.
+  if (MI->getOpcode() == MC6809::TailJumpX) {
+    MCInst JMP;
+    JMP.setOpcode(MC6809::JMPi_o0);
+    JMP.addOperand(MCOperand::createReg(MC6809::IX));
+    EmitToStreamer(*OutStreamer, JMP);
+    return;
+  }
+  if (MI->getOpcode() == MC6809::TailJumpD) {
+    MCInst TFR;
+    TFR.setOpcode(MC6809::TFRp);
+    TFR.addOperand(MCOperand::createReg(MC6809::PC));
+    TFR.addOperand(MCOperand::createReg(MC6809::AD));
+    EmitToStreamer(*OutStreamer, TFR);
+    return;
+  }
+
   if (MI->isBundle()) {
     MachineBasicBlock::const_instr_iterator I = MI->getIterator();
     MachineBasicBlock::const_instr_iterator E = MI->getParent()->instr_end();

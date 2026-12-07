@@ -32,6 +32,31 @@ __attribute__((noinline)) unsigned long widen(unsigned long l, unsigned int w) {
     return l * 3 + w;
 }
 
+struct object {
+    unsigned int base;
+    unsigned int spare;
+    unsigned int (*op)(struct object *, unsigned int);
+};
+
+extern unsigned int pick(unsigned int (*f)(unsigned char), unsigned char k);
+extern unsigned int apply(unsigned int v, unsigned int (*f)(unsigned int));
+extern unsigned int apply_framed(unsigned int v, unsigned int (*f)(unsigned int));
+extern unsigned int dispatch(struct object *o, unsigned int n);
+
+__attribute__((noinline)) unsigned int square(unsigned char k) {
+    return (unsigned int)k * k;
+}
+
+__attribute__((noinline)) unsigned int negate(unsigned int v) {
+    return -v;
+}
+
+__attribute__((noinline)) unsigned int offset(struct object *o, unsigned int n) {
+    return o->base + n;
+}
+
+static struct object thing = { 0x4000, 0, offset };
+
 void test_main(void) {
     h_putx(is_even(20000, 0xBEEF)); h_putnl();  /* CHECK: BEEF */
     h_putx(steps); h_putnl();                   /* CHECK-NEXT: 4E20 */
@@ -48,4 +73,11 @@ void test_main(void) {
     h_putlong(long_forward(0x00012345UL, 0x11)); h_putnl();  /* CHECK-NEXT: 000369E0 */
 
     h_putx(quotient(-1000, 7)); h_putnl();      /* CHECK-NEXT: FF72 */
+
+    h_putx(pick(square, 12)); h_putnl();        /* CHECK-NEXT: 0090 */
+    h_putx(apply(0x1234, negate)); h_putnl();   /* CHECK-NEXT: EDCC */
+
+    /* buf[5] = 0x100 + 5; -0x105 = 0xFEFB */
+    h_putx(apply_framed(0x100, negate)); h_putnl();  /* CHECK-NEXT: FEFB */
+    h_putx(dispatch(&thing, 0x0321)); h_putnl();     /* CHECK-NEXT: 4321 */
 }

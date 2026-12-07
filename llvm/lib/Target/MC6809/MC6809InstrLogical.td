@@ -308,6 +308,22 @@ def TailJump : MC6809LogicalInstr, PseudoInstExpansion<(LBRAlb pcrel16:$tgt)> {
   let isReturn = true;
 }
 
+// A call in tail position through a pointer. The target is in X (`jmp ,x`),
+// or in D when X carries an argument (`tfr d,pc`); the call lowering copies
+// it there itself, so no allocator choice can put it in a register the
+// epilogue ahead of the jump restores. Expanded when printed: before that, a
+// real `jmp` would be taken for a branch with a destination block.
+class MC6809TailJumpIndirect : MC6809LogicalInstr {
+  dag InOperandList = (ins);
+  let isBarrier = true;
+  let isTerminator = true;
+  let isCall = true;
+  let isReturn = true;
+  let Size = 2;
+}
+def TailJumpX : MC6809TailJumpIndirect { let Uses = [IX]; } // → JMPi_o0 x
+def TailJumpD : MC6809TailJumpIndirect { let Uses = [AD]; } // → TFRp pc, d
+
 // Compare pseudos, concrete instructions, and patterns are in MC6809InstrFamilies.td
 
 // Test pseudos, concrete instructions, and patterns are in MC6809InstrFamilies.td

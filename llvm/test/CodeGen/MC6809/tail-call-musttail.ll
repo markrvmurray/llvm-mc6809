@@ -14,3 +14,16 @@ define i16 @must(i16 %a, i16 %b, i16 %c) {
   %r = musttail call i16 @g3(i16 %a, i16 %b, i16 %c)
   ret i16 %r
 }
+
+declare void @gv()
+
+; Through a pointer that had to be kept over a call. Left to itself the
+; compiler makes this an ordinary call, which is shorter; asked, it jumps.
+; CHECK-LABEL: must_indirect:
+; CHECK-NOT:   jsr
+; CHECK:       tfr d,pc
+define void @must_indirect(ptr %f) {
+  call void @gv()
+  musttail call void %f(ptr %f)
+  ret void
+}

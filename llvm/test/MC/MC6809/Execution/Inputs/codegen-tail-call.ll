@@ -78,3 +78,36 @@ define i16 @quotient(i16 %a, i16 %b) {
   %q = sdiv i16 %a, %b
   ret i16 %q
 }
+
+; Through a pointer. With only a byte argument the target stays in X, where
+; it arrived.
+define i16 @pick(ptr %f, i8 %k) {
+  %r = tail call i16 %f(i8 %k)
+  ret i16 %r
+}
+
+; A word argument takes X: the target, this function's own second argument,
+; goes from the stack to D and from D to the program counter.
+define i16 @apply(i16 %v, ptr %f) {
+  %r = tail call i16 %f(i16 %v)
+  ret i16 %r
+}
+
+; The same out of a frame, with a register to restore on the way.
+define i16 @apply_framed(i16 %v, ptr %f) {
+  %buf = alloca [6 x i16]
+  call void @fill(ptr %buf, i16 %v)
+  %p = getelementptr [6 x i16], ptr %buf, i16 0, i16 5
+  %w = load i16, ptr %p
+  %r = tail call i16 %f(i16 %w)
+  ret i16 %r
+}
+
+; An operation found in the object it is applied to, with a second argument
+; passed on where it lies.
+define i16 @dispatch(ptr %obj, i16 %n) {
+  %slot = getelementptr inbounds ptr, ptr %obj, i16 2
+  %f = load ptr, ptr %slot
+  %r = tail call i16 %f(ptr %obj, i16 %n)
+  ret i16 %r
+}
