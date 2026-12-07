@@ -16,10 +16,10 @@
 //     ldb 1,s ; addb ,s ; adca 2,s ; std 2,x
 //
 // The bytes were in the direct page all along. After register allocation,
-// and before the frame is laid out, this pass finds a spill slot whose one
-// store holds a byte just extracted from a direct-page register, and whose
-// every read, in the same block and with that register unchanged, can take
-// the byte in place: a byte add, subtract or carry-chain operation reads it
+// and before the frame is laid out, this pass finds a store to a spill slot
+// of a byte just extracted from a direct-page register, whose every read --
+// in the same block, with that register unchanged, and none reachable
+// beyond it -- can take the byte in place: a byte add, subtract or carry-chain operation reads it
 // as its second operand (`addb <__rs1lo`), and a reload becomes a copy from
 // it. The extract, the store and the slot go:
 //
@@ -34,6 +34,7 @@
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -95,6 +96,40 @@ static bool isSlotAt(const MachineInstr &MI, unsigned OpIdx, int FI) {
   return MI.getNumOperands() > OpIdx + 1 && MI.getOperand(OpIdx).isFI() && MI.getOperand(OpIdx).getIndex() == FI && MI.getOperand(OpIdx + 1).isImm() && MI.getOperand(OpIdx + 1).getImm() == 0;
 }
 
+// Whether a store fills the slot's first byte, ending the life of what the
+// slot held there.
+static bool overwritesByte0(const MachineInstr &MI, int FI) {
+  unsigned Opc = MI.getOpcode();
+  return (Opc == MC6809::Store_i8_Mem || Opc == MC6809::Store_i16_Mem) && isSlotAt(MI, 1, FI);
+}
+
+// Whether the slot's first byte, as it stands at the end of MBB, can be read:
+// some block reachable from it refers to the slot before overwriting that
+// byte. Stack-slot colouring gives one slot to values whose lives do not
+// meet, so another block naming the slot need not read this value.
+static bool slotReadAfter(MachineBasicBlock &MBB, int FI) {
+  SmallVector<MachineBasicBlock *, 8> Work(MBB.successors());
+  SmallPtrSet<MachineBasicBlock *, 16> Seen;
+  while (!Work.empty()) {
+    MachineBasicBlock *B = Work.pop_back_val();
+    if (!Seen.insert(B).second)
+      continue;
+    const MachineInstr *First = nullptr;
+    for (const MachineInstr &MI : *B)
+      if (any_of(MI.operands(), [&](const MachineOperand &MO) { return MO.isFI() && MO.getIndex() == FI; })) {
+        First = &MI;
+        break;
+      }
+    if (!First) {
+      append_range(Work, B->successors());
+      continue;
+    }
+    if (!overwritesByte0(*First, FI))
+      return true;
+  }
+  return false;
+}
+
 bool MC6809DirectPageByteOperands::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
@@ -118,8 +153,9 @@ bool MC6809DirectPageByteOperands::runOnMachineFunction(MachineFunction &MF) {
         continue;
       int FI = Store.getOperand(1).getIndex();
       // A compiler temporary: not fixed, not a variable's (no alloca
-      // behind it), one byte. Every reference to it is checked below.
-      if (MFI.isFixedObjectIndex(FI) || MFI.getObjectAllocation(FI) || MFI.getObjectSize(FI) != 1 || !isSlotAt(Store, 1, FI) || !Store.getOperand(0).isKill())
+      // behind it). It may be wider than the byte where colouring gave it
+      // to a wider value too; the byte's own reads are checked below.
+      if (MFI.isFixedObjectIndex(FI) || MFI.getObjectAllocation(FI) || !isSlotAt(Store, 1, FI) || !Store.getOperand(0).isKill())
         continue;
       Register Byte = Store.getOperand(0).getReg();
       // The byte was just extracted from a direct-page register.
@@ -149,7 +185,7 @@ bool MC6809DirectPageByteOperands::runOnMachineFunction(MachineFunction &MF) {
       MachineInstr *Last = nullptr;
       for (MachineBasicBlock::iterator J = std::next(MachineBasicBlock::iterator(Store)); J != MBB.end(); ++J) {
         bool Names = any_of(J->operands(), [&](const MachineOperand &MO) { return MO.isFI() && MO.getIndex() == FI; });
-        if (Names && J->getOpcode() == MC6809::Store_i8_Mem) {
+        if (Names && overwritesByte0(*J, FI)) {
           Covered = true;
           break;
         }
@@ -171,7 +207,7 @@ bool MC6809DirectPageByteOperands::runOnMachineFunction(MachineFunction &MF) {
       }
       if (!OK || Reads.empty())
         continue;
-      if (!Covered && any_of(Refs[FI], [&](MachineInstr *R) { return R->getParent() != &MBB; }))
+      if (!Covered && slotReadAfter(MBB, FI))
         continue;
       // The register now lives to the last read: no kill before it.
       for (auto J = Extract->getIterator(); J != std::next(Last->getIterator()); ++J)
