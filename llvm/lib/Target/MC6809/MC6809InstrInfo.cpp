@@ -3437,14 +3437,19 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
     // i8→i16 anyext pseudo. Only the low byte is defined; high byte is
     // don't-care. Emit the low-byte copy (dst's lo-byte sub-physreg ←
     // SrcReg); leave the high byte whatever regalloc/prior code left
-    // there.
+    // there, but say it is defined: a later partial update of it (`ora #1`
+    // setting a stop bit above the byte) reads it, and liveness must not
+    // see a read of a register nothing defined.
     MachineFunction &MF = *MI.getMF();
     const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
     Register DstReg = MI.getOperand(0).getReg();
     Register SrcReg = MI.getOperand(1).getReg();
     Register DstLo = TRI->getSubReg(DstReg, MC6809::sub_lo_byte);
-    assert(DstLo && "16-bit dest must have byte sub-registers");
+    Register DstHi = TRI->getSubReg(DstReg, MC6809::sub_hi_byte);
+    assert(DstLo && DstHi && "16-bit dest must have byte sub-registers");
     copyPhysReg(*MI.getParent(), MI, MI.getDebugLoc(), DstLo, SrcReg, /*KillSrc=*/false);
+    if (SrcReg != DstHi)
+      BuildMI(*MI.getParent(), MI, MI.getDebugLoc(), get(TargetOpcode::IMPLICIT_DEF), DstHi);
     MI.eraseFromParent();
     return true;
   }
