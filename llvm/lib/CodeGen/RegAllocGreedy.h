@@ -324,6 +324,10 @@ private:
   void enqueue(PQueue &CurQueue, const LiveInterval *LI);
   const LiveInterval *dequeue(PQueue &CurQueue);
 
+  /// Unspillable ranges unassigned while an edit shrank them, with the
+  /// register each held; reassigned at the next dequeue.
+  SmallVector<std::pair<Register, MCRegister>, 4> ShrunkUnspillable;
+
   bool hasVirtRegAlloc();
   BlockFrequency calcBlockSplitCost();
   bool addSplitConstraints(InterferenceCache::Cursor, BlockFrequency &,

@@ -388,8 +388,19 @@ void RAGreedy::LRE_WillShrinkVirtReg(Register VirtReg) {
   if (!VRM->hasPhys(VirtReg))
     return;
 
-  // Register is assigned, put it back on the queue for reassignment.
   LiveInterval &LI = LIS->getInterval(VirtReg);
+  // An unspillable range keeps its register: shrinking only removes
+  // segments, so the register stays free for what is left. Queued again,
+  // it could find the ranges it evicted -- which carry its cascade and so
+  // cannot be evicted by it -- back in every register of a small class,
+  // and allocation would fail. It is given back once the edit is done.
+  if (!LI.isSpillable()) {
+    ShrunkUnspillable.push_back({VirtReg, VRM->getPhys(VirtReg)});
+    Matrix->unassign(LI);
+    return;
+  }
+
+  // Register is assigned, put it back on the queue for reassignment.
   Matrix->unassign(LI);
   RegAllocBase::enqueue(&LI);
 }
@@ -522,6 +533,7 @@ void RAGreedy::ExtraRegInfo::LRE_DidCloneVirtReg(Register New, Register Old) {
 void RAGreedy::releaseMemory() {
   SpillerInstance.reset();
   GlobalCand.clear();
+  ShrunkUnspillable.clear();
 }
 
 void RAGreedy::enqueueImpl(const LiveInterval *LI) { enqueue(Queue, LI); }
@@ -624,7 +636,22 @@ unsigned DummyPriorityAdvisor::getPriority(const LiveInterval &LI) const {
   return ~Reg.virtRegIndex();
 }
 
-const LiveInterval *RAGreedy::dequeue() { return dequeue(Queue); }
+const LiveInterval *RAGreedy::dequeue() {
+  // The previous range is placed by now: give the shrunk unspillable
+  // ranges their registers back, or queue them where that is no longer
+  // possible (or nothing is left of them, for the base to remove).
+  for (auto [Reg, PhysReg] : ShrunkUnspillable) {
+    if (VRM->hasPhys(Reg) || !LIS->hasInterval(Reg))
+      continue;
+    LiveInterval &LI = LIS->getInterval(Reg);
+    if (!LI.empty() && !MRI->reg_nodbg_empty(Reg) && Matrix->checkInterference(LI, PhysReg) == LiveRegMatrix::IK_Free)
+      Matrix->assign(LI, PhysReg);
+    else
+      RegAllocBase::enqueue(&LI);
+  }
+  ShrunkUnspillable.clear();
+  return dequeue(Queue);
+}
 
 const LiveInterval *RAGreedy::dequeue(PQueue &CurQueue) {
   if (CurQueue.empty())
