@@ -59,3 +59,15 @@ define i16 @forward(i32 %l, i16 %w, i8 %b) {
   %r = tail call i16 @mix(i32 %l, i16 %w, i8 %c)
   ret i16 %r
 }
+
+declare i32 @widen(i32, i16)
+
+; A long result: the callee writes it through the pointer this function was
+; handed, which is passed on in X after a call that used X.
+define i32 @long_forward(i32 %l, i16 %w) {
+  call void @fill(ptr @scratch, i16 %w)
+  %r = tail call i32 @widen(i32 %l, i16 %w)
+  ret i32 %r
+}
+
+@scratch = global [6 x i16] zeroinitializer

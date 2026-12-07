@@ -1252,29 +1252,10 @@ define i32 @test_tail_i32(i32 %a, i32 %b) {
   ; CHECK-MC6809-NEXT:   [[FRAME_INDEX3:%[0-9]+]]:_(p0) = G_FRAME_INDEX %fixed-stack.0
   ; CHECK-MC6809-NEXT:   [[LOAD3:%[0-9]+]]:_(s16) = G_LOAD [[FRAME_INDEX3]](p0) :: (invariant load (s16) from %fixed-stack.0, align 1)
   ; CHECK-MC6809-NEXT:   [[MV1:%[0-9]+]]:_(s32) = G_MERGE_VALUES [[LOAD2]](s16), [[LOAD3]](s16)
-  ; CHECK-MC6809-NEXT:   ADJCALLSTACKDOWN 8, 0, implicit-def $ss, implicit $ss
-  ; CHECK-MC6809-NEXT:   [[FRAME_INDEX4:%[0-9]+]]:_(p0) = G_FRAME_INDEX %stack.0
   ; CHECK-MC6809-NEXT:   [[UV:%[0-9]+]]:_(s16), [[UV1:%[0-9]+]]:_(s16) = G_UNMERGE_VALUES [[MV]](s32)
-  ; CHECK-MC6809-NEXT:   [[COPY1:%[0-9]+]]:_(p0) = COPY $ss
-  ; CHECK-MC6809-NEXT:   [[C:%[0-9]+]]:_(s16) = G_CONSTANT i16 2
-  ; CHECK-MC6809-NEXT:   [[PTR_ADD:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C]](s16)
-  ; CHECK-MC6809-NEXT:   G_STORE [[UV]](s16), [[PTR_ADD]](p0) :: (store (s16) into stack + 2, align 1)
-  ; CHECK-MC6809-NEXT:   [[C1:%[0-9]+]]:_(s16) = G_CONSTANT i16 0
-  ; CHECK-MC6809-NEXT:   [[PTR_ADD1:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C1]](s16)
-  ; CHECK-MC6809-NEXT:   G_STORE [[UV1]](s16), [[PTR_ADD1]](p0) :: (store (s16) into stack, align 1)
   ; CHECK-MC6809-NEXT:   [[UV2:%[0-9]+]]:_(s16), [[UV3:%[0-9]+]]:_(s16) = G_UNMERGE_VALUES [[MV1]](s32)
-  ; CHECK-MC6809-NEXT:   [[C2:%[0-9]+]]:_(s16) = G_CONSTANT i16 6
-  ; CHECK-MC6809-NEXT:   [[PTR_ADD2:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C2]](s16)
-  ; CHECK-MC6809-NEXT:   G_STORE [[UV2]](s16), [[PTR_ADD2]](p0) :: (store (s16) into stack + 6, align 1)
-  ; CHECK-MC6809-NEXT:   [[C3:%[0-9]+]]:_(s16) = G_CONSTANT i16 4
-  ; CHECK-MC6809-NEXT:   [[PTR_ADD3:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C3]](s16)
-  ; CHECK-MC6809-NEXT:   G_STORE [[UV3]](s16), [[PTR_ADD3]](p0) :: (store (s16) into stack + 4, align 1)
-  ; CHECK-MC6809-NEXT:   $ix = COPY [[FRAME_INDEX4]](p0)
-  ; CHECK-MC6809-NEXT:   LongBranchSubroutine @tail_i32_callee, mc6809_csr, implicit $ix
-  ; CHECK-MC6809-NEXT:   [[LOAD4:%[0-9]+]]:_(s32) = G_LOAD [[FRAME_INDEX4]](p0) :: (load (s32) from %stack.0, align 1)
-  ; CHECK-MC6809-NEXT:   ADJCALLSTACKUP 8, 0, implicit-def $ss, implicit $ss
-  ; CHECK-MC6809-NEXT:   G_STORE [[LOAD4]](s32), [[COPY]](p0) :: (store (s32), align 1)
-  ; CHECK-MC6809-NEXT:   RTSr
+  ; CHECK-MC6809-NEXT:   $ix = COPY [[COPY]](p0)
+  ; CHECK-MC6809-NEXT:   TailJump @tail_i32_callee, mc6809_csr, implicit $ix
   ;
   ; CHECK-HD6309-LABEL: name: test_tail_i32
   ; CHECK-HD6309: bb.1 (%ir-block.0):
@@ -1285,21 +1266,8 @@ define i32 @test_tail_i32(i32 %a, i32 %b) {
   ; CHECK-HD6309-NEXT:   [[LOAD:%[0-9]+]]:_(s32) = G_LOAD [[FRAME_INDEX]](p0) :: (invariant load (s32) from %fixed-stack.1, align 1)
   ; CHECK-HD6309-NEXT:   [[FRAME_INDEX1:%[0-9]+]]:_(p0) = G_FRAME_INDEX %fixed-stack.0
   ; CHECK-HD6309-NEXT:   [[LOAD1:%[0-9]+]]:_(s32) = G_LOAD [[FRAME_INDEX1]](p0) :: (invariant load (s32) from %fixed-stack.0, align 1)
-  ; CHECK-HD6309-NEXT:   ADJCALLSTACKDOWN 8, 0, implicit-def $ss, implicit $ss
-  ; CHECK-HD6309-NEXT:   [[FRAME_INDEX2:%[0-9]+]]:_(p0) = G_FRAME_INDEX %stack.0
-  ; CHECK-HD6309-NEXT:   [[COPY1:%[0-9]+]]:_(p0) = COPY $ss
-  ; CHECK-HD6309-NEXT:   [[C:%[0-9]+]]:_(s16) = G_CONSTANT i16 0
-  ; CHECK-HD6309-NEXT:   [[PTR_ADD:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C]](s16)
-  ; CHECK-HD6309-NEXT:   G_STORE [[LOAD]](s32), [[PTR_ADD]](p0) :: (store (s32) into stack, align 1)
-  ; CHECK-HD6309-NEXT:   [[C1:%[0-9]+]]:_(s16) = G_CONSTANT i16 4
-  ; CHECK-HD6309-NEXT:   [[PTR_ADD1:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C1]](s16)
-  ; CHECK-HD6309-NEXT:   G_STORE [[LOAD1]](s32), [[PTR_ADD1]](p0) :: (store (s32) into stack + 4, align 1)
-  ; CHECK-HD6309-NEXT:   $ix = COPY [[FRAME_INDEX2]](p0)
-  ; CHECK-HD6309-NEXT:   LongBranchSubroutine @tail_i32_callee, mc6809_csr, implicit $ix
-  ; CHECK-HD6309-NEXT:   [[LOAD2:%[0-9]+]]:_(s32) = G_LOAD [[FRAME_INDEX2]](p0) :: (load (s32) from %stack.0, align 1)
-  ; CHECK-HD6309-NEXT:   ADJCALLSTACKUP 8, 0, implicit-def $ss, implicit $ss
-  ; CHECK-HD6309-NEXT:   G_STORE [[LOAD2]](s32), [[COPY]](p0) :: (store (s32), align 1)
-  ; CHECK-HD6309-NEXT:   RTSr
+  ; CHECK-HD6309-NEXT:   $ix = COPY [[COPY]](p0)
+  ; CHECK-HD6309-NEXT:   TailJump @tail_i32_callee, mc6809_csr, implicit $ix
   %r = tail call i32 @tail_i32_callee(i32 %a, i32 %b)
   ret i32 %r
 }
@@ -1330,41 +1298,10 @@ define i64 @test_tail_i64(i64 %a, i64 %b) {
   ; CHECK-MC6809-NEXT:   [[FRAME_INDEX7:%[0-9]+]]:_(p0) = G_FRAME_INDEX %fixed-stack.0
   ; CHECK-MC6809-NEXT:   [[LOAD7:%[0-9]+]]:_(s16) = G_LOAD [[FRAME_INDEX7]](p0) :: (invariant load (s16) from %fixed-stack.0, align 1)
   ; CHECK-MC6809-NEXT:   [[MV1:%[0-9]+]]:_(s64) = G_MERGE_VALUES [[LOAD4]](s16), [[LOAD5]](s16), [[LOAD6]](s16), [[LOAD7]](s16)
-  ; CHECK-MC6809-NEXT:   ADJCALLSTACKDOWN 16, 0, implicit-def $ss, implicit $ss
-  ; CHECK-MC6809-NEXT:   [[FRAME_INDEX8:%[0-9]+]]:_(p0) = G_FRAME_INDEX %stack.0
   ; CHECK-MC6809-NEXT:   [[UV:%[0-9]+]]:_(s16), [[UV1:%[0-9]+]]:_(s16), [[UV2:%[0-9]+]]:_(s16), [[UV3:%[0-9]+]]:_(s16) = G_UNMERGE_VALUES [[MV]](s64)
-  ; CHECK-MC6809-NEXT:   [[COPY1:%[0-9]+]]:_(p0) = COPY $ss
-  ; CHECK-MC6809-NEXT:   [[C:%[0-9]+]]:_(s16) = G_CONSTANT i16 6
-  ; CHECK-MC6809-NEXT:   [[PTR_ADD:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C]](s16)
-  ; CHECK-MC6809-NEXT:   G_STORE [[UV]](s16), [[PTR_ADD]](p0) :: (store (s16) into stack + 6, align 1)
-  ; CHECK-MC6809-NEXT:   [[C1:%[0-9]+]]:_(s16) = G_CONSTANT i16 4
-  ; CHECK-MC6809-NEXT:   [[PTR_ADD1:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C1]](s16)
-  ; CHECK-MC6809-NEXT:   G_STORE [[UV1]](s16), [[PTR_ADD1]](p0) :: (store (s16) into stack + 4, align 1)
-  ; CHECK-MC6809-NEXT:   [[C2:%[0-9]+]]:_(s16) = G_CONSTANT i16 2
-  ; CHECK-MC6809-NEXT:   [[PTR_ADD2:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C2]](s16)
-  ; CHECK-MC6809-NEXT:   G_STORE [[UV2]](s16), [[PTR_ADD2]](p0) :: (store (s16) into stack + 2, align 1)
-  ; CHECK-MC6809-NEXT:   [[C3:%[0-9]+]]:_(s16) = G_CONSTANT i16 0
-  ; CHECK-MC6809-NEXT:   [[PTR_ADD3:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C3]](s16)
-  ; CHECK-MC6809-NEXT:   G_STORE [[UV3]](s16), [[PTR_ADD3]](p0) :: (store (s16) into stack, align 1)
   ; CHECK-MC6809-NEXT:   [[UV4:%[0-9]+]]:_(s16), [[UV5:%[0-9]+]]:_(s16), [[UV6:%[0-9]+]]:_(s16), [[UV7:%[0-9]+]]:_(s16) = G_UNMERGE_VALUES [[MV1]](s64)
-  ; CHECK-MC6809-NEXT:   [[C4:%[0-9]+]]:_(s16) = G_CONSTANT i16 14
-  ; CHECK-MC6809-NEXT:   [[PTR_ADD4:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C4]](s16)
-  ; CHECK-MC6809-NEXT:   G_STORE [[UV4]](s16), [[PTR_ADD4]](p0) :: (store (s16) into stack + 14, align 1)
-  ; CHECK-MC6809-NEXT:   [[C5:%[0-9]+]]:_(s16) = G_CONSTANT i16 12
-  ; CHECK-MC6809-NEXT:   [[PTR_ADD5:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C5]](s16)
-  ; CHECK-MC6809-NEXT:   G_STORE [[UV5]](s16), [[PTR_ADD5]](p0) :: (store (s16) into stack + 12, align 1)
-  ; CHECK-MC6809-NEXT:   [[C6:%[0-9]+]]:_(s16) = G_CONSTANT i16 10
-  ; CHECK-MC6809-NEXT:   [[PTR_ADD6:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C6]](s16)
-  ; CHECK-MC6809-NEXT:   G_STORE [[UV6]](s16), [[PTR_ADD6]](p0) :: (store (s16) into stack + 10, align 1)
-  ; CHECK-MC6809-NEXT:   [[C7:%[0-9]+]]:_(s16) = G_CONSTANT i16 8
-  ; CHECK-MC6809-NEXT:   [[PTR_ADD7:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C7]](s16)
-  ; CHECK-MC6809-NEXT:   G_STORE [[UV7]](s16), [[PTR_ADD7]](p0) :: (store (s16) into stack + 8, align 1)
-  ; CHECK-MC6809-NEXT:   $ix = COPY [[FRAME_INDEX8]](p0)
-  ; CHECK-MC6809-NEXT:   LongBranchSubroutine @tail_i64_callee, mc6809_csr, implicit $ix
-  ; CHECK-MC6809-NEXT:   [[LOAD8:%[0-9]+]]:_(s64) = G_LOAD [[FRAME_INDEX8]](p0) :: (load (s64) from %stack.0, align 1)
-  ; CHECK-MC6809-NEXT:   ADJCALLSTACKUP 16, 0, implicit-def $ss, implicit $ss
-  ; CHECK-MC6809-NEXT:   G_STORE [[LOAD8]](s64), [[COPY]](p0) :: (store (s64), align 1)
-  ; CHECK-MC6809-NEXT:   RTSr
+  ; CHECK-MC6809-NEXT:   $ix = COPY [[COPY]](p0)
+  ; CHECK-MC6809-NEXT:   TailJump @tail_i64_callee, mc6809_csr, implicit $ix
   ;
   ; CHECK-HD6309-LABEL: name: test_tail_i64
   ; CHECK-HD6309: bb.1 (%ir-block.0):
@@ -1381,29 +1318,10 @@ define i64 @test_tail_i64(i64 %a, i64 %b) {
   ; CHECK-HD6309-NEXT:   [[FRAME_INDEX3:%[0-9]+]]:_(p0) = G_FRAME_INDEX %fixed-stack.0
   ; CHECK-HD6309-NEXT:   [[LOAD3:%[0-9]+]]:_(s32) = G_LOAD [[FRAME_INDEX3]](p0) :: (invariant load (s32) from %fixed-stack.0, align 1)
   ; CHECK-HD6309-NEXT:   [[MV1:%[0-9]+]]:_(s64) = G_MERGE_VALUES [[LOAD2]](s32), [[LOAD3]](s32)
-  ; CHECK-HD6309-NEXT:   ADJCALLSTACKDOWN 16, 0, implicit-def $ss, implicit $ss
-  ; CHECK-HD6309-NEXT:   [[FRAME_INDEX4:%[0-9]+]]:_(p0) = G_FRAME_INDEX %stack.0
   ; CHECK-HD6309-NEXT:   [[UV:%[0-9]+]]:_(s32), [[UV1:%[0-9]+]]:_(s32) = G_UNMERGE_VALUES [[MV]](s64)
-  ; CHECK-HD6309-NEXT:   [[COPY1:%[0-9]+]]:_(p0) = COPY $ss
-  ; CHECK-HD6309-NEXT:   [[C:%[0-9]+]]:_(s16) = G_CONSTANT i16 4
-  ; CHECK-HD6309-NEXT:   [[PTR_ADD:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C]](s16)
-  ; CHECK-HD6309-NEXT:   G_STORE [[UV]](s32), [[PTR_ADD]](p0) :: (store (s32) into stack + 4, align 1)
-  ; CHECK-HD6309-NEXT:   [[C1:%[0-9]+]]:_(s16) = G_CONSTANT i16 0
-  ; CHECK-HD6309-NEXT:   [[PTR_ADD1:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C1]](s16)
-  ; CHECK-HD6309-NEXT:   G_STORE [[UV1]](s32), [[PTR_ADD1]](p0) :: (store (s32) into stack, align 1)
   ; CHECK-HD6309-NEXT:   [[UV2:%[0-9]+]]:_(s32), [[UV3:%[0-9]+]]:_(s32) = G_UNMERGE_VALUES [[MV1]](s64)
-  ; CHECK-HD6309-NEXT:   [[C2:%[0-9]+]]:_(s16) = G_CONSTANT i16 12
-  ; CHECK-HD6309-NEXT:   [[PTR_ADD2:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C2]](s16)
-  ; CHECK-HD6309-NEXT:   G_STORE [[UV2]](s32), [[PTR_ADD2]](p0) :: (store (s32) into stack + 12, align 1)
-  ; CHECK-HD6309-NEXT:   [[C3:%[0-9]+]]:_(s16) = G_CONSTANT i16 8
-  ; CHECK-HD6309-NEXT:   [[PTR_ADD3:%[0-9]+]]:_(p0) = G_PTR_ADD [[COPY1]], [[C3]](s16)
-  ; CHECK-HD6309-NEXT:   G_STORE [[UV3]](s32), [[PTR_ADD3]](p0) :: (store (s32) into stack + 8, align 1)
-  ; CHECK-HD6309-NEXT:   $ix = COPY [[FRAME_INDEX4]](p0)
-  ; CHECK-HD6309-NEXT:   LongBranchSubroutine @tail_i64_callee, mc6809_csr, implicit $ix
-  ; CHECK-HD6309-NEXT:   [[LOAD4:%[0-9]+]]:_(s64) = G_LOAD [[FRAME_INDEX4]](p0) :: (load (s64) from %stack.0, align 1)
-  ; CHECK-HD6309-NEXT:   ADJCALLSTACKUP 16, 0, implicit-def $ss, implicit $ss
-  ; CHECK-HD6309-NEXT:   G_STORE [[LOAD4]](s64), [[COPY]](p0) :: (store (s64), align 1)
-  ; CHECK-HD6309-NEXT:   RTSr
+  ; CHECK-HD6309-NEXT:   $ix = COPY [[COPY]](p0)
+  ; CHECK-HD6309-NEXT:   TailJump @tail_i64_callee, mc6809_csr, implicit $ix
   %r = tail call i64 @tail_i64_callee(i64 %a, i64 %b)
   ret i64 %r
 }

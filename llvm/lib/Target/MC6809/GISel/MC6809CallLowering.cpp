@@ -386,6 +386,17 @@ static bool isLargeReturnType(const Type *Ty, const DataLayout &DL) {
   return DL.getTypeStoreSize(const_cast<Type *>(Ty)).getKnownMinValue() > 2;
 }
 
+/// The argument that carries the address of the buffer for a large result:
+/// a pointer ahead of the written arguments, which the calling convention
+/// puts in X.
+static CallLowering::ArgInfo hiddenResultPointer(Register Addr, LLVMContext &Ctx) {
+  // No written argument has this index.
+  CallLowering::ArgInfo Arg(Addr, PointerType::get(Ctx, 0), /*OrigArgIndex=*/~0u);
+  adjustArgFlags(Arg, LLT::pointer(0, 16));
+  Arg.Flags[0].setSRet();
+  return Arg;
+}
+
 bool MC6809CallLowering::lowerReturn(MachineIRBuilder &MIRBuilder, const Value *Val, ArrayRef<Register> VRegs, FunctionLoweringInfo &FLI) const {
   MachineFunction &MF = MIRBuilder.getMF();
   const auto &TFI = static_cast<const MC6809FrameLowering &>(*MF.getSubtarget().getFrameLowering());
@@ -486,15 +497,8 @@ bool MC6809CallLowering::lowerFormalArguments(MachineIRBuilder &MIRBuilder, cons
   // The vreg holding the incoming pointer is stashed in MC6809FunctionInfo
   // so lowerReturn can store the result through it.
   if (isLargeReturnType(F.getReturnType(), DL)) {
-    LLT PtrLLT = LLT::pointer(0, 16);
-    Register SRetVReg = MRI.createGenericVirtualRegister(PtrLLT);
-    Type *PtrTy = PointerType::get(F.getContext(), 0);
-    // Use OrigArgIndex = ~0u to mark this as a synthetic arg distinct from
-    // any real function-level arg index.
-    ArgInfo SRetArg(SRetVReg, PtrTy, /*OrigArgIndex=*/~0u);
-    adjustArgFlags(SRetArg, PtrLLT);
-    SRetArg.Flags[0].setSRet();
-    SplitArgs.insert(SplitArgs.begin(), SRetArg);
+    Register SRetVReg = MRI.createGenericVirtualRegister(LLT::pointer(0, 16));
+    SplitArgs.insert(SplitArgs.begin(), hiddenResultPointer(SRetVReg, F.getContext()));
 
     auto *FuncInfo = MF.getInfo<MC6809FunctionInfo>();
     FuncInfo->SRetReturnReg = SRetVReg;
@@ -574,15 +578,18 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
   if (!Info.CB || !Info.Callee.isGlobal())
     return false;
 
-  // A result too large for a register comes back through a pointer to a
-  // buffer in this function's frame, which is gone by the time the callee
-  // writes it.
-  if (isLargeReturnType(Info.OrigRet.Ty, DL))
-    return false;
-
-  // A result the callee leaves on the stack lands in the argument area. This
-  // function's caller only made room for that if it expects the same result.
-  if (!Info.OrigRet.Ty->isVoidTy()) {
+  if (isLargeReturnType(Info.OrigRet.Ty, DL)) {
+    // A result too large for a register is written through a pointer. The
+    // callee can be handed the pointer this function was given for its own
+    // result, but only for a result of the very same type: where the types
+    // differ, or this function returns nothing, the callee would write bytes
+    // this function's caller did not ask for, or made no room for.
+    if (Info.OrigRet.Ty != F.getReturnType())
+      return false;
+  } else if (!Info.OrigRet.Ty->isVoidTy()) {
+    // A result the callee leaves on the stack lands in the argument area.
+    // This function's caller only made room for that if it expects the same
+    // result.
     SmallVector<ArgInfo, 2> RetArgs;
     splitToValueTypes(Info.OrigRet, RetArgs, DL);
     SmallVector<CCValAssign, 2> RetLocs;
@@ -680,6 +687,10 @@ bool MC6809CallLowering::lowerCall(MachineIRBuilder &MIRBuilder, CallLoweringInf
     SmallVector<ArgInfo, 8> TailArgs;
     for (auto &OrigArg : Info.OrigArgs)
       splitToValueTypes(OrigArg, TailArgs, DL);
+    // A large result goes where this function's own was to go: the callee is
+    // handed the pointer this function received, in the same register.
+    if (Register OwnResult = MF.getInfo<MC6809FunctionInfo>()->SRetReturnReg; OwnResult.isValid() && isLargeReturnType(Info.OrigRet.Ty, DL))
+      TailArgs.insert(TailArgs.begin(), hiddenResultPointer(OwnResult, MF.getFunction().getContext()));
     if (isEligibleForTailCall(MIRBuilder, Info, TailArgs))
       return lowerTailCall(MIRBuilder, Info, TailArgs);
     if (Info.IsMustTailCall)
@@ -735,11 +746,7 @@ bool MC6809CallLowering::lowerCall(MachineIRBuilder &MIRBuilder, CallLoweringInf
                                                  /*isSpillSlot=*/false);
     auto FIReg = MIRBuilder.buildFrameIndex(PtrLLT, SRetFI);
     SRetAddrVReg = FIReg.getReg(0);
-    Type *PtrTy = PointerType::get(Info.OrigRet.Ty->getContext(), 0);
-    ArgInfo SRetArg(SRetAddrVReg, PtrTy, /*OrigArgIndex=*/~0u);
-    adjustArgFlags(SRetArg, PtrLLT);
-    SRetArg.Flags[0].setSRet();
-    OutArgs.insert(OutArgs.begin(), SRetArg);
+    OutArgs.insert(OutArgs.begin(), hiddenResultPointer(SRetAddrVReg, Info.OrigRet.Ty->getContext()));
   }
 
   SmallVector<ArgInfo, 8> InArgs;

@@ -25,6 +25,12 @@ __attribute__((noinline)) unsigned int mix(unsigned long l, unsigned int w, unsi
     return (unsigned int)(l >> 16) + (unsigned int)l + w + b;
 }
 
+extern unsigned long long_forward(unsigned long l, unsigned int w);
+
+__attribute__((noinline)) unsigned long widen(unsigned long l, unsigned int w) {
+    return l * 3 + w;
+}
+
 void test_main(void) {
     h_putx(is_even(20000, 0xBEEF)); h_putnl();  /* CHECK: BEEF */
     h_putx(steps); h_putnl();                   /* CHECK-NEXT: 4E20 */
@@ -36,4 +42,7 @@ void test_main(void) {
 
     /* 0x1000 + 0x0200 + 0x0030 + (4 + 1) = 0x1235 */
     h_putx(forward(0x10000200UL, 0x30, 4)); h_putnl();  /* CHECK-NEXT: 1235 */
+
+    /* 0x00012345 * 3 + 0x11 = 0x000369E0 */
+    h_putlong(long_forward(0x00012345UL, 0x11)); h_putnl();  /* CHECK-NEXT: 000369E0 */
 }

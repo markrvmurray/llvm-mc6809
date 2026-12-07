@@ -1,6 +1,7 @@
 ; RUN: llc -global-isel -global-isel-abort=1 -O1 -mtriple=mc6809 \
 ; RUN:   %S/Inputs/codegen-tail-call.ll -o %t-raw.s 2>/dev/null
 ; RUN: grep 'lbra[[:space:]]*is_odd' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*widen' %t-raw.s
 ; RUN: grep -v '\.directpage' %t-raw.s > %t-funcs.s
 ; RUN: %clang6809 -Oz -c -o %t-harness.o %S/Inputs/harness-tail-call.c
 ; RUN: echo '.include "runtime.inc"' > %t-all.s
@@ -14,6 +15,7 @@
 ; RUN: llc -global-isel -global-isel-abort=1 -O2 -mtriple=mc6809 \
 ; RUN:   %S/Inputs/codegen-tail-call.ll -o %t-raw.s 2>/dev/null
 ; RUN: grep 'lbra[[:space:]]*is_odd' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*widen' %t-raw.s
 ; RUN: grep -v '\.directpage' %t-raw.s > %t-funcs.s
 ; RUN: %clang6809 -Oz -c -o %t-harness.o %S/Inputs/harness-tail-call.c
 ; RUN: echo '.include "runtime.inc"' > %t-all.s
@@ -27,6 +29,7 @@
 ; RUN: llc -global-isel -global-isel-abort=1 -O2 -mcpu=hd6309 -mtriple=mc6809 \
 ; RUN:   %S/Inputs/codegen-tail-call.ll -o %t-raw.s 2>/dev/null
 ; RUN: grep 'lbra[[:space:]]*is_odd' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*widen' %t-raw.s
 ; RUN: grep -v '\.directpage' %t-raw.s > %t-funcs.s
 ; RUN: %clang6809 -Oz -c -o %t-harness.o %S/Inputs/harness-tail-call.c
 ; RUN: echo '.include "runtime.inc"' > %t-all.s
@@ -42,7 +45,8 @@
 ; Codegen execution test: calls in tail position made as jumps. Two functions
 ; call each other 20,000 deep, which only fits the stack because no return
 ; address is pushed; a caller with a frame and a saved register jumps out of
-; it; and arguments on the stack are passed on where they lie.
+; it; arguments on the stack are passed on where they lie; and a long result
+; is written by the callee through the pointer the caller was handed.
 
 ; CHECK: BEEF
 ; CHECK-NEXT: 4E20
@@ -50,3 +54,4 @@
 ; CHECK-NEXT: 1234
 ; CHECK-NEXT: 060F
 ; CHECK-NEXT: 1235
+; CHECK-NEXT: 000369E0
