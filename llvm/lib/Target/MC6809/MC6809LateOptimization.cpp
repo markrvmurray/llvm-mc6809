@@ -1370,6 +1370,10 @@ static bool testCopySource(MachineBasicBlock &MBB, MachineInstr &MI, bool Is6309
   if (Is6309 && !CopyDead)
     return false;
   Register Src = Copy->getOperand(1).getReg();
+  // The test now reads the index register, so no earlier read of it may
+  // claim to be its last: the copy's own read is usually marked so.
+  for (auto It = Copy->getIterator(); It != MI.getIterator(); ++It)
+    It->clearRegisterKills(Src, &TRI);
   BuildMI(MBB, MI, MI.getDebugLoc(), TII.get(Src == MC6809::IX ? MC6809::LEAXi_o0 : MC6809::LEAYi_o0)).addReg(Src);
   MI.eraseFromParent();
   if (CopyDead)

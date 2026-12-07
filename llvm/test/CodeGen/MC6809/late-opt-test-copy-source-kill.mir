@@ -1,0 +1,30 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs %s -o - | FileCheck %s
+#
+# `tfr x,d ; cmpd #0 ; beq`, wanting only Z, is tested in X itself with
+# `leax ,x`. Where D is still wanted the copy stays, and its read of X can
+# no longer be the last: the kill on it must go, or the test reads X after
+# its death.
+
+---
+# CHECK-LABEL: name: copy_kept
+# CHECK:       $ad = TFRp $ix
+# CHECK-NEXT:  LEAXi_o0 $ix, implicit-def $ix, implicit-def $z
+# CHECK-NEXT:  Bbc_OnlyZ 7, %bb.2, implicit $z
+name: copy_kept
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix
+    $ad = TFRp killed $ix
+    CMPDi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ad
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+
+  bb.1:
+    liveins: $ad
+    RTSr implicit $ad
+
+  bb.2:
+    liveins: $ad
+    RTSr implicit $ad
+...
