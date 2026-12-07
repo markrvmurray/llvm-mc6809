@@ -1,0 +1,65 @@
+# RUN: llc -mtriple=mc6809 -relocation-model=pic -start-before=mc6809-expand-pseudos -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=PIC
+# RUN: llc -mtriple=mc6809-unknown-os9 -start-before=mc6809-expand-pseudos -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=OS9
+#
+# A symbol's address is rematerialised (computed again where it is used
+# rather than spilled and reloaded). LEA sets Z, so where Z is live at the
+# new place the register allocator gets the KeepCC form, which defines no
+# flags and expands to the LEA inside a save and restore of CC.
+
+--- |
+  @g = external global i8
+  define void @keep_cc() { ret void }
+  define void @keep_cc_os9() { ret void }
+...
+---
+# PIC-LABEL: keep_cc:
+# PIC:       cmpb #3
+# PIC-NEXT:  pshs cc
+# PIC-NEXT:  leax g,pc
+# PIC-NEXT:  puls cc
+# PIC-NEXT:  beq
+name: keep_cc
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab
+    CMPBi8 3, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    $ix = Lea_iPtr_SymKeepCC @g
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+    LBRAlb %bb.1
+
+  bb.1:
+    liveins: $ix
+    RTSr implicit $ix
+
+  bb.2:
+    liveins: $ix
+    RTSr implicit $ix
+...
+---
+# OS9-LABEL: keep_cc_os9:
+# OS9:       cmpb #3
+# OS9-NEXT:  pshs cc
+# OS9-NEXT:  leax mc6809_os9_data(g),u
+# OS9-NEXT:  puls cc
+# OS9-NEXT:  beq
+name: keep_cc_os9
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab, $su
+    CMPBi8 3, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ab
+    $ix = Lea_iPtr_OS9SymKeepCC target-flags(os9-bss) @g
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+    LBRAlb %bb.1
+
+  bb.1:
+    liveins: $ix
+    RTSr implicit $ix
+
+  bb.2:
+    liveins: $ix
+    RTSr implicit $ix
+...

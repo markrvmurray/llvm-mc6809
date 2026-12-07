@@ -1777,6 +1777,7 @@ bool MC6809InstructionSelector::select(MachineInstr &MI) {
       MRI->setRegClass(DstReg, &MC6809::ACC8_ABRegClass);
       MRI->setRegClass(SrcReg, &MC6809::ACC8_ABRegClass);
       MI.setDesc(TII.get(MC6809::AND_i8_Imm));
+      MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
       MI.getOperand(1).setIsUse();
       MI.tieOperands(0, 1);
       MI.addOperand(MachineOperand::CreateImm(1));
@@ -2194,6 +2195,7 @@ bool MC6809InstructionSelector::select(MachineInstr &MI) {
             MRI->setRegClass(ValReg, ValRC);
           MI.getOperand(1).setReg(Full);
           MI.setDesc(TII.get(MemOpc));
+          MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
           MI.addOperand(MachineOperand::CreateImm(0));
           constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
           return true;
@@ -2392,6 +2394,7 @@ skip_globalvalue_fold:
       if (!RBI.constrainGenericRegister(DstReg, MC6809::ACC8RegClass, *MRI) || !RBI.constrainGenericRegister(SrcReg, MC6809::ACC16RegClass, *MRI))
         return false;
       MI.setDesc(TII.get(MC6809::EXTRACT_LO_i16));
+      MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
       constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
       return true;
     }
@@ -2429,6 +2432,7 @@ skip_globalvalue_fold:
       if (!MRI->getRegClassOrNull(SrcReg))
         MRI->setRegClass(SrcReg, &MC6809::ACC8RegClass);
       MI.setDesc(TII.get(MC6809::AND_i8_Imm));
+      MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
       MI.getOperand(1).setIsUse();
       MI.tieOperands(0, 1);
       MI.addOperand(MachineOperand::CreateImm(1));
@@ -2489,6 +2493,7 @@ skip_globalvalue_fold:
       return false;
     MRI->setRegClass(DstReg, &MC6809::INDEX16RegClass);
     MI.setDesc(TII.get(MC6809::Load_iPtr_Imm));
+    MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
     constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
     return true;
   }
@@ -2510,6 +2515,7 @@ skip_globalvalue_fold:
     if (IsDPGlobal && MRI->getType(DstReg).getSizeInBits() == 8) {
       MRI->setRegClass(DstReg, &MC6809::ACC8RegClass);
       MI.setDesc(TII.get(MC6809::Load_i8_Imm));
+      MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
       constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
       return true;
     }
@@ -2541,6 +2547,7 @@ skip_globalvalue_fold:
       // that (see Lea_iPtr_OS9Weak), so the custom inserter builds it.
       if (GlobalOp.getGlobal()->hasExternalWeakLinkage()) {
         MI.setDesc(TII.get(MC6809::Lea_iPtr_OS9Weak));
+        MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
         constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
         return true;
       }
@@ -2551,6 +2558,7 @@ skip_globalvalue_fold:
       // IS its link-time in-page offset.)
       if (!IsDPGlobal) {
         MI.setDesc(TII.get(OS9Flags != MC6809::MO_NO_FLAGS ? MC6809::Lea_iPtr_OS9Sym : MC6809::Lea_iPtr_Sym));
+        MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
         constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
         return true;
       }
@@ -2567,6 +2575,7 @@ skip_globalvalue_fold:
     // position-independent. The PC-relative form would combine the DP-offset
     // relocation with PCR (garbage), so always use the immediate form for it.
     MI.setDesc(TII.get((MF->getTarget().isPositionIndependent() && !IsDPGlobal) ? MC6809::Lea_iPtr_Sym : MC6809::Load_iPtr_Imm));
+    MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
     constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
     return true;
   }
@@ -2589,6 +2598,7 @@ skip_globalvalue_fold:
       // pointer instead of tying up an index register with a copy of it.
       MI.getOperand(1).ChangeToRegister(MC6809::SS, /*isDef=*/false);
       MI.setDesc(TII.get(MC6809::Load_iPtr_Mem));
+      MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
       MI.addOperand(MachineOperand::CreateImm(SSOff));
       constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
       return true;
@@ -2596,6 +2606,7 @@ skip_globalvalue_fold:
       MRI->setRegClass(AddrReg, &MC6809::INDEX16RegClass);
     }
     MI.setDesc(TII.get(MC6809::Load_iPtr_Mem));
+    MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
     MI.addOperand(MachineOperand::CreateImm(0));
     constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
     return true;
@@ -2616,6 +2627,7 @@ skip_globalvalue_fold:
       // Outgoing-arg-slot shape (see G_LOAD above).
       MI.getOperand(1).ChangeToRegister(MC6809::SS, /*isDef=*/false);
       MI.setDesc(TII.get(MC6809::Store_iPtr_Mem));
+      MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
       MI.addOperand(MachineOperand::CreateImm(SSOff));
       constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
       return true;
@@ -2623,6 +2635,7 @@ skip_globalvalue_fold:
       MRI->setRegClass(AddrReg, &MC6809::INDEX16RegClass);
     }
     MI.setDesc(TII.get(MC6809::Store_iPtr_Mem));
+    MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
     MI.addOperand(MachineOperand::CreateImm(0));
     constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
     return true;

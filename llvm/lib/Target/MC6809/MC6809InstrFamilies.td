@@ -328,6 +328,16 @@ def Lea_iPtr_Sym : MC6809LogicalInstr, StaticStackForm<"Lea_iPtr", "Sym"> {
   dag InOperandList = (ins unknown:$sym);
 }
 
+// The same address where the flags must survive it -- LEA sets Z, so
+// MC6809InstrInfo::reMaterialize swaps this in wherever Z is live at the
+// new place: defines no flags, and expands after allocation to
+// `pshs cc ; lea ; puls cc`.
+let Defs = []<Register> in
+def Lea_iPtr_SymKeepCC : MC6809LogicalInstr {
+  dag OutOperandList = (outs INDEX16:$dst);
+  dag InOperandList = (ins unknown:$sym);
+}
+
 // Address of a writable OS9 global, index register deferred to regalloc — the
 // OS9 analogue of Lea_iPtr_Sym. OS9 writable data lives in the module's data
 // area, reached SU-relative (SU is the data-base register); the symbol carries
@@ -339,6 +349,13 @@ def Lea_iPtr_Sym : MC6809LogicalInstr, StaticStackForm<"Lea_iPtr", "Sym"> {
 // rematerialise the address under pressure rather than spilling it.
 let Defs = [Z], isReMaterializable = 1, isAsCheapAsAMove = 1 in
 def Lea_iPtr_OS9Sym : MC6809LogicalInstr {
+  dag OutOperandList = (outs INDEX16:$dst);
+  dag InOperandList = (ins unknown:$sym);
+}
+
+// Lea_iPtr_OS9Sym where Z must survive it (see Lea_iPtr_SymKeepCC).
+let Defs = []<Register> in
+def Lea_iPtr_OS9SymKeepCC : MC6809LogicalInstr {
   dag OutOperandList = (outs INDEX16:$dst);
   dag InOperandList = (ins unknown:$sym);
 }

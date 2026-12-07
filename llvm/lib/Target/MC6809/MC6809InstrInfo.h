@@ -567,6 +567,16 @@ enum TOF {
 /// if necessary, to be replaced by the scavenger at the end of PEI.
 void emitFrameOffset(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI, const DebugLoc &DL, unsigned DestReg, unsigned SrcReg, StackOffset Offset, const TargetInstrInfo *TII, MachineInstr::MIFlag = MachineInstr::NoFlags);
 
+/// Add the implicit defs and uses MI's description declares that MI lacks.
+/// `MI.setDesc` keeps the old operand list, so an instruction rebuilt in
+/// place would claim to touch nothing but what the old one said (a reload
+/// turned into LDX without its N/Z defs looked flag-transparent to the
+/// compare-with-zero elision, which then let it sit between a flag producer
+/// and its branch); `addImplicitDefUseOperands` would double any the old
+/// description had. Defs added are dead when DeadDefs is set -- as
+/// instruction selection makes them, with nothing yet reading the flags.
+void addMissingImplicitOperands(MachineInstr &MI, bool DeadDefs = false);
+
 } // namespace MC6809
 
 } // namespace llvm
