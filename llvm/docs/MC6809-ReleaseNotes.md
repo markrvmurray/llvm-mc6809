@@ -233,6 +233,16 @@ with none larger.
 
 ### Wrong code fixed
 
+* **A volatile location is read once.** `char f(volatile char *p, char b)
+  { return *p + b; }` compiled to `lda ,x ; addb ,x`: the byte was read
+  twice, by a load whose value was then not used and again by the add. The
+  same happened to a byte read through a pointer and an offset, at a fixed
+  address (`*(volatile char *)0xFF41`), or from a volatile local, wherever
+  the instruction using the value could take it from memory; two reads in
+  the source became three. A device register that changes or acknowledges
+  when it is read saw the extra access. Volatile globals, and 16-bit reads
+  whose other operand came from memory, were not affected. 1.0 and 1.1.0
+  both do this. Each volatile read is now one instruction, here `addb ,x`.
 * **A test of one byte of a 16-bit value is no longer dropped.** The
   compiler removes a test of a register when the instruction before it has
   already set the flags from that register. It took an instruction that
