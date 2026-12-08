@@ -496,7 +496,7 @@ bool MC6809PostRASpillOpt::runOnMachineFunction(MachineFunction &MF) {
           // The reload re-defined AccReg, so clear any now-stale kill of AccReg
           // back to its prior definition before removing it (Bug #380).
           LLVM_DEBUG(dbgs() << "  SpillOpt: deleting redundant load: " << MI);
-          clearKillsToPriorDef(MI, AccReg, TRI);
+          MC6809ValueTracker::clearKillsBeforeErasing(MI, TRI);
           MI.eraseFromParent();
           if (IsIndex)
             ++NumIndexReloads;
@@ -526,6 +526,9 @@ bool MC6809PostRASpillOpt::runOnMachineFunction(MachineFunction &MF) {
           // the live range to this new use -- clearing kill flags is always
           // conservatively safe (see clearKillsToPriorDef).
           clearKillsToPriorDef(MI, Info->Reg, TRI);
+          // And the load may be marked as defining more than the transfer
+          // does: those registers are no longer redefined here.
+          MC6809ValueTracker::clearKillsBeforeErasing(MI, TRI, AccReg);
           BuildMI(MBB, MI, MI.getDebugLoc(), MF.getSubtarget().getInstrInfo()->get(MC6809::TFRp)).addDef(AccReg).addUse(Info->Reg);
           MI.eraseFromParent();
           ++NumCrossRegReloads;

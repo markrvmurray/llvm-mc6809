@@ -12,6 +12,7 @@
 #include "MC6809InstrInfo.h"
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 
+#include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -247,5 +248,47 @@ void MC6809ValueTracker::clearKillsToPriorDef(MachineInstr &MI, Register Reg, co
       It->clearRegisterDeads(Reg);
       break;
     }
+  }
+}
+
+void MC6809ValueTracker::clearKillsBeforeErasing(MachineInstr &MI, const TargetRegisterInfo &TRI, Register Redefined) {
+  // A register is live in pieces: W can be live when D has just been
+  // defined, though both are halves of Q. So the walk back is by register
+  // unit, and each unit's ends at that unit's own definition.
+  BitVector Pending(TRI.getNumRegUnits());
+  auto IsFlag = [](Register R) { return R == MC6809::NZ || R == MC6809::N || R == MC6809::Z || R == MC6809::V || R == MC6809::C; };
+  for (const MachineOperand &MO : MI.all_defs())
+    if (MO.getReg().isPhysical() && !IsFlag(MO.getReg()))
+      for (MCRegUnit Unit : TRI.regunits(MO.getReg()))
+        Pending.set(static_cast<unsigned>(Unit));
+  if (Redefined.isValid())
+    for (MCRegUnit Unit : TRI.regunits(Redefined))
+      Pending.reset(static_cast<unsigned>(Unit));
+
+  auto IsPending = [&](const MachineOperand &MO) {
+    if (!MO.isReg() || !MO.getReg().isPhysical())
+      return false;
+    return any_of(TRI.regunits(MO.getReg()), [&](MCRegUnit Unit) { return Pending.test(static_cast<unsigned>(Unit)); });
+  };
+  MachineBasicBlock &MBB = *MI.getParent();
+  for (auto It = std::next(MI.getReverseIterator()); It != MBB.rend() && Pending.any(); ++It) {
+    // The kills first, the defining instruction's own among them, as
+    // clearKillsToPriorDef has it: a kill cleared that need not have been
+    // only lengthens a live range.
+    for (MachineOperand &MO : It->operands())
+      if (IsPending(MO) && MO.isUse() && MO.isKill())
+        MO.setIsKill(false);
+    // Every definition of a unit still looked for is live now, and it is
+    // one instruction's several operands that define it (`ldd` names A, B,
+    // D and Q), so none is struck off until all have been seen.
+    SmallVector<Register, 4> Defined;
+    for (MachineOperand &MO : It->operands())
+      if (IsPending(MO) && MO.isDef()) {
+        MO.setIsDead(false);
+        Defined.push_back(MO.getReg());
+      }
+    for (Register R : Defined)
+      for (MCRegUnit Unit : TRI.regunits(R))
+        Pending.reset(static_cast<unsigned>(Unit));
   }
 }

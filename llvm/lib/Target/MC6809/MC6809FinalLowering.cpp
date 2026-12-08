@@ -227,7 +227,7 @@ bool MC6809FinalLowering::elideStoreReload(MachineFunction &MF) {
         int Width = MC6809InstrInfo::getValueRegBytes(LS->Value);
         if (!SelfBase)
           if (MC6809ValueTracker::Mirror *M = T.find(K); M && M->Reg == LS->Value) {
-            MC6809ValueTracker::clearKillsToPriorDef(MI, LS->Value, TRI);
+            MC6809ValueTracker::clearKillsBeforeErasing(MI, TRI);
             MI.eraseFromParent();
             ++NumStoreReloadsElided;
             Changed = true;

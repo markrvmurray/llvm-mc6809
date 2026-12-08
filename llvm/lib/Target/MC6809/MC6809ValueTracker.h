@@ -100,6 +100,17 @@ public:
   /// dead flag. Both only lengthen a live range, so they are always safe.
   static void clearKillsToPriorDef(MachineInstr &MI, Register Reg, const TargetRegisterInfo &TRI);
 
+  /// MI is being deleted because what it loads is already where it would
+  /// put it. Every register MI is marked as defining now reaches its later
+  /// uses from the definition before MI, and that is more registers than MI
+  /// writes: `ldd` is marked as defining Q, so that nothing is kept in Q
+  /// across one, and with the `ldd` gone a use of W before it is no longer
+  /// W's last. Clears, for each such register, what clearKillsToPriorDef
+  /// clears for one. The flags are left to the caller, which has already
+  /// decided what becomes of them. \p Redefined is a register the
+  /// instruction put in MI's place defines; nothing changes for it.
+  static void clearKillsBeforeErasing(MachineInstr &MI, const TargetRegisterInfo &TRI, Register Redefined = Register());
+
   // Dead stores. A store stays pending until something may read one of its
   // bytes; a later store that covers all of them makes it dead.
 

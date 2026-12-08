@@ -2180,7 +2180,7 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
               Prior.clearRegisterDeads(F);
         }
         if (Ok) {
-          MC6809ValueTracker::clearKillsToPriorDef(MI, LoadReg, TRI);
+          MC6809ValueTracker::clearKillsBeforeErasing(MI, TRI);
           MI.eraseFromParent();
           ++NumDPReloadsElided;
           Changed = true;
@@ -2190,6 +2190,8 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
       // The slot's value is in another register: transfer it.
       if (M && M->Reg.isValid() && M->Reg != LoadReg && Transferable(LoadReg) && Transferable(M->Reg) && StoreFeedsOnly(*M, Slot, MI, MI)) {
         Register Src = M->Reg;
+        // The load may be marked as defining more than the transfer does.
+        MC6809ValueTracker::clearKillsBeforeErasing(MI, TRI, LoadReg);
         Transfer(MI, LoadReg, Src);
         MI.eraseFromParent();
         T.clearHolder(LoadReg);
@@ -2215,7 +2217,7 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
             break;
         }
         if (Held && FlagsDeadAfter(MI)) {
-          MC6809ValueTracker::clearKillsToPriorDef(MI, LoadReg, TRI);
+          MC6809ValueTracker::clearKillsBeforeErasing(MI, TRI);
           MI.eraseFromParent();
           ++NumDPByteReloadsElided;
           Changed = true;
