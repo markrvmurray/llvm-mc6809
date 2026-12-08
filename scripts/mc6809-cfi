@@ -2,8 +2,12 @@
 """mc6809-cfi -- check that MC6809 code's CFI says where its frame is.
 
   scripts/mc6809-cfi check [--bindir DIR] [--require] FILE...
+  scripts/mc6809-cfi sources [--bindir DIR] [--cpu LIST] FILE.S...
 
-FILE is an object or an archive.  Each object's code is disassembled a section
+FILE is an object or an archive.  `sources` takes hand-written assembly
+instead: it assembles each file for each CPU and checks the result as
+`check --require` would, so a routine can be checked where it is written,
+without building the library it goes into.  Each object's code is disassembled a section
 at a time, and its .debug_frame decoded, each FDE matched to its section by
 the relocation on its start address.  Then, for every FDE, every path through
 the code is followed from
@@ -785,6 +789,37 @@ def objects(tools, path, tmp):
             yield member, '%s(%s)' % (os.path.basename(path), name)
 
 
+def check_sources(tools, args):
+    """Assemble each source for each CPU and check what comes out."""
+    problems, objs, fdes, followed = [], 0, 0, 0
+    with tempfile.TemporaryDirectory(prefix='mc6809-cfi.') as tmp:
+        for source in args.files:
+            base = os.path.basename(source)
+            for cpu in args.cpu.split(','):
+                # A routine's own directory holds what it includes.
+                obj = os.path.join(tmp, '%s.%s.o' % (base, cpu))
+                cmd = [tools.path('clang'), '--target=' + args.target, '-mcpu=' + cpu,
+                       '-I', os.path.dirname(os.path.abspath(source)), '-c', '-o', obj, source] + args.cflag
+                r = subprocess.run(cmd, capture_output=True, text=True)
+                label = '%s(%s.o)' % (cpu, base)
+                if r.returncode:
+                    problems.append('%s: does not assemble: %s' % (label, r.stderr.strip()))
+                    continue
+                objs += 1
+                try:
+                    p, f, n = check_object(tools, obj, label, True)
+                except Problem as e:
+                    p, f, n = ['%s: %s' % (label, e)], 0, 0
+                problems += p
+                fdes += f
+                followed += n
+    for p in problems:
+        print(p)
+    print('mc6809-cfi: %d object(s), %d FDE(s), %d instruction(s) followed, %d problem(s)' % (
+        objs, fdes, followed, len(problems)))
+    return 1 if problems else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -799,8 +834,16 @@ def main():
     an.add_argument('--cpu', default='mc6809,hd6309', help='CPU variants that must agree')
     an.add_argument('--cflag', action='append', default=[], help='an option for clang (repeatable)')
     an.add_argument('files', nargs='+')
+    so = sub.add_parser('sources', help='assemble hand-written assembly for each CPU and check its CFI')
+    so.add_argument('--bindir')
+    so.add_argument('--target', default='mc6809')
+    so.add_argument('--cpu', default='mc6809,hd6309', help='CPU variants to assemble for')
+    so.add_argument('--cflag', action='append', default=[], help='an option for clang (repeatable)')
+    so.add_argument('files', nargs='+')
     args = ap.parse_args()
     tools = Tools(args.bindir)
+    if args.cmd == 'sources':
+        return check_sources(tools, args)
     if args.cmd == 'annotate':
         problems = []
         for source in args.files:

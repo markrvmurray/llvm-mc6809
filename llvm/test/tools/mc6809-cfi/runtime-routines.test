@@ -1,0 +1,13 @@
+# The hand-written routines of the compiler's runtime library, each assembled
+# for both processors: every one has CFI, and the CFI agrees with what the
+# code does to the stack at every instruction.  A bundle is checked the same
+# way when it is rolled, library by library; this is the same check where
+# the routines are written, so that one edited without its CFI is caught
+# here and not at the next release.
+#
+# RUN: %python %S/../../../../scripts/mc6809-cfi sources \
+# RUN:     %S/../../../../compiler-rt/lib/builtins/mc6809/*.S | FileCheck %s
+#
+# CHECK-NOT: CFI says
+# CHECK-NOT: does not assemble
+# CHECK: mc6809-cfi: {{[0-9]+}} object(s), {{[0-9]+}} FDE(s), {{[0-9]+}} instruction(s) followed, 0 problem(s)

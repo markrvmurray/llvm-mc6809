@@ -91,10 +91,14 @@ __udivhi3:
 #endif
 	ldd	2,s		// [divisor][dividend] for the core
 	pshs	d
+	.cfi_adjust_cfa_offset 2
 	pshs	x
+	.cfi_adjust_cfa_offset 2
 	lbsr	.Ludivmod
 	puls	x		// X = quotient
+	.cfi_adjust_cfa_offset -2
 	leas	2,s
+	.cfi_adjust_cfa_offset -2
 	rts
 	.cfi_endproc
 
@@ -148,9 +152,12 @@ __umodhi3:
 #endif
 	ldd	2,s
 	pshs	d
+	.cfi_adjust_cfa_offset 2
 	pshs	x
+	.cfi_adjust_cfa_offset 2
 	lbsr	.Ludivmod
 	leas	4,s
+	.cfi_adjust_cfa_offset -4
 	tfr	d,x		// X = remainder
 	rts
 	.cfi_endproc
@@ -254,12 +261,14 @@ __divhi3:
 	tfr	x,d
 	eora	2,s		// A bit 7 = sign(a) XOR sign(b)
 	pshs	a
+	.cfi_adjust_cfa_offset 1
 	ldd	3,s		// b
 	bpl	1f
 	coma
 	comb
 	addd	#1
 1:	pshs	d		// [|b|][sign]
+	.cfi_adjust_cfa_offset 2
 	tfr	x,d
 	tsta
 	bpl	2f
@@ -267,10 +276,14 @@ __divhi3:
 	comb
 	addd	#1
 2:	pshs	d		// [|a|][|b|][sign]
+	.cfi_adjust_cfa_offset 2
 	lbsr	.Ludivmod
 	puls	d		// D = |quotient|
+	.cfi_adjust_cfa_offset -2
 	leas	2,s
+	.cfi_adjust_cfa_offset -2
 	tst	,s+		// the sign
+	.cfi_adjust_cfa_offset -1
 	bpl	3f
 	coma
 	comb
@@ -360,12 +373,14 @@ __modhi3:
 	// dividend's sign).
 	tfr	x,d
 	pshs	a		// sign(a)
+	.cfi_adjust_cfa_offset 1
 	ldd	3,s		// b
 	bpl	1f
 	coma
 	comb
 	addd	#1
 1:	pshs	d		// [|b|][sign]
+	.cfi_adjust_cfa_offset 2
 	tfr	x,d
 	tsta
 	bpl	2f
@@ -373,9 +388,12 @@ __modhi3:
 	comb
 	addd	#1
 2:	pshs	d		// [|a|][|b|][sign]
+	.cfi_adjust_cfa_offset 2
 	lbsr	.Ludivmod	// D = |remainder|
 	leas	4,s
+	.cfi_adjust_cfa_offset -4
 	tst	,s+
+	.cfi_adjust_cfa_offset -1
 	bpl	3f
 	coma
 	comb
@@ -404,6 +422,7 @@ __modhi3:
 // ============================================================
 	.type	.Ludivmod,@function
 .Ludivmod:
+	.cfi_startproc
 	ldd	4,s
 	bmi	.Lcore_big	// divisor >= 32768
 	tsta
@@ -416,10 +435,12 @@ __modhi3:
 	clra
 	ldb	2,s		// remainder = the dividend's high byte
 	pshs	b
+	.cfi_adjust_cfa_offset 1
 	ldb	4,s		// (the dividend's low byte, at 3,s before the push)
 	stb	3,s		// quotient = low byte << 8
 	clr	4,s
 	puls	b
+	.cfi_adjust_cfa_offset -1
 	lbra	.Lcore_it9
 .Lcore_big:
 	ldd	2,s
@@ -592,4 +613,5 @@ __modhi3:
 	inc	3,s		// quotient bit
 .Lcore_nb16:
 	rts
+	.cfi_endproc
 	.size	.Ludivmod, .-.Ludivmod
