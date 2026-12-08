@@ -364,6 +364,18 @@ with none larger.
   processors. 1.1.0 does the same. It is now compiled as the two compares
   it was written as.
 
+* **`-fstack-protector` compiles, and works.** A function given a stack
+  protector stopped the compiler with "pseudo instruction was never
+  lowered: LOAD_STACK_GUARD": `-fstack-protector`, `-fstack-protector-strong`
+  and `-fstack-protector-all` alike, at every level, for both processors
+  and both targets. 1.1.0 has no lowering for it either. A protected
+  function now keeps a copy of `__stack_chk_guard` between its arrays and
+  what was pushed on the way in, and calls `__stack_chk_fail` if the copy
+  has changed when it is about to return; picolibc supplies both. It costs
+  22 to 24 bytes of code and 2 of stack in each protected function. What it does
+  and does not catch on this machine is in
+  [the usage notes](MC6809-Toolchain-Usage.md#the-stack-protector).
+
 ### Direct-page allocation
 
 * **`-mlto-dp=N` works, and is no longer refused.** At link-time

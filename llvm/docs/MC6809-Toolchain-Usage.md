@@ -526,6 +526,53 @@ and links for every target, but **it cannot run what it builds**: there is no
 Windows simulator, and `mc6809-run` is a shell script.  Run programs on
 another host or on the machine itself.
 
+## The stack protector
+
+`-fstack-protector-strong` (or `-fstack-protector`, or `-fstack-protector-all`
+for every function) makes a function with an array among its locals keep a
+copy of a guard word between those locals and what was pushed on the way in:
+saved registers and the return address.  The function compares the copy with
+the guard before it returns, and calls `__stack_chk_fail` if they differ.
+It is off unless asked for.
+
+```
+    pshs  u
+    leas  -10,s
+    ldx   __stack_chk_guard,pc      ; the guard, copied in at 8,s:
+    stx   8,s                       ; an 8-byte buffer lies at 0,s to 7,s
+    ...
+    ldd   8,s                       ; still what it was?
+    std   <__rs0
+    ldd   __stack_chk_guard,pcr
+    cmpd  <__rs0
+    bne   fail
+    leas  10,s
+    puls  u,pc
+fail:
+    lbsr  __stack_chk_fail
+```
+
+That is 22 bytes of code and 2 of stack in each protected function, 24 where
+the guard is more than 15 bytes into the frame.
+
+* **picolibc supplies the two symbols.** Its `__stack_chk_fail` prints
+  `*** stack smashing detected ***: terminated` and calls `abort`; define
+  your own to do something else.  It must not return.
+* **The guard is zero** unless the program has a `getentropy`, which
+  picolibc then asks for two bytes before `main`.  Zero is not as weak as it
+  sounds: a string copy cannot write it and carry on.
+* **An overrun is caught when the function returns, not when it happens.**
+  All but the first argument of each kind are passed on the stack, beyond
+  the return address, where an overrun long enough reaches them; the function
+  may use a rewritten argument before it gets to the test.  Under NitrOS-9
+  Level 1, which has no memory protection, a store through such a pointer
+  can take the system down first.
+* **The library itself is built without it**, which is picolibc's own
+  choice.  Built with it, the code that fills the guard in before `main`
+  trips the test: it changes the guard under a protected function.
+* A call in tail position is still made as a jump, after the test.  A
+  protected function does not get a static frame.
+
 ## Limits worth knowing
 
 * **64 KB, all in.** Code, data and stack share one address space.  Programs
