@@ -167,6 +167,17 @@ tag with no section here is not published.
   <__rs0 ; cmpx <__rs1`). A loop bounded by a direct-page register no longer
   pays 11-14 cycles a pass for it: `test-malloc-stress` is 19% faster on
   the 6309, and `memset_probe` 20% faster at `-Og`.
+* **Loops that walk memory get a pointer for each access.** The compiler was
+  never told that an access can step its pointer (`,x+`, `,x++`), and where
+  a loop was written with an index it kept the index: two strings compared
+  at `l[i]` and `r[i]` were a `leax d,x` each, every time round, through
+  the accumulator the bytes were in. Each now has a pointer of its own, and
+  only a step of one or two, on a register that is itself the address,
+  counts as free. picolibc's tests take 1.3% fewer cycles at `-O2`, 1.0% at
+  `-Og` and 0.9% at `-Os`, the 6309 at `-Os` the same, with the copying
+  and filling tests ahead of that (`memmove1` 25% at `-O2`, `memcpy-1` 9%,
+  `test-memset` 7-9%). A loop tested at the bottom still steps its pointers
+  with an `leax 1,x` before the read where `,x+` would do.
 
 Measured over every level of the bench against 1.1.0, on the tests whose
 source has not changed since (about 150 a level): on the 6809 the test
