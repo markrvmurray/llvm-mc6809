@@ -45,6 +45,32 @@ define void @copy(ptr %d, ptr %s, i16 %n) {
   ret void
 }
 
+; What the function promises about its result's value (that it is defined,
+; that it lies in a range) changes nothing about how the result is handed
+; back, so the routine is still jumped to.
+; CHECK-LABEL: divide_defined:
+; CHECK-NOT:   ,s
+; CHECK:       lbra __divhi3
+define noundef i16 @divide_defined(i16 noundef %a, i16 noundef %b) {
+  %q = sdiv i16 %a, %b
+  ret i16 %q
+}
+
+; CHECK-LABEL: remainder_in_range:
+; CHECK-NOT:   ,s
+; CHECK:       lbra __umodhi3
+define range(i16 0, 100) i16 @remainder_in_range(i16 %a, i16 %b) {
+  %r = urem i16 %a, %b
+  ret i16 %r
+}
+
+; CHECK-LABEL: count_in_range:
+; CHECK:       lbra __ctzhi2
+define noundef range(i16 0, 17) i16 @count_in_range(i16 noundef %a) {
+  %c = tail call range(i16 0, 17) i16 @llvm.cttz.i16(i16 %a, i1 true)
+  ret i16 %c
+}
+
 ; --- Ordinary calls ---
 
 ; The operands are in each other's places.
@@ -67,3 +93,4 @@ define i16 @divide_then_add(i16 %a, i16 %b) {
 }
 
 declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+declare i16 @llvm.cttz.i16(i16, i1)
