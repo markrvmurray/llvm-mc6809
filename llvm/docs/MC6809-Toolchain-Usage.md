@@ -471,6 +471,14 @@ information (`.debug_frame`) a debugger unwinds the stack by;
 start-up code carry it too, checked for every routine when the bundle is
 made.
 
+From `-O1` up, and at `-Og`, a call that is the last thing a function does
+is made as a jump (`return g(x);` ends in `lbra g`).  The function that
+jumped has left the stack, so a backtrace taken inside `g` goes straight from
+`g` to that function's caller.  `-fno-optimize-sibling-calls` keeps every
+call a call.  `[[clang::musttail]]` on a `return` asks for the jump at any
+level, and is an error if the call cannot be made as one: an argument on the
+stack has to be the function's own, passed on unchanged.
+
 **There is no debugger in the bundle yet.**  The system lldb on a Mac does
 not accept an MC6809 file, and lldb built from this tree has nothing a user
 can attach it to until USim's gdb-remote server is released.  Both are being

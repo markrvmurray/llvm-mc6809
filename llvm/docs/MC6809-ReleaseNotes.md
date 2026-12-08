@@ -180,6 +180,47 @@ compiler, is behind the few tests that got slower: the smallest programs
 pay about a thousand cycles more for its new checks at exit, and `fwrite`
 now checks that a file is open for writing.
 
+### Calls in tail position
+
+A call that is the last thing a function does is now a jump. `return g(x +
+1);` was `leax 1,x ; lbsr g ; rts` and is `leax 1,x ; lbra g`: `g` returns
+straight to this function's caller. It is shorter and faster, and it uses no
+stack, so two functions that call each other in turn, or a long chain of
+calls each made last, run in constant stack.
+
+* **What is jumped to.** A named function (`lbra g`); a library routine the
+  compiler calls for you (`return a / b;` is `lbra __divhi3`); and a function
+  reached through a pointer. A pointer that is in memory is read by the jump
+  itself: `return s->put(s, c);` is `jmp [4,x]`, a handler in a global is
+  `jmp [handler,pcr]`, and a function handed over on the stack is
+  `jmp [2,s]`. Any other goes through X (`jmp ,x`), or through D when X
+  carries an argument (`tfr d,pc`).
+* **When.** The arguments in X and B are free. An argument on the stack has
+  to be the function's own, unchanged and in the same place, because the
+  callee will find it there and this function's caller, who pushed it, will
+  pop it. So `long f(const char *s, char **e, int b) { return g(s, e, b); }`
+  is `lbra g`, and a callee that takes more on the stack than its caller was
+  given stays a call. A result too large for a register (`long`, `long long`,
+  floating point, a structure) is written through a pointer the caller hands
+  over in X; that pointer is passed on when the two functions' results are of
+  the same type.
+* **A return that several paths share.** In `if (a) return g(b); return b +
+  1;` the call becomes a jump too. At `-Oz` this is done only where it does
+  not cost a byte.
+* **`[[clang::musttail]]`** is accepted wherever the call can be made as a
+  jump, at any optimisation level, and is an error where it cannot
+  (`musttail call cannot be made as a jump`).
+* **Where it is not done.** At `-O0` (it is done from `-O1` up, and at
+  `-Og`); in an interrupt handler; and with `-fno-optimize-sibling-calls`,
+  which turns it off.
+* **Debugging.** A function that left by a jump is not on the stack any more,
+  so it is missing from a backtrace taken in the function it jumped to.
+
+In the 6809 C library built for size (`-Oz`), 54 functions are smaller and
+none is larger (755 bytes in all): a wrapper such as `strtol_l` went from 44
+bytes to the 3 of its `lbra`. At `-O2` it is 55 functions and 592 bytes, again
+with none larger.
+
 ### Corrections to 1.1.0
 
 * 1.1.0 shipped without its Windows bundle, though its notes describe one.
