@@ -59,6 +59,7 @@ void initializeMC6809LateOptimizationPass(PassRegistry &);
 void initializeMC6809LowerSelectPass(PassRegistry &);
 void initializeMC6809NonReentrantPass(PassRegistry &);
 void initializeMC6809PreCGPFreezePass(PassRegistry &);
+void initializeMC6809AlignedLocalsPass(PassRegistry &);
 void initializeMC6809PostRAScavengingPass(PassRegistry &);
 void initializeMC6809ExpandPseudosPass(PassRegistry &);
 void initializeMC6809SanitiseDebugInfoPass(PassRegistry &);

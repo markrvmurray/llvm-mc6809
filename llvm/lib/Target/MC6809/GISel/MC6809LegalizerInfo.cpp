@@ -2081,7 +2081,7 @@ bool MC6809LegalizerInfo::legalizeMultiplyWithOverflow(LegalizerHelper &Helper, 
     auto &Ctx = MF.getFunction().getContext();
     unsigned AddrSpace = MIRBuilder.getDataLayout().getAllocaAddrSpace();
     // An int: the runtime stores both bytes. Byte-aligned like everything
-    // else here; the generic size-based alignment would realign the frame.
+    // else here.
     Align Alignment(1);
     MachinePointerInfo PtrInfo;
     Register Flag = Helper.createStackTemporary(TypeSize::getFixed(2), Alignment, PtrInfo).getReg(0);

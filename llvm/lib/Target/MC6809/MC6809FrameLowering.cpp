@@ -48,8 +48,12 @@
 using namespace llvm;
 
 MC6809FrameLowering::MC6809FrameLowering()
+    // The stack is byte-aligned and stays so: a local declared with an
+    // alignment is aligned by MC6809AlignedLocals, which rounds its address,
+    // and never by rounding S. Saying the stack cannot be realigned also
+    // holds every stack object made later to an alignment of one.
     : TargetFrameLowering(StackGrowsDown, /*StackAlignment=*/Align(1),
-                          /*LocalAreaOffset=*/0) {}
+                          /*LocalAreaOffset=*/0, /*TransientStackAlignment=*/Align(1), /*StackRealignable=*/false) {}
 
 bool MC6809FrameLowering::assignCalleeSavedSpillSlots(MachineFunction &MF, const TargetRegisterInfo *TRI, std::vector<CalleeSavedInfo> &CSI) const {
   for (CalleeSavedInfo &Info : CSI) {
@@ -425,7 +429,7 @@ bool MC6809FrameLowering::enableCalleeSaveSkip(const MachineFunction &MF) const 
 void MC6809FrameLowering::determineCalleeSaves(MachineFunction &MF, BitVector &SavedRegs, RegScavenger *RS) const {
   TargetFrameLowering::determineCalleeSaves(MF, SavedRegs, RS);
 
-  // If we have a frame pointer, the frame register (U, or Y on OS-9) needs to
+  // If we have a frame pointer, the frame register (U) needs to
   // be saved as well, since the code that uses it hasn't yet been emitted.
   if (hasFP(MF))
     SavedRegs.set(MF.getSubtarget().getRegisterInfo()->getFrameRegister(MF));
@@ -675,13 +679,6 @@ void MC6809FrameLowering::emitPrologue(MachineFunction &MF, MachineBasicBlock &M
 
   int64_t StackSize = MFI.getStackSize();
 
-  // A local aligned beyond what this frame can provide would silently be
-  // misaligned: say so instead. A realigned frame with variable-sized
-  // objects would need a base pointer as well as the frame pointer.
-  if (TRI.shouldRealignStack(MF) && (!realignsStack(MF) || MFI.hasVarSizedObjects()))
-    MF.getFunction().getContext().diagnose(DiagnosticInfoUnsupported(MF.getFunction(), "a local aligned beyond 1 byte in a function with "
-                                                                                       "variable-sized objects"));
-
   // Bug #164 Tier 2: initial CFI.  At function entry (just after the caller's
   // JSR/BSR has pushed the 2-byte return address) the canonical frame address
   // (CFA) is S + 2.  The return PC lives at CFA - 2.
@@ -719,10 +716,7 @@ void MC6809FrameLowering::emitPrologue(MachineFunction &MF, MachineBasicBlock &M
     return;
   }
 
-  // A realigned frame allocates its locals after the frame pointer is set
-  // (below), so that S can be rounded down beneath them.
-  const bool Realign = realignsStack(MF);
-  if (StackSize && !Realign)
+  if (StackSize)
     offsetSP(Builder, -StackSize, MachineInstr::FrameSetup);
 
   // Skip the callee-saved push instructions.
@@ -738,35 +732,6 @@ void MC6809FrameLowering::emitPrologue(MachineFunction &MF, MachineBasicBlock &M
 
   // From the TFR on, the CFA is reckoned from the frame pointer:
   // MC6809StackCFI says so where it finds the TFR.
-  auto AfterTFR = Builder.getInsertPt();
-
-  if (Realign) {
-    // [arguments][return address][saved registers] U-> [saved D][locals] S->
-    // The locals are allocated below the frame pointer and S is rounded
-    // down to the frame's alignment, so S-relative offsets keep it. The
-    // rounding goes through D, which may hold an incoming argument: it is
-    // saved just below U first and reloaded from there. The epilogue's
-    // `tfr u,s` releases all of it.
-    Builder.setInsertPt(MBB, AfterTFR);
-    bool SaveD = any_of(MBB.liveins(), [&](const auto &LI) { return TRI.regsOverlap(LI.PhysReg, MC6809::AD); });
-    if (SaveD)
-      Builder.buildInstr(MC6809::PSHSs, {}, {Register(MC6809::AD)}).setMIFlag(MachineInstr::FrameSetup);
-    if (StackSize)
-      offsetSP(Builder, -StackSize, MachineInstr::FrameSetup);
-    uint16_t Mask = -uint16_t(MFI.getMaxAlign().value());
-    Builder.buildInstr(MC6809::TFRp).addDef(MC6809::AD).addUse(MC6809::SS).setMIFlag(MachineInstr::FrameSetup);
-    Builder.buildInstr(MC6809::ANDBi8).addDef(MC6809::AB, RegState::Implicit).addImm(Mask & 0xff).setMIFlag(MachineInstr::FrameSetup);
-    if (Mask >> 8 != 0xff)
-      Builder.buildInstr(MC6809::ANDAi8).addDef(MC6809::AA, RegState::Implicit).addImm(Mask >> 8).setMIFlag(MachineInstr::FrameSetup);
-    Builder.buildInstr(MC6809::TFRp).addDef(MC6809::SS).addUse(MC6809::AD).setMIFlag(MachineInstr::FrameSetup);
-    if (SaveD)
-      BuildMI(MBB, Builder.getInsertPt(), DebugLoc(),
-              MF.getSubtarget().getInstrInfo()->get(MC6809InstrInfo::getIdxLoadStoreOpcode(MC6809::AD,
-                                                                                           /*IsStore=*/false, -2)))
-          .addImm(-2)
-          .addReg(FPReg)
-          .setMIFlag(MachineInstr::FrameSetup);
-  }
 
   // Add frame pointer to liveins of all blocks so the machine verifier
   // doesn't flag it as used-without-definition (bug #16).
@@ -847,11 +812,9 @@ void MC6809FrameLowering::emitEpilogue(MachineFunction &MF, MachineBasicBlock &M
     Builder.setInsertPt(MBB, MachineBasicBlock::iterator(MBBI));
   }
 
-  // If soft stack is used, increase the soft stack pointer SP. A realigned
-  // frame's locals lie below the frame pointer, so `tfr u,s` released them.
-  if (StackSize && !realignsStack(MF)) {
+  // If soft stack is used, increase the soft stack pointer SP.
+  if (StackSize)
     offsetSP(Builder, StackSize, MachineInstr::FrameDestroy);
-  }
   // The CFA through the epilogue -- back to S at `tfr u,s`, and down with
   // each pull -- is MC6809StackCFI's to say.
 
@@ -877,19 +840,17 @@ bool MC6809FrameLowering::hasFP(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   bool Needed = MFI.isFrameAddressTaken() || MFI.hasVarSizedObjects();
   if (MF.getTarget().getTargetTriple().isOSOS9()) {
-    // U is the process's data-area base, so OS-9's frame pointer is Y, and
-    // only a realigned frame takes one.
+    // U is the process's data-area base, and there is no register to spare
+    // for a frame pointer in its place.
     if (Needed)
       report_fatal_error("OS-9 MC6809 does not support a taken frame address or "
                          "variable-sized objects");
-    return realignsStack(MF);
+    return false;
   }
   // Also when asked for one (-fno-omit-frame-pointer). Not on OS-9, whose U
   // is never free.
-  return Needed || realignsStack(MF) || MF.disableFramePointerElim();
+  return Needed || MF.disableFramePointerElim();
 }
-
-bool MC6809FrameLowering::realignsStack(const MachineFunction &MF) const { return MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF); }
 
 uint64_t MC6809FrameLowering::staticSize(const MachineFrameInfo &MFI) const {
   uint64_t Size = 0;
@@ -930,7 +891,7 @@ bool MC6809FrameLowering::usesStaticStack(const MachineFunction &MF) const {
   if (MF.getTarget().getTargetTriple().isOSOS9())
     return false;
   const MachineFrameInfo &MFI = MF.getFrameInfo();
-  if (!MF.getSubtarget<MC6809Subtarget>().staticStack() || MF.getFunction().hasOptNone() || !MF.getFunction().hasFnAttribute("nonreentrant") || MFI.hasCalls() || MFI.isFrameAddressTaken() || MFI.hasVarSizedObjects() || realignsStack(MF))
+  if (!MF.getSubtarget<MC6809Subtarget>().staticStack() || MF.getFunction().hasOptNone() || !MF.getFunction().hasFnAttribute("nonreentrant") || MFI.hasCalls() || MFI.isFrameAddressTaken() || MFI.hasVarSizedObjects())
     return false;
   // A call made as a jump does not count as a call above, but a function that
   // ends in one is no leaf: it stays with the dynamic frame it has always had.

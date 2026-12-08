@@ -35,6 +35,7 @@
 
 #include "GISel/MC6809Combiner.h"
 #include "MC6809.h"
+#include "MC6809AlignedLocals.h"
 #include "MC6809BundleCC.h"
 #include "MC6809CallFrameHoist.h"
 #include "MC6809CopyOpt.h"
@@ -96,6 +97,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809ExpandPseudosPass(PR);
   initializeMC6809PostRASpillOptPass(PR);
   initializeMC6809PreCGPFreezePass(PR);
+  initializeMC6809AlignedLocalsPass(PR);
   initializeMC6809SanitiseDebugInfoPass(PR);
   initializeMC6809ShiftRotateChainPass(PR);
   initializeMC6809DirectPageAllocPass(PR);
@@ -235,6 +237,10 @@ public:
 TargetPassConfig *MC6809TargetMachine::createPassConfig(PassManagerBase &PM) { return new MC6809PassConfig(*this, PM); }
 
 void MC6809PassConfig::addIRPasses() {
+  // At every level: the frame is never realigned, so this is the only thing
+  // that gives a local declared with an alignment the address it asked for.
+  addPass(createMC6809AlignedLocalsPass());
+
   if (getOptLevel() != CodeGenOptLevel::None) {
     addPass(createMC6809NonReentrantPass());
     // Before anything looks at how a global is addressed: a variable given

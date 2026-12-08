@@ -112,9 +112,6 @@ BitVector MC6809RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   const MC6809FrameLowering *TFI = getFrameLowering(MF);
   if (TFI->hasFP(MF) || MF.getTarget().getTargetTriple().isOSOS9())
     Reserved.set(MC6809::SU);
-  // OS-9's frame pointer, in a function that realigns its frame, is Y.
-  if (TFI->hasFP(MF))
-    Reserved.set(getFrameRegister(MF));
 
   // The RS 16-bit imaginaries are genuine allocation targets (the MOS
   // model): with the SPILL_D escape registers retired, they are what makes
@@ -218,7 +215,6 @@ bool MC6809RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II, int
   int FrameIndex = MI.getOperand(FIOperandNum).getIndex();
   Register BasePtr = getFrameRegister(MF);
   const MachineFrameInfo &MFI = MF.getFrameInfo();
-  const bool Realign = TFI->realignsStack(MF);
   const MC6809InstrInfo &TII = *static_cast<const MC6809InstrInfo *>(MF.getSubtarget().getInstrInfo());
 
   // Bug #387 (S2): a spill slot that escaped processFunctionBeforeFrameFinalized's
@@ -301,24 +297,9 @@ bool MC6809RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II, int
   // offset from U includes both.  Without one, the frame is allocated BELOW
   // the pushes (emitPrologue): the locals are StackSize-relative to S and
   // only the incoming arguments lie beyond the saved registers.
-  //
-  // A realigned frame (see emitPrologue) puts U just below the saved
-  // registers and the locals below that, under an S rounded down by an
-  // amount known only at run time: the locals are StackSize-relative to S,
-  // and the incoming arguments, beyond the saved registers, are reached
-  // from U.
-  if (Realign) {
-    if (IsIncomingArg) {
-      Offset += CalleeSavedSize;
-    } else {
-      Offset += MFI.getStackSize();
-      BasePtr = MC6809::SS;
-    }
-  } else {
-    Offset += MFI.getStackSize();
-    if (TFI->hasFP(MF) || IsIncomingArg)
-      Offset += CalleeSavedSize;
-  }
+  Offset += MFI.getStackSize();
+  if (TFI->hasFP(MF) || IsIncomingArg)
+    Offset += CalleeSavedSize;
 
   // Fold imm into offset
   Offset += MI.getOperand(FIOperandNum + 1).getImm();
@@ -349,12 +330,10 @@ bool MC6809RegisterInfo::shouldCoalesce(MachineInstr *MI, const TargetRegisterCl
 }
 
 Register MC6809RegisterInfo::getFrameRegister(const MachineFunction &MF) const {
-  // U, except on OS-9, where U is the process's data-area base and the frame
-  // pointer (taken only to realign the frame) is Y.
+  // U where there is a frame pointer. There never is one on OS-9, where U
+  // is the process's data-area base.
   const TargetFrameLowering *TFI = getFrameLowering(MF);
-  if (!TFI->hasFP(MF))
-    return MC6809::SS;
-  return MF.getTarget().getTargetTriple().isOSOS9() ? MC6809::IY : MC6809::SU;
+  return TFI->hasFP(MF) ? MC6809::SU : MC6809::SS;
 }
 
 // A 16-bit value that is only ever the second operand of a compare (a
