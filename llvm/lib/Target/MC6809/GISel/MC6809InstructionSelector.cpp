@@ -738,23 +738,12 @@ static bool shouldFoldMemAccess(const MachineInstr &Dst, const MachineInstr &Src
 /// to the consumer, so the slot must still hold the same value there: no store
 /// to it and no call in between. Every fold of a frame-slot load goes through
 /// here; a slot is ordinary memory once its address has been taken.
-///
-/// \p WholeValue says the consumer takes the load's whole result. Otherwise
-/// it takes one half of it, through a G_UNMERGE_VALUES.
-static bool canFoldFrameLoad(const MachineInstr &Consumer, const MachineInstr &Load, bool WholeValue, AAResults *AA) {
+static bool canFoldFrameLoad(const MachineInstr &Consumer, const MachineInstr &Load, AAResults *AA) {
   // An incoming argument's slot is never written, and its load says so (an
   // invariant load of an immutable fixed object). It reads the same anywhere
   // in the function, across blocks and calls alike.
   if (Load.isDereferenceableInvariantLoad())
     return true;
-  // A volatile read happens once, as one access. Folding keeps that only when
-  // this consumer is the value's sole use, so the load itself disappears.
-  // Folding a half would read the two bytes separately, and low byte first.
-  if (Load.hasOrderedMemoryRef()) {
-    const MachineRegisterInfo &MRI = Load.getMF()->getRegInfo();
-    if (!WholeValue || !MRI.hasOneNonDBGUse(Load.getOperand(0).getReg()))
-      return false;
-  }
   return shouldFoldMemAccess(Consumer, Load, AA);
 }
 
@@ -783,7 +772,7 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectAMIndex
   MachineInstr *RootDef = MRI->getVRegDef(Root.getReg());
   if (RootDef->getOpcode() == TargetOpcode::G_LOAD) {
     MachineInstr *FrameDef = MRI->getVRegDef(RootDef->getOperand(1).getReg());
-    if (FrameDef->getOpcode() == TargetOpcode::G_FRAME_INDEX && canFoldFrameLoad(*Root.getParent(), *RootDef, /*WholeValue=*/true, AA)) {
+    if (FrameDef->getOpcode() == TargetOpcode::G_FRAME_INDEX && canFoldFrameLoad(*Root.getParent(), *RootDef, AA)) {
       return {{
           [=](MachineInstrBuilder &MIB) { MIB.add(FrameDef->getOperand(1)); },
           [=](MachineInstrBuilder &MIB) { MIB.addImm(0); },
@@ -942,7 +931,7 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectAMUnmer
     MachineInstr *LoadDef = MRI->getVRegDef(RootDef->getOperand(2).getReg());
     if (LoadDef->getOpcode() == TargetOpcode::G_LOAD) {
       MachineInstr *FrameDef = MRI->getVRegDef(LoadDef->getOperand(1).getReg());
-      if (FrameDef->getOpcode() == TargetOpcode::G_FRAME_INDEX && canFoldFrameLoad(*Root.getParent(), *LoadDef, /*WholeValue=*/false, AA)) {
+      if (FrameDef->getOpcode() == TargetOpcode::G_FRAME_INDEX && canFoldFrameLoad(*Root.getParent(), *LoadDef, AA)) {
         return {{
             [=](MachineInstrBuilder &MIB) { MIB.add(FrameDef->getOperand(1)); },
             [=](MachineInstrBuilder &MIB) { MIB.addImm(MergeOffset); },
@@ -1126,15 +1115,20 @@ static bool shouldFoldMemAccess(const MachineInstr &Dst, const MachineInstr &Src
   if (Dst.getParent() != Src.getParent())
     return false;
 
-  // if ((*Src.memoperands_begin())->isVolatile())
-  //   return false;
+  // A volatile or atomic access is made once, where the program makes it. A
+  // fold has the consumer read the memory and counts on the load, left with
+  // no use, being deleted as dead; a load like this never is, so the memory
+  // would be read by the load and again by the consumer. Such a load is
+  // selected as a load, and its consumer takes the value from a register.
+  if (Src.hasOrderedMemoryRef())
+    return false;
 
   // Look for intervening instructions that cannot be folded across.
   for (const MachineInstr &I : make_range(std::next(MachineBasicBlock::const_iterator(Src)), MachineBasicBlock::const_iterator(Dst))) {
     if (I.isCall() || I.hasUnmodeledSideEffects())
       return false;
     if (I.mayLoadOrStore()) {
-      if (Src.hasOrderedMemoryRef() || I.hasOrderedMemoryRef())
+      if (I.hasOrderedMemoryRef())
         return false;
       if (I.mayAlias(AA, Src, /*UseTBAA=*/true))
         return false;
@@ -1182,7 +1176,7 @@ struct FoldedLdIdx_match {
     if (const MachineInstr *Unmerge = getOpcodeDef(MC6809::G_UNMERGE_VALUES, Reg, MRI)) {
       if (const MachineInstr *Load = getOpcodeDef(MC6809::G_LOAD, Unmerge->getOperand(2).getReg(), MRI)) {
         if (const MachineInstr *FrameIndex = getOpcodeDef(MC6809::G_FRAME_INDEX, Load->getOperand(1).getReg(), MRI)) {
-          if (!canFoldFrameLoad(Tgt, *Load, /*WholeValue=*/false, AA))
+          if (!canFoldFrameLoad(Tgt, *Load, AA))
             return false;
           Ptr = FrameIndex->getOperand(1);
           const LLT Ty = MRI.getType(Unmerge->getOperand(2).getReg());
@@ -1202,7 +1196,7 @@ struct FoldedLdIdx_match {
     }
     if (const MachineInstr *Load = getOpcodeDef(MC6809::G_LOAD, Reg, MRI)) {
       if (const MachineInstr *FrameIndex = getOpcodeDef(MC6809::G_FRAME_INDEX, Load->getOperand(1).getReg(), MRI)) {
-        if (!canFoldFrameLoad(Tgt, *Load, /*WholeValue=*/true, AA))
+        if (!canFoldFrameLoad(Tgt, *Load, AA))
           return false;
         Ptr = FrameIndex->getOperand(1);
         Offset = MachineOperand::CreateImm(0);

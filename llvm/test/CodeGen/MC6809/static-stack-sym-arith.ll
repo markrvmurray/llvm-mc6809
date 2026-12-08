@@ -56,7 +56,11 @@ entry:
   %slot = alloca i8, align 1
   %nt = trunc i16 %n to i8
   store volatile i8 %nt, ptr %slot, align 1
-  %ld = load volatile i8, ptr %slot, align 1
+  br label %use
+
+; An ordinary load in its own block, as in ss_add16.
+use:
+  %ld = load i8, ptr %slot, align 1
   %sum = add i8 %x, %ld
   ret i8 %sum
 }
@@ -75,7 +79,11 @@ define dso_local i16 @ss_and16(i16 noundef %x, i16 noundef %n) local_unnamed_add
 entry:
   %slot = alloca i16, align 1
   store volatile i16 %n, ptr %slot, align 1
-  %ld = load volatile i16, ptr %slot, align 1
+  br label %use
+
+; An ordinary load in its own block, as in ss_add16.
+use:
+  %ld = load i16, ptr %slot, align 1
   %r = and i16 %x, %ld
   ret i16 %r
 }
@@ -90,7 +98,11 @@ define dso_local i16 @ss_cmp16(i16 noundef %x, i16 noundef %n) local_unnamed_add
 entry:
   %slot = alloca i16, align 1
   store volatile i16 %n, ptr %slot, align 1
-  %ld = load volatile i16, ptr %slot, align 1
+  br label %use
+
+; An ordinary load in its own block, as in ss_add16.
+use:
+  %ld = load i16, ptr %slot, align 1
   %c = icmp eq i16 %x, %ld
   br i1 %c, label %t, label %f
 
