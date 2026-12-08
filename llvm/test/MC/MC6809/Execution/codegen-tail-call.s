@@ -3,7 +3,10 @@
 ; RUN: grep 'lbra[[:space:]]*is_odd' %t-raw.s
 ; RUN: grep 'lbra[[:space:]]*widen' %t-raw.s
 ; RUN: grep 'jmp[[:space:]]*,x' %t-raw.s
-; RUN: grep -c 'tfr[[:space:]]*d,pc' %t-raw.s | grep -x 3
+; RUN: grep 'jmp[[:space:]]*\[4,x\]' %t-raw.s
+; RUN: grep 'jmp[[:space:]]*\[2,s\]' %t-raw.s
+; RUN: grep 'jmp[[:space:]]*\[hook\]' %t-raw.s
+; RUN: grep -c 'tfr[[:space:]]*d,pc' %t-raw.s | grep -x 1
 ; RUN: grep 'lbra[[:space:]]*__divhi3' %t-raw.s
 ; RUN: grep -v '\.directpage' %t-raw.s > %t-funcs.s
 ; RUN: %clang6809 -Oz -c -o %t-harness.o %S/Inputs/harness-tail-call.c
@@ -20,7 +23,10 @@
 ; RUN: grep 'lbra[[:space:]]*is_odd' %t-raw.s
 ; RUN: grep 'lbra[[:space:]]*widen' %t-raw.s
 ; RUN: grep 'jmp[[:space:]]*,x' %t-raw.s
-; RUN: grep -c 'tfr[[:space:]]*d,pc' %t-raw.s | grep -x 3
+; RUN: grep 'jmp[[:space:]]*\[4,x\]' %t-raw.s
+; RUN: grep 'jmp[[:space:]]*\[2,s\]' %t-raw.s
+; RUN: grep 'jmp[[:space:]]*\[hook\]' %t-raw.s
+; RUN: grep -c 'tfr[[:space:]]*d,pc' %t-raw.s | grep -x 1
 ; RUN: grep 'lbra[[:space:]]*__divhi3' %t-raw.s
 ; RUN: grep -v '\.directpage' %t-raw.s > %t-funcs.s
 ; RUN: %clang6809 -Oz -c -o %t-harness.o %S/Inputs/harness-tail-call.c
@@ -37,7 +43,10 @@
 ; RUN: grep 'lbra[[:space:]]*is_odd' %t-raw.s
 ; RUN: grep 'lbra[[:space:]]*widen' %t-raw.s
 ; RUN: grep 'jmp[[:space:]]*,x' %t-raw.s
-; RUN: grep -c 'tfr[[:space:]]*d,pc' %t-raw.s | grep -x 3
+; RUN: grep 'jmp[[:space:]]*\[4,x\]' %t-raw.s
+; RUN: grep 'jmp[[:space:]]*\[2,s\]' %t-raw.s
+; RUN: grep 'jmp[[:space:]]*\[hook\]' %t-raw.s
+; RUN: grep -c 'tfr[[:space:]]*d,pc' %t-raw.s | grep -x 1
 ; RUN: grep -v '\.directpage' %t-raw.s > %t-funcs.s
 ; RUN: %clang6809 -Oz -c -o %t-harness.o %S/Inputs/harness-tail-call.c
 ; RUN: echo '.include "runtime.inc"' > %t-all.s
@@ -55,8 +64,9 @@
 ; address is pushed; a caller with a frame and a saved register jumps out of
 ; it; arguments on the stack are passed on where they lie; and a long result
 ; is written by the callee through the pointer the caller was handed. A
-; divide jumps to its library routine. Calls through a pointer jump through
-; X, and through D when X carries an argument.
+; divide jumps to its library routine. Calls through a pointer read their
+; target in the jump, from the object in X, from the stack or from a global;
+; or jump through X, or through D when X carries an argument.
 
 ; CHECK: BEEF
 ; CHECK-NEXT: 4E20
@@ -70,3 +80,6 @@
 ; CHECK-NEXT: EDCC
 ; CHECK-NEXT: FEFB
 ; CHECK-NEXT: 4321
+; CHECK-NEXT: 0333
+; CHECK-NEXT: F001
+; CHECK-NEXT: 0FFF

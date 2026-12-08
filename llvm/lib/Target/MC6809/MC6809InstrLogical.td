@@ -324,6 +324,21 @@ class MC6809TailJumpIndirect : MC6809LogicalInstr {
 def TailJumpX : MC6809TailJumpIndirect { let Uses = [IX]; } // → JMPi_o0 x
 def TailJumpD : MC6809TailJumpIndirect { let Uses = [AD]; } // → TFRp pc, d
 
+// The same with the target read from memory by the jump itself: at an offset
+// from X (`jmp [4,x]`); at an offset from S, which by then is as the function
+// found it (`jmp [2,s]`, its first argument on the stack); or from a global
+// (`jmp [handler]`, and `jmp [handler,pcr]` in position-independent code).
+class MC6809TailJumpAtOffset : MC6809TailJumpIndirect { // → JMPi_o0I, JMPi_o8I or JMPi_o16I
+  let InOperandList = (ins imm16:$offset);
+  let Size = 4;
+}
+def TailJumpAtX : MC6809TailJumpAtOffset { let Uses = [IX]; }
+def TailJumpAtStack : MC6809TailJumpAtOffset;
+def TailJumpAtGlobal : MC6809TailJumpIndirect { // → JMPi_eI or JMPi_o16PCI
+  let InOperandList = (ins label:$from);
+  let Size = 4;
+}
+
 // Compare pseudos, concrete instructions, and patterns are in MC6809InstrFamilies.td
 
 // Test pseudos, concrete instructions, and patterns are in MC6809InstrFamilies.td

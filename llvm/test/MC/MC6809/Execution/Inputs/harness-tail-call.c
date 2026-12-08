@@ -42,6 +42,10 @@ extern unsigned int pick(unsigned int (*f)(unsigned char), unsigned char k);
 extern unsigned int apply(unsigned int v, unsigned int (*f)(unsigned int));
 extern unsigned int apply_framed(unsigned int v, unsigned int (*f)(unsigned int));
 extern unsigned int dispatch(struct object *o, unsigned int n);
+extern unsigned int (*hook)(unsigned int, unsigned char);
+extern unsigned int (*hook1)(unsigned int);
+extern unsigned int through_hook(unsigned int v, unsigned char k);
+extern unsigned int noted(unsigned int v);
 
 __attribute__((noinline)) unsigned int square(unsigned char k) {
     return (unsigned int)k * k;
@@ -80,4 +84,10 @@ void test_main(void) {
     /* buf[5] = 0x100 + 5; -0x105 = 0xFEFB */
     h_putx(apply_framed(0x100, negate)); h_putnl();  /* CHECK-NEXT: FEFB */
     h_putx(dispatch(&thing, 0x0321)); h_putnl();     /* CHECK-NEXT: 4321 */
+
+    hook = scale;
+    h_putx(through_hook(0x0111, 3)); h_putnl();      /* CHECK-NEXT: 0333 */
+    hook1 = negate;
+    h_putx(noted(0x0FFF)); h_putnl();                /* CHECK-NEXT: F001 */
+    h_putx(steps); h_putnl();                        /* CHECK-NEXT: 0FFF */
 }

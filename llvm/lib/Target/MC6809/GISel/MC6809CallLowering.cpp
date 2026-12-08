@@ -535,18 +535,37 @@ bool MC6809CallLowering::lowerFormalArguments(MachineIRBuilder &MIRBuilder, cons
 /// in the \p Size bytes at \p Offset of its incoming argument area. Such a
 /// value is the entry block's load of an immutable fixed object; nothing ever
 /// writes one, so the bytes in memory are still the value.
-/// Whether the target of the call \p CB may still be wanted after some other
-/// call has been made, and so be kept in a register that calls preserve. It
-/// is not if it is computed in the block of \p CB with no call after it, or
-/// if every other call in the function is itself the last thing before a
-/// return.
-static bool targetOutlivesCall(const Value &Target, const CallBase &CB) {
+/// The load that gives the target \p Reg, if the jump can read the target
+/// again where it is made: a plain load of memory that never changes (an
+/// argument of the function's own, read where the function starts), or one in
+/// the jump's own block \p MBB with nothing after it that may write to
+/// memory.
+static const MachineInstr *targetReadAgain(Register Reg, const MachineRegisterInfo &MRI, const MachineBasicBlock &MBB) {
+  const MachineInstr *Load = getDefIgnoringCopies(Reg, MRI);
+  if (!Load || Load->getOpcode() != TargetOpcode::G_LOAD)
+    return nullptr;
+  const MachineMemOperand *MMO = *Load->memoperands_begin();
+  if (MMO->isVolatile() || MMO->isAtomic())
+    return nullptr;
+  if (MMO->isInvariant())
+    return Load;
+  if (Load->getParent() != &MBB || any_of(make_range(std::next(MachineBasicBlock::const_iterator(Load)), MBB.end()), [](const MachineInstr &MI) { return MI.mayStore() || MI.isCall() || MI.hasUnmodeledSideEffects(); }))
+    return nullptr;
+  return Load;
+}
+
+/// Whether \p V, the target of the call \p CB or the address it is read
+/// from, may still be wanted after some other call has been made, and so be
+/// kept in a register that calls preserve. It is not if it is computed in the
+/// block of \p CB with no call after it, or if every other call in the
+/// function is itself the last thing before a return.
+static bool outlivesCall(const Value &V, const CallBase &CB) {
   auto IsCall = [&](const Instruction &I) {
     const auto *Other = dyn_cast<CallBase>(&I);
     const auto *Intrinsic = dyn_cast<IntrinsicInst>(&I);
     return Other && Other != &CB && !(Intrinsic && Intrinsic->isAssumeLikeIntrinsic());
   };
-  if (const auto *Def = dyn_cast<Instruction>(&Target); Def && Def->getParent() == CB.getParent() && !isa<PHINode>(Def))
+  if (const auto *Def = dyn_cast<Instruction>(&V); Def && Def->getParent() == CB.getParent() && !isa<PHINode>(Def))
     return any_of(make_range(std::next(Def->getIterator()), CB.getIterator()), IsCall);
   return any_of(instructions(*CB.getFunction()), [&](const Instruction &I) { return IsCall(I) && !isa_and_nonnull<ReturnInst>(I.getNextNode()); });
 }
@@ -577,11 +596,13 @@ static bool isIncomingArgumentInPlace(Register Reg, int64_t Offset, uint64_t Siz
 /// received in those bytes. The rest of the backend relies on an incoming
 /// argument's slot holding its value for the whole function.
 ///
-/// A call through a pointer also needs somewhere to hold the target up to the
-/// jump: \p Via is set to X if no argument travels there, else to D if none
+/// \p Target is set to how the jump is to reach a callee given by a pointer.
+/// If the pointer is read from memory, the jump reads it there itself
+/// (`jmp [4,x]`, `jmp [handler]`). Otherwise it has to be held in a register
+/// up to the jump: in X if no argument travels there, else in D if none
 /// travels in B. U and Y will not do, since the epilogue ahead of the jump
 /// restores them.
-bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, const CallLoweringInfo &Info, ArrayRef<ArgInfo> OutArgs, MCRegister &Via) const {
+bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, const CallLoweringInfo &Info, ArrayRef<ArgInfo> OutArgs, TailTarget &Target) const {
   // The switch is for the optimisation; `musttail` is a demand.
   if (!EnableTailCalls && !Info.IsMustTailCall)
     return false;
@@ -676,37 +697,87 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
       return false;
   }
 
-  if (Info.Callee.isReg()) {
-    auto Carries = [&](MCRegister Reg) { return any_of(ArgLocs, [&](const CCValAssign &VA) { return VA.isRegLoc() && VA.getLocReg() == Reg; }); };
-    if (!Carries(MC6809::IX))
-      Via = MC6809::IX;
-    else if (!Carries(MC6809::AB))
-      Via = MC6809::AD;
-    else
-      return false;
+  if (!Info.Callee.isReg())
+    return true;
 
-    // The jump is a gain only if the target comes straight to its register.
-    // One that has to wait in U or Y is moved across and the register
-    // restored before the jump (`tfr u,x ; puls u ; jmp ,x`), two bytes more
-    // than the call it replaces (`jsr ,u ; puls u,pc`). X holds it from
-    // wherever it is computed, unless a call comes between. D is no place
-    // for an address, but one read from memory to be jumped to and for
-    // nothing else is read into D as an integer, when optimising.
-    if (!Info.IsMustTailCall) {
-      const Value *Target = Info.CB ? Info.CB->getCalledOperand() : nullptr;
-      if (!Target)
-        return false;
-      if (Via == MC6809::IX) {
-        if (targetOutlivesCall(*Target, *Info.CB))
-          return false;
-      } else {
-        const MachineInstr *Def = getDefIgnoringCopies(Info.Callee.getReg(), MRI);
-        if (!Target->hasOneUse() || !Def || Def->getOpcode() != TargetOpcode::G_LOAD || MF.getTarget().getOptLevel() == CodeGenOptLevel::None || F.hasOptNone())
-          return false;
+  auto Carrier = [&](MCRegister Reg) { return find_if(ArgLocs, [&](const CCValAssign &VA) { return VA.isRegLoc() && VA.getLocReg() == Reg; }); };
+  const auto *InX = Carrier(MC6809::IX);
+  bool XFree = InX == ArgLocs.end();
+  const Value *Called = Info.CB ? Info.CB->getCalledOperand() : nullptr;
+  bool Must = Info.IsMustTailCall;
+
+  // A target read from memory is read by the jump itself, with no register to
+  // hold it: from a global; from among this function's own arguments on the
+  // stack; or at an offset from X, when X is free to be given the address or
+  // the argument in it is that address (the object a method is called on).
+  if (const MachineInstr *Load = targetReadAgain(Info.Callee.getReg(), MRI, MIRBuilder.getMBB())) {
+    Register Base = Load->getOperand(1).getReg();
+    int64_t Offset = 0;
+    if (const MachineInstr *Add = getOpcodeDef(TargetOpcode::G_PTR_ADD, Base, MRI))
+      if (auto Step = getIConstantVRegSExtVal(Add->getOperand(2).getReg(), MRI)) {
+        Base = Add->getOperand(1).getReg();
+        Offset = *Step;
+      }
+    const MachineInstr *BaseDef = getDefIgnoringCopies(Base, MRI);
+    if (BaseDef && BaseDef->getOpcode() == TargetOpcode::G_GLOBAL_VALUE) {
+      // Not in an OS-9 module, whose data is reached from U at an offset the
+      // linker works out, nor in the direct page, whose addresses are bytes.
+      const GlobalValue *Global = BaseDef->getOperand(1).getGlobal();
+      Offset += BaseDef->getOperand(1).getOffset();
+      if (!MF.getTarget().getTargetTriple().isOSOS9() && Global->getAddressSpace() != MC6809::AS_DirectPage && !Global->isThreadLocal() && isInt<16>(Offset)) {
+        Target = {TailTarget::AtGlobal, Register(), Global, Offset};
+        return true;
+      }
+    } else if (BaseDef && BaseDef->getOpcode() == TargetOpcode::G_FRAME_INDEX) {
+      // By the jump the frame is gone and S is as it was on entry, with the
+      // return address between it and the arguments. A local is gone too.
+      int FI = BaseDef->getOperand(1).getIndex();
+      Offset += MFI.getObjectOffset(FI) + 2;
+      if (MFI.isFixedObjectIndex(FI) && MFI.getObjectOffset(FI) >= 0 && isInt<16>(Offset)) {
+        Target = {TailTarget::AtStack, Register(), nullptr, Offset};
+        return true;
+      }
+    } else if (BaseDef && isInt<16>(Offset)) {
+      if (!XFree && getSrcRegIgnoringCopies(Args[InX->getValNo()].Regs[0], MRI) == getSrcRegIgnoringCopies(Base, MRI)) {
+        Target = {TailTarget::AtX, Register(), nullptr, Offset};
+        return true;
+      }
+      // An address kept over a call is in U or Y, and one still to be worked
+      // out (a table entry) can be worked out by the read (`ldx d,x`): from
+      // either the target is better read into X (below) than the address
+      // brought to X first.
+      const auto *Read = dyn_cast_or_null<LoadInst>(Called);
+      APInt Step(DL.getIndexSizeInBits(0), 0);
+      bool InPlace = BaseDef->getOpcode() != TargetOpcode::G_PTR_ADD && Read && !outlivesCall(*Read->getPointerOperand()->stripAndAccumulateConstantOffsets(DL, Step, /*AllowNonInbounds=*/true), *Info.CB);
+      if (XFree && MRI.getType(Base) == LLT::pointer(0, 16) && (Must || InPlace)) {
+        Target = {TailTarget::AtX, Base, nullptr, Offset};
+        return true;
       }
     }
   }
-  return true;
+
+  if (XFree)
+    Target.How = TailTarget::InX;
+  else if (Carrier(MC6809::AB) == ArgLocs.end())
+    Target.How = TailTarget::InD;
+  else
+    return false;
+  if (Must)
+    return true;
+
+  // The jump is a gain only if the target comes straight to its register.
+  // One that has to wait in U or Y is moved across and the register
+  // restored before the jump (`tfr u,x ; puls u ; jmp ,x`), two bytes more
+  // than the call it replaces (`jsr ,u ; puls u,pc`). X holds it from
+  // wherever it is computed, unless a call comes between. D is no place
+  // for an address, but one read from memory to be jumped to and for
+  // nothing else is read into D as an integer, when optimising.
+  if (!Called)
+    return false;
+  if (Target.How == TailTarget::InX)
+    return !outlivesCall(*Called, *Info.CB);
+  const MachineInstr *Def = getDefIgnoringCopies(Info.Callee.getReg(), MRI);
+  return Called->hasOneUse() && Def && Def->getOpcode() == TargetOpcode::G_LOAD && MF.getTarget().getOptLevel() != CodeGenOptLevel::None && !F.hasOptNone();
 }
 
 /// Whether \p CI is followed at once by a return, or by a jump to a return
@@ -793,17 +864,28 @@ bool MC6809CallLowering::shouldCopyReturnFor(const CallInst &CI) {
 /// function's caller. Nothing is pushed and nothing is popped; the register
 /// arguments are set and the frame, if any, is taken down ahead of the jump
 /// like ahead of a return.
-bool MC6809CallLowering::lowerTailCall(MachineIRBuilder &MIRBuilder, CallLoweringInfo &Info, SmallVectorImpl<ArgInfo> &OutArgs, MCRegister Via) const {
+bool MC6809CallLowering::lowerTailCall(MachineIRBuilder &MIRBuilder, CallLoweringInfo &Info, SmallVectorImpl<ArgInfo> &OutArgs, const TailTarget &Target) const {
   MachineFunction &MF = MIRBuilder.getMF();
   MachineRegisterInfo &MRI = MF.getRegInfo();
   const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
 
-  // A named callee is jumped to directly; a computed one through the
-  // register chosen for it, which the jump names as an implicit use.
-  bool IsIndirect = Info.Callee.isReg();
-  auto Jump = MIRBuilder.buildInstrNoInsert(!IsIndirect ? MC6809::TailJump : Via == MC6809::IX ? MC6809::TailJumpX : MC6809::TailJumpD);
-  if (!IsIndirect)
+  // Each kind of jump names the registers it reads as implicit uses.
+  static const unsigned Opcodes[] = {MC6809::TailJump, MC6809::TailJumpX, MC6809::TailJumpD, MC6809::TailJumpAtX, MC6809::TailJumpAtGlobal, MC6809::TailJumpAtStack};
+  auto Jump = MIRBuilder.buildInstrNoInsert(Opcodes[Target.How]);
+  switch (Target.How) {
+  case TailTarget::Named:
     Jump.add(Info.Callee);
+    break;
+  case TailTarget::AtX:
+  case TailTarget::AtStack:
+    Jump.addImm(Target.Offset);
+    break;
+  case TailTarget::AtGlobal:
+    Jump.addGlobalAddress(Target.Global, Target.Offset);
+    break;
+  default:
+    break;
+  }
   Jump.addRegMask(TRI.getCallPreservedMask(MF, Info.CallConv));
 
   MC6809TailCallArgsHandler Handler(MIRBuilder, Jump, MRI);
@@ -813,8 +895,12 @@ bool MC6809CallLowering::lowerTailCall(MachineIRBuilder &MIRBuilder, CallLowerin
   Handler.copyRegisters();
   // In D the target is the integer an accumulator holds; saying so is what
   // lets one read from memory be read straight into D.
-  if (IsIndirect)
-    MIRBuilder.buildCopy(Register(Via), Via == MC6809::AD ? MIRBuilder.buildPtrToInt(LLT::scalar(16), Info.Callee.getReg()).getReg(0) : Info.Callee.getReg());
+  if (Target.How == TailTarget::InX)
+    MIRBuilder.buildCopy(Register(MC6809::IX), Info.Callee.getReg());
+  else if (Target.How == TailTarget::InD)
+    MIRBuilder.buildCopy(Register(MC6809::AD), MIRBuilder.buildPtrToInt(LLT::scalar(16), Info.Callee.getReg()).getReg(0));
+  else if (Target.How == TailTarget::AtX && Target.Base.isValid())
+    MIRBuilder.buildCopy(Register(MC6809::IX), Target.Base);
 
   MIRBuilder.insertInstr(Jump);
   Info.LoweredTailCall = true;
@@ -838,9 +924,9 @@ bool MC6809CallLowering::lowerCall(MachineIRBuilder &MIRBuilder, CallLoweringInf
     // handed the pointer this function received, in the same register.
     if (Register OwnResult = MF.getInfo<MC6809FunctionInfo>()->SRetReturnReg; OwnResult.isValid() && isLargeReturnType(Info.OrigRet.Ty, DL))
       TailArgs.insert(TailArgs.begin(), hiddenResultPointer(OwnResult, MF.getFunction().getContext()));
-    MCRegister Via;
-    if (isEligibleForTailCall(MIRBuilder, Info, TailArgs, Via))
-      return lowerTailCall(MIRBuilder, Info, TailArgs, Via);
+    TailTarget Target;
+    if (isEligibleForTailCall(MIRBuilder, Info, TailArgs, Target))
+      return lowerTailCall(MIRBuilder, Info, TailArgs, Target);
     if (Info.IsMustTailCall)
       report_fatal_error("musttail call cannot be made as a jump");
   }

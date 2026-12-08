@@ -36,9 +36,21 @@ public:
   static bool shouldCopyReturnFor(const CallInst &CI);
 
 private:
-  bool isEligibleForTailCall(MachineIRBuilder &MIRBuilder, const CallLoweringInfo &Info, ArrayRef<ArgInfo> OutArgs, MCRegister &Via) const;
+  /// How a call made as a jump reaches its target: by name; through X or D,
+  /// which the target is copied to; or by reading it from memory in the jump
+  /// itself, at an offset from X, from a global, or from S as this function
+  /// found it (an argument of its own).
+  struct TailTarget {
+    enum Kind { Named, InX, InD, AtX, AtGlobal, AtStack } How = Named;
+    /// For AtX, the address to put in X; none if an argument is that address.
+    Register Base;
+    const GlobalValue *Global = nullptr;
+    int64_t Offset = 0;
+  };
 
-  bool lowerTailCall(MachineIRBuilder &MIRBuilder, CallLoweringInfo &Info, SmallVectorImpl<ArgInfo> &OutArgs, MCRegister Via) const;
+  bool isEligibleForTailCall(MachineIRBuilder &MIRBuilder, const CallLoweringInfo &Info, ArrayRef<ArgInfo> OutArgs, TailTarget &Target) const;
+
+  bool lowerTailCall(MachineIRBuilder &MIRBuilder, CallLoweringInfo &Info, SmallVectorImpl<ArgInfo> &OutArgs, const TailTarget &Target) const;
 
   void splitToValueTypes(const ArgInfo &OrigArg, SmallVectorImpl<ArgInfo> &SplitArgs, const DataLayout &DL) const;
 };

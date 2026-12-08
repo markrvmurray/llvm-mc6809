@@ -188,6 +188,29 @@ void MC6809AsmPrinter::emitInstruction(const MachineInstr *MI) {
     return;
   }
 
+  // The same with the target read from memory by the jump: `jmp [4,x]`,
+  // `jmp [2,s]`, and `jmp [handler]` or `jmp [handler,pcr]`. There is no
+  // five-bit offset in the indirect forms.
+  if (MI->getOpcode() == MC6809::TailJumpAtX || MI->getOpcode() == MC6809::TailJumpAtStack) {
+    int64_t Offset = MI->getOperand(0).getImm();
+    MCInst JMP;
+    JMP.setOpcode(Offset == 0 ? MC6809::JMPi_o0I : isInt<8>(Offset) ? MC6809::JMPi_o8I : MC6809::JMPi_o16I);
+    if (Offset != 0)
+      JMP.addOperand(MCOperand::createImm(Offset));
+    JMP.addOperand(MCOperand::createReg(MI->getOpcode() == MC6809::TailJumpAtX ? MC6809::IX : MC6809::SS));
+    EmitToStreamer(*OutStreamer, JMP);
+    return;
+  }
+  if (MI->getOpcode() == MC6809::TailJumpAtGlobal) {
+    MCInst JMP;
+    JMP.setOpcode(TM.isPositionIndependent() ? MC6809::JMPi_o16PCI : MC6809::JMPi_eI);
+    MCOperand From;
+    lowerOperand(MI->getOperand(0), From);
+    JMP.addOperand(From);
+    EmitToStreamer(*OutStreamer, JMP);
+    return;
+  }
+
   if (MI->isBundle()) {
     MachineBasicBlock::const_instr_iterator I = MI->getIterator();
     MachineBasicBlock::const_instr_iterator E = MI->getParent()->instr_end();

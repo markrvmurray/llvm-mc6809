@@ -87,13 +87,14 @@ define i16 @pick(ptr %f, i8 %k) {
 }
 
 ; A word argument takes X: the target, this function's own second argument,
-; goes from the stack to D and from D to the program counter.
+; is read from the stack by the jump.
 define i16 @apply(i16 %v, ptr %f) {
   %r = tail call i16 %f(i16 %v)
   ret i16 %r
 }
 
-; The same out of a frame, with a register to restore on the way.
+; The same out of a frame, with a register to restore on the way: both are
+; gone by the jump, and the argument is where it was on entry.
 define i16 @apply_framed(i16 %v, ptr %f) {
   %buf = alloca [6 x i16]
   call void @fill(ptr %buf, i16 %v)
@@ -104,10 +105,31 @@ define i16 @apply_framed(i16 %v, ptr %f) {
 }
 
 ; An operation found in the object it is applied to, with a second argument
-; passed on where it lies.
+; passed on where it lies: the jump reads the target from the object.
 define i16 @dispatch(ptr %obj, i16 %n) {
   %slot = getelementptr inbounds ptr, ptr %obj, i16 2
   %f = load ptr, ptr %slot
   %r = tail call i16 %f(ptr %obj, i16 %n)
+  ret i16 %r
+}
+
+; A handler in a global, read by the jump. X and B both carry arguments.
+@hook = global ptr null
+
+define i16 @through_hook(i16 %v, i8 %k) {
+  %f = load ptr, ptr @hook
+  %r = tail call i16 %f(i16 %v, i8 %k)
+  ret i16 %r
+}
+
+; The handler is read before memory is written, so the jump cannot read it
+; again, and X carries the argument: the target goes to D, and from D to the
+; program counter.
+@hook1 = global ptr null
+
+define i16 @noted(i16 %v) {
+  %f = load ptr, ptr @hook1
+  store i16 %v, ptr @steps
+  %r = tail call i16 %f(i16 %v)
   ret i16 %r
 }

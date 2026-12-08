@@ -1,49 +1,92 @@
-; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs < %s | FileCheck %s
-; RUN: llc -mtriple=mc6809 -mcpu=hd6309 -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,ABS
+; RUN: llc -mtriple=mc6809 -mcpu=hd6309 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,ABS
+; RUN: llc -mtriple=mc6809 -O2 -relocation-model=pic -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,PIC
+; RUN: llc -mtriple=mc6809-unknown-os9 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=OS9
 ;
 ; A call in tail position through a pointer is a jump like one to a named
-; function. The target has to be held in a register up to the jump, and U
-; and Y will not do: the epilogue ahead of the jump restores them. It goes in
-; X when no argument travels there (`jmp ,x`), and otherwise in D when none
-; travels in B (`tfr d,pc`).
+; function. A target read from memory is read by the jump itself: from a
+; global, from the object in X, or from among the function's own arguments on
+; the stack. Any other target has to be held in a register up to the jump,
+; and U and Y will not do: the epilogue ahead of the jump restores them. It
+; goes in X when no argument travels there (`jmp ,x`), and otherwise in D when
+; none travels in B (`tfr d,pc`).
 
 @handler = external global ptr
+@table = external global [8 x ptr]
+@count = external global i16
 
-; No argument: the target is in X.
-; CHECK-LABEL: through_x:
-; CHECK:       ldx handler
-; CHECK-NEXT:  jmp ,x
-define void @through_x() {
+; --- Read by the jump ---
+
+; From a global. In an OS-9 module the global is in the data area, reached
+; from U at an offset the linker works out: read into X as before.
+; CHECK-LABEL: from_global:
+; CHECK-NEXT:  {{.*}}%bb.0
+; ABS-NEXT:    jmp [handler]
+; PIC-NEXT:    jmp [handler,pc]
+; OS9-LABEL:   from_global:
+; OS9:         ldx mc6809_os9_data(handler),u
+; OS9-NEXT:    jmp ,x
+define void @from_global() {
   %f = load ptr, ptr @handler
   tail call void %f()
   ret void
 }
 
-; Only a byte argument, in B: X is still free.
-; CHECK-LABEL: byte_argument:
-; CHECK:       ldx handler
-; CHECK-NEXT:  jmp ,x
-define void @byte_argument(i8 %c) {
-  %f = load ptr, ptr @handler
-  tail call void %f(i8 %c)
+; From a known place in a table.
+; CHECK-LABEL: from_table:
+; CHECK-NEXT:  {{.*}}%bb.0
+; ABS-NEXT:    jmp [table+6]
+; PIC-NEXT:    jmp [table+6,pc]
+define void @from_table() {
+  %slot = getelementptr inbounds [8 x ptr], ptr @table, i16 0, i16 3
+  %f = load ptr, ptr %slot
+  tail call void %f()
   ret void
 }
 
-; A word argument travels in X, so the target is in D.
-; CHECK-LABEL: through_d:
-; CHECK:       ldd handler
-; CHECK-NEXT:  tfr d,pc
-define i16 @through_d(i16 %x) {
+; No register has to hold the target, so a word in X and a byte in B are both
+; free to carry arguments.
+; CHECK-LABEL: word_and_byte:
+; CHECK-NEXT:  {{.*}}%bb.0
+; ABS-NEXT:    jmp [handler]
+; PIC-NEXT:    jmp [handler,pc]
+define i16 @word_and_byte(ptr %p, i8 %c) {
   %f = load ptr, ptr @handler
-  %r = tail call i16 %f(i16 %x)
+  %r = tail call i16 %f(ptr %p, i8 %c)
   ret i16 %r
 }
 
-; The usual shape: a table of operations reached from the object, which is
-; also the first argument. The second argument is in place on the stack.
+; A long result: the pointer for it is passed on in X.
+; CHECK-LABEL: long_result:
+; CHECK-NEXT:  {{.*}}%bb.0
+; ABS-NEXT:    jmp [handler]
+; PIC-NEXT:    jmp [handler,pc]
+define i32 @long_result(i32 %a) {
+  %f = load ptr, ptr @handler
+  %r = tail call i32 %f(i32 %a)
+  ret i32 %r
+}
+
+; The target is read after the function's other call.
+; CHECK-LABEL: after_call:
+; CHECK:       lbsr gv
+; ABS-NEXT:    jmp [handler]
+; PIC-NEXT:    jmp [handler,pc]
+define void @after_call() {
+  call void @gv()
+  %f = load ptr, ptr @handler
+  tail call void %f()
+  ret void
+}
+
+; The usual shape: an operation found in the object it is applied to, which
+; is the first argument. The second argument is in place on the stack.
 ; CHECK-LABEL: method:
-; CHECK:       ldd 4,x
-; CHECK-NEXT:  tfr d,pc
+; CHECK-NEXT:  {{.*}}%bb.0
+; CHECK-NEXT:  jmp [4,x]
+; OS9-LABEL:   method:
+; OS9-NEXT:  {{.*}}%bb.0
+; OS9-NEXT:    jmp [4,x]
 define i16 @method(ptr %obj, i16 %n) {
   %slot = getelementptr inbounds ptr, ptr %obj, i16 2
   %f = load ptr, ptr %slot
@@ -51,17 +94,94 @@ define i16 @method(ptr %obj, i16 %n) {
   ret i16 %r
 }
 
-; The target is read after the function's other call: nothing has to keep it.
-; CHECK-LABEL: after_call:
+; The same with the operation first in the object, and a byte argument too.
+; CHECK-LABEL: method_at_start:
+; CHECK-NEXT:  {{.*}}%bb.0
+; CHECK-NEXT:  jmp [,x]
+define i16 @method_at_start(ptr %obj, i8 %c) {
+  %f = load ptr, ptr %obj
+  %r = tail call i16 %f(ptr %obj, i8 %c)
+  ret i16 %r
+}
+
+; The object is kept over a call in U. It is an argument, so it goes back to
+; X anyway, and U is restored before the jump.
+; CHECK-LABEL: method_after_call:
 ; CHECK:       lbsr gv
-; CHECK-NEXT:  ldx handler
-; CHECK-NEXT:  jmp ,x
-define void @after_call() {
+; CHECK-NEXT:  tfr u,x
+; CHECK-NEXT:  puls u
+; CHECK-NEXT:  jmp [4,x]
+define i16 @method_after_call(ptr %obj, i16 %n) {
   call void @gv()
-  %f = load ptr, ptr @handler
+  %slot = getelementptr inbounds ptr, ptr %obj, i16 2
+  %f = load ptr, ptr %slot
+  %r = tail call i16 %f(ptr %obj, i16 %n)
+  ret i16 %r
+}
+
+; The object is not an argument of the call, and X is free: it stays there.
+; CHECK-LABEL: from_object:
+; CHECK-NEXT:  {{.*}}%bb.0
+; CHECK-NEXT:  jmp [6,x]
+define void @from_object(ptr %obj) {
+  %slot = getelementptr inbounds ptr, ptr %obj, i16 3
+  %f = load ptr, ptr %slot
   tail call void %f()
   ret void
 }
+
+; The object is itself found in another.
+; CHECK-LABEL: from_next_object:
+; CHECK-NEXT:  {{.*}}%bb.0
+; CHECK-NEXT:  ldx 12,x
+; CHECK-NEXT:  jmp [6,x]
+define void @from_next_object(ptr %obj) {
+  %link = getelementptr inbounds ptr, ptr %obj, i16 6
+  %next = load ptr, ptr %link
+  %slot = getelementptr inbounds ptr, ptr %next, i16 3
+  %f = load ptr, ptr %slot
+  tail call void %f()
+  ret void
+}
+
+; The target is the caller's own second argument, on the stack. By the jump S
+; is as the function found it, the return address first.
+; CHECK-LABEL: apply:
+; CHECK-NEXT:  {{.*}}%bb.0
+; CHECK-NEXT:  jmp [2,s]
+; OS9-LABEL:   apply:
+; OS9-NEXT:  {{.*}}%bb.0
+; OS9-NEXT:    jmp [2,s]
+define i16 @apply(i16 %x, ptr %f) {
+  %r = tail call i16 %f(i16 %x)
+  ret i16 %r
+}
+
+; The same from a function with a saved register and space of its own: both
+; are gone by the jump.
+; CHECK-LABEL: apply_after_call:
+; CHECK:       lbsr gw
+; CHECK:       puls u
+; CHECK-NEXT:  jmp [2,s]
+define i16 @apply_after_call(i16 %x, ptr %f) {
+  call void @gw(i16 %x)
+  %r = tail call i16 %f(i16 %x)
+  ret i16 %r
+}
+
+; CHECK-LABEL: apply_with_space:
+; CHECK:       leas -8,s
+; CHECK:       leas 8,s
+; CHECK-NEXT:  jmp [4,s]
+define i16 @apply_with_space(i16 %x, i16 %y, ptr %f) {
+  %space = alloca [4 x i16]
+  store volatile i16 %x, ptr %space
+  %v = load volatile i16, ptr %space
+  %r = tail call i16 %f(i16 %v, i16 %y)
+  ret i16 %r
+}
+
+; --- Held in a register ---
 
 ; The target is an argument, tested first: it is in X throughout.
 ; CHECK-LABEL: if_set:
@@ -77,38 +197,56 @@ done:
   ret void
 }
 
-; The target is the caller's own second argument, on the stack: read into D.
-; CHECK-LABEL: apply:
-; CHECK:       ldd 2,s
-; CHECK-NEXT:  tfr d,pc
-define i16 @apply(i16 %x, ptr %f) {
+; A table entry chosen at run time: the read works out the address.
+; CHECK-LABEL: dispatch:
+; CHECK:       ldx d,x
+; CHECK-NEXT:  jmp ,x
+define void @dispatch(i16 %i) {
+  %slot = getelementptr inbounds [8 x ptr], ptr @table, i16 0, i16 %i
+  %f = load ptr, ptr %slot
+  tail call void %f()
+  ret void
+}
+
+; The object is kept over a call in U and is not an argument: the target is
+; read from there into X.
+; CHECK-LABEL: from_object_after_call:
+; CHECK:       lbsr gv
+; CHECK-NEXT:  ldx 6,u
+; CHECK-NEXT:  puls u
+; CHECK-NEXT:  jmp ,x
+define void @from_object_after_call(ptr %obj) {
+  call void @gv()
+  %slot = getelementptr inbounds ptr, ptr %obj, i16 3
+  %f = load ptr, ptr %slot
+  tail call void %f()
+  ret void
+}
+
+; Memory is written between the read and the jump, so the jump cannot read
+; the target again. X carries the argument: the target is read into D.
+; CHECK-LABEL: read_before_store:
+; CHECK:       ldd handler
+; CHECK:       {{st[xu]}} count
+; CHECK:       tfr d,pc
+define i16 @read_before_store(i16 %x) {
+  %f = load ptr, ptr @handler
+  store i16 %x, ptr @count
   %r = tail call i16 %f(i16 %x)
   ret i16 %r
 }
 
-; A long result: the pointer for it is passed on in X, so the target is in D.
-; CHECK-LABEL: long_result:
+; A read that must happen once, where it is written.
+; CHECK-LABEL: read_once:
 ; CHECK:       ldd handler
 ; CHECK-NEXT:  tfr d,pc
-define i32 @long_result(i32 %a) {
-  %f = load ptr, ptr @handler
-  %r = tail call i32 %f(i32 %a)
-  ret i32 %r
+define i16 @read_once(i16 %x) {
+  %f = load volatile ptr, ptr @handler
+  %r = tail call i16 %f(i16 %x)
+  ret i16 %r
 }
 
 ; --- Ordinary calls ---
-
-; A word in X and a byte in B: no register is left for the target.
-; CHECK-LABEL: word_and_byte:
-; CHECK:       jsr
-; CHECK-NOT:   jmp
-; CHECK-NOT:   tfr d,pc
-; CHECK:       {{rts|puls .*pc}}
-define i16 @word_and_byte(ptr %p, i8 %c) {
-  %f = load ptr, ptr @handler
-  %r = tail call i16 %f(ptr %p, i8 %c)
-  ret i16 %r
-}
 
 ; The argument on the stack is not the caller's own.
 ; CHECK-LABEL: stack_changed:
@@ -151,4 +289,19 @@ done:
   ret i16 0
 }
 
+; A word in X and a byte in B, and a target that is not in memory: no
+; register is left for it.
+; CHECK-LABEL: no_register_left:
+; CHECK:       jsr
+; CHECK-NOT:   jmp
+; CHECK-NOT:   tfr d,pc
+; CHECK:       {{rts|puls .*pc}}
+define i16 @no_register_left(ptr %p, i8 %c, i16 %i) {
+  %slot = getelementptr inbounds [8 x ptr], ptr @table, i16 0, i16 %i
+  %f = load ptr, ptr %slot
+  %r = tail call i16 %f(ptr %p, i8 %c)
+  ret i16 %r
+}
+
 declare void @gv()
+declare void @gw(i16)
