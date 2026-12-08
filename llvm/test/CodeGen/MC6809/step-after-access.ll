@@ -21,7 +21,8 @@ declare void @use(ptr)
 ; CHECK-LABEL: define i16 @count(
 ; CHECK:       entry:
 ; CHECK-NEXT:    %first = load i8, ptr %s
-; CHECK:         [[START:%.*]] = getelementptr i8, ptr %s, i16 1
+; CHECK-NEXT:    {{.*}} = icmp
+; CHECK-NEXT:    [[START:%.*]] = getelementptr i8, ptr %s, i16 1
 ; CHECK:       loop:
 ; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[START]], %loop.preheader ], [ [[NEXT:%.*]], %loop ]
 ; CHECK:         %next = load i8, ptr [[P]]
@@ -255,6 +256,62 @@ done:
   ret i16 %n.next
 }
 
+; A walk gone round again by an outer loop from where it stopped. The step
+; that ended the last walk is the first step of the next: the pointer comes
+; back to the outer loop stepped, and is not stepped back there
+; (`leax -1,x`) to be stepped on again (`leax 1,x`). The first walk of all
+; starts with the step the read in the entry block takes.
+;
+; CHECK-LABEL: define i16 @again(
+; CHECK:       entry:
+; CHECK-NEXT:    %c0 = load i8, ptr %s
+; CHECK-NEXT:    {{.*}} = icmp
+; CHECK-NEXT:    [[FIRST:%.*]] = getelementptr i8, ptr %s, i16 1
+; CHECK:       outer:
+; CHECK-NEXT:    [[START:%.*]] = phi ptr [ [[NEXT:%.*]], %plus ], [ [[FIRST]], %outer.preheader ]
+; CHECK:       walk:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[START]], %outer ], [ [[NEXT]], %walk ]
+; CHECK:         %c = load i8, ptr [[P]]
+; CHECK:         [[NEXT]] = getelementptr i8, ptr [[P]], i16 1
+;
+; ASM-LABEL: again:
+; ASM-NOT:     leax
+; ASM:         ldb ,x+
+; ASM-NOT:     leax
+; ASM:         ldb ,x+
+; ASM-NOT:     leax
+; ASM:       .Lfunc_end6:
+define i16 @again(ptr %s) {
+entry:
+  %c0 = load i8, ptr %s, align 1
+  %bad = icmp eq i8 %c0, 0
+  br i1 %bad, label %out, label %outer
+
+outer:
+  %from = phi ptr [ %s, %entry ], [ %q, %plus ]
+  %n = phi i16 [ 0, %entry ], [ %n.next, %plus ]
+  br label %walk
+
+walk:
+  %p = phi ptr [ %q, %walk ], [ %from, %outer ]
+  %q = getelementptr inbounds i8, ptr %p, i16 1
+  %c = load i8, ptr %q, align 1
+  switch i8 %c, label %walk [
+    i8 0, label %done
+    i8 43, label %plus
+  ]
+
+plus:
+  %n.next = add i16 %n, 1
+  br label %outer
+
+done:
+  ret i16 %n
+
+out:
+  ret i16 -1
+}
+
 ; The loop can be left before the pointer's step, on its first compare, and
 ; nothing ahead of it reads through the pointer: a step made ahead of the
 ; loop would be an instruction run for nothing each time it is left at
@@ -264,10 +321,10 @@ done:
 ; CHECK:       loop:
 ; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[Q:%.*]], %next ], [ %a, %entry ]
 ; CHECK:       next:
-; CHECK-NEXT:    [[Q]] = getelementptr{{.*}} i8, ptr [[P]], i16 1
+; CHECK-NEXT:    [[Q]] = getelementptr i8, ptr [[P]], i16 1
 ;
 ; ASM-LABEL: early:
-; ASM:       .LBB6_1:
+; ASM:       .LBB7_1:
 ; ASM-NEXT:    cmpb ,u+
 ; ASM-NEXT:    bne
 ; ASM-NEXT:    leax 1,x
@@ -325,6 +382,56 @@ done:
   ret i16 %n.next
 }
 
+; The pointer is read on another way through the function as well, one that
+; cannot come after the read ahead of the loop: that read still takes the
+; first step.
+;
+; CHECK-LABEL: define i16 @elsewhere(
+; CHECK:       guard:
+; CHECK-NEXT:    %first = load i8, ptr %s
+; CHECK-NEXT:    {{.*}} = icmp
+; CHECK-NEXT:    [[START:%.*]] = getelementptr i8, ptr %s, i16 1
+; CHECK:       loop:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[START]], %loop.preheader ], [ [[NEXT:%.*]], %loop ]
+;
+; ASM-LABEL: elsewhere:
+; ASM:         ldb ,x
+; ASM:         lda ,x+
+; ASM-NOT:     leax
+; ASM:         lda ,x+
+; ASM-NOT:     leax
+; ASM:       .Lfunc_end9:
+define i16 @elsewhere(ptr %s, i8 %c, i1 %peek) {
+entry:
+  br i1 %peek, label %look, label %guard
+
+look:
+  %v = load i8, ptr %s, align 1
+  %w = zext i8 %v to i16
+  ret i16 %w
+
+guard:
+  %first = load i8, ptr %s, align 1
+  %empty = icmp eq i8 %first, 0
+  br i1 %empty, label %done, label %loop
+
+loop:
+  %p = phi ptr [ %s, %guard ], [ %q, %loop ]
+  %n = phi i16 [ 0, %guard ], [ %n.next, %loop ]
+  %ch = phi i8 [ %first, %guard ], [ %next, %loop ]
+  %hit = icmp eq i8 %ch, %c
+  %one = zext i1 %hit to i16
+  %n.next = add i16 %n, %one
+  %q = getelementptr inbounds i8, ptr %p, i16 1
+  %next = load i8, ptr %q, align 1
+  %end = icmp eq i8 %next, 0
+  br i1 %end, label %done, label %loop
+
+done:
+  %r = phi i16 [ 0, %guard ], [ %n.next, %loop ]
+  ret i16 %r
+}
+
 ; The walk is the inner loop, started again from the same place each time
 ; round the outer one, and the read that can take its first step is ahead
 ; of both. The stepped start is then wanted the whole of the outer loop.
@@ -334,7 +441,8 @@ done:
 ; CHECK-LABEL: define ptr @spans(
 ; CHECK:       ahead:
 ; CHECK-NEXT:    %m0 = load i8, ptr %set
-; CHECK:         [[START:%.*]] = getelementptr i8, ptr %set, i16 1
+; CHECK-NEXT:    {{.*}} = icmp
+; CHECK-NEXT:    [[START:%.*]] = getelementptr i8, ptr %set, i16 1
 ; CHECK:       probe:
 ; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[START]], %each ], [ [[NEXT:%.*]], %more ]
 define ptr @spans(ptr %s, ptr %set) {
@@ -383,7 +491,7 @@ out:
 ; CHECK:       probe:
 ; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[Q:%.*]], %more ], [ %set, %each ]
 ; CHECK:       more:
-; CHECK-NEXT:    [[Q]] = getelementptr{{.*}} i8, ptr [[P]], i16 1
+; CHECK-NEXT:    [[Q]] = getelementptr i8, ptr [[P]], i16 1
 define ptr @spans_small(ptr %s, ptr %set) minsize optsize {
 entry:
   %c0 = load i8, ptr %s, align 1
@@ -431,7 +539,8 @@ out:
 ; CHECK-LABEL: define ptr @last(
 ; CHECK:       entry:
 ; CHECK-NEXT:    %first = load i8, ptr %s
-; CHECK:         [[START:%.*]] = getelementptr i8, ptr %s, i16 1
+; CHECK-NEXT:    {{.*}} = icmp
+; CHECK-NEXT:    [[START:%.*]] = getelementptr i8, ptr %s, i16 1
 ; CHECK:       loop:
 ; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[START]], %loop.preheader ], [ [[NEXT:%.*]], %loop ]
 ; CHECK-NEXT:    %next = load i8, ptr [[P]]
@@ -476,4 +585,44 @@ loop:
 done:
   %r = phi ptr [ null, %entry ], [ %q, %loop ]
   ret ptr %r
+}
+
+; The same where size is all that counts: nothing is added anywhere, and
+; the use of the stepped pointer after the loop is the next walk's start,
+; which wants it as the step left it.
+;
+; CHECK-LABEL: define i16 @again_small(
+; CHECK:       outer:
+; CHECK-NEXT:    [[START:%.*]] = phi ptr [ [[NEXT:%.*]], %plus ], [ [[FIRST:%.*]], %outer.preheader ]
+; CHECK:       walk:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[START]], %outer ], [ [[NEXT]], %walk ]
+define i16 @again_small(ptr %s) minsize optsize {
+entry:
+  %c0 = load i8, ptr %s, align 1
+  %bad = icmp eq i8 %c0, 0
+  br i1 %bad, label %out, label %outer
+
+outer:
+  %from = phi ptr [ %s, %entry ], [ %q, %plus ]
+  %n = phi i16 [ 0, %entry ], [ %n.next, %plus ]
+  br label %walk
+
+walk:
+  %p = phi ptr [ %q, %walk ], [ %from, %outer ]
+  %q = getelementptr inbounds i8, ptr %p, i16 1
+  %c = load i8, ptr %q, align 1
+  switch i8 %c, label %walk [
+    i8 0, label %done
+    i8 43, label %plus
+  ]
+
+plus:
+  %n.next = add i16 %n, 1
+  br label %outer
+
+done:
+  ret i16 %n
+
+out:
+  ret i16 -1
 }

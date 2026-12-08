@@ -37,15 +37,16 @@
 // want both, and two index registers are all there are.
 //
 // The first step is taken by a read through the starting pointer ahead of
-// the loop where there is one. Failing that it is an instruction ahead of
-// the loop, which is made only where the first time round would have run it
-// in any case.
+// the loop where there is one, and by the loop's own last step where the
+// walk starts from where the last one ended. Failing those it is an
+// instruction ahead of the loop, which is made only where the first time
+// round would have run it in any case.
 //
 //===----------------------------------------------------------------------===//
 
 #include "MC6809.h"
 
-#include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -110,24 +111,23 @@ static bool takesStep(const Use &U, int64_t Step, const DataLayout &DL, const Ta
   return TTI.isLegalIndexedStep(TTI::MIM_PostInc, AccessTy, Step);
 }
 
-// A block in which an access through Pointer can step it by Step and by the
-// end of which every reader of Pointer has read it, so that the stepped
-// pointer can take its place there. Counted are the readers Counts accepts,
-// and the block has to satisfy Suits. Null if there is none, or if a phi
-// reads the pointer: that is a read on the way out of some other block.
-static BasicBlock *blockToStepIn(const Value &Pointer, int64_t Step, const DataLayout &DL, const DominatorTree &DT, const TargetTransformInfo &TTI, function_ref<bool(const Instruction &)> Counts, function_ref<bool(const BasicBlock &)> Suits) {
+// The block of the loop in which Stepped, the pointer after its step, can be
+// stepped again for the next time round: one that every way round goes
+// through, in which an access through it can take the step, and by the end
+// of which everything in the loop that reads it has done so. Null if there
+// is none, or if a phi in the loop reads it: that is a read on the way out
+// of some other block.
+static BasicBlock *blockToStepIn(const Instruction &Stepped, const PHINode &Carried, const Loop &L, int64_t Step, const DataLayout &DL, const DominatorTree &DT, const LoopInfo &LI, const TargetTransformInfo &TTI) {
   SmallVector<BasicBlock *, 4> Readers, Candidates;
-  for (const Use &U : Pointer.uses()) {
-    auto *User = dyn_cast<Instruction>(U.getUser());
-    if (!User)
-      return nullptr;
-    if (!Counts(*User))
+  for (const Use &U : Stepped.uses()) {
+    auto *User = cast<Instruction>(U.getUser());
+    if (User == &Carried || !L.contains(User))
       continue;
     if (isa<PHINode>(User))
       return nullptr;
     BasicBlock *BB = User->getParent();
     Readers.push_back(BB);
-    if (takesStep(U, Step, DL, TTI) && Suits(*BB))
+    if (takesStep(U, Step, DL, TTI) && LI.getLoopFor(BB) == &L && DT.dominates(BB, L.getLoopLatch()))
       Candidates.push_back(BB);
   }
   for (BasicBlock *BB : Candidates)
@@ -135,6 +135,84 @@ static BasicBlock *blockToStepIn(const Value &Pointer, int64_t Step, const DataL
       return BB;
   return nullptr;
 }
+
+// The blocks that can be reached once BB has been left, without going
+// through Remade (which may be null) on the way.
+static SmallPtrSet<const BasicBlock *, 32> reachedAfter(const BasicBlock *BB, const BasicBlock *Remade) {
+  SmallPtrSet<const BasicBlock *, 32> Reached;
+  SmallVector<const BasicBlock *, 16> Work(successors(BB));
+  while (!Work.empty()) {
+    const BasicBlock *Next = Work.pop_back_val();
+    if (Next != Remade && Reached.insert(Next).second)
+      append_range(Work, successors(Next));
+  }
+  return Reached;
+}
+
+// A block ahead of the end of At in which a read through Pointer can take
+// the pointer's first step, for no instruction more: one that every way to
+// At goes through, in which an access through Pointer can step it, and
+// after which nothing reads Pointer as it was, the block itself come round
+// to again included. Going through the block Pointer is made in makes it anew, and
+// what reads it from there on is no reader of the one that was stepped.
+// Replaced, the phi that is to get the stepped pointer in its place, is no
+// such reader where the stepped pointer reaches it. Null if there is none.
+static BasicBlock *blockToStartIn(const Value &Pointer, const BasicBlock &At, const PHINode &Replaced, int64_t Step, const DataLayout &DL, const DominatorTree &DT, const TargetTransformInfo &TTI) {
+  // A constant's readers are not all in this function.
+  auto *Def = dyn_cast<Instruction>(&Pointer);
+  if (!Def && !isa<Argument>(Pointer))
+    return nullptr;
+  const BasicBlock *Remade = Def ? Def->getParent() : nullptr;
+  // Where Pointer is read: in a block, or on the way out of one into a phi.
+  SmallVector<const BasicBlock *, 8> ReadIn, ReadLeaving, Replacing;
+  SmallVector<BasicBlock *, 4> Candidates;
+  for (const Use &U : Pointer.uses()) {
+    auto *User = dyn_cast<Instruction>(U.getUser());
+    if (!User)
+      return nullptr;
+    if (auto *Phi = dyn_cast<PHINode>(User)) {
+      (Phi == &Replaced ? Replacing : ReadLeaving).push_back(Phi->getIncomingBlock(U));
+      continue;
+    }
+    BasicBlock *BB = User->getParent();
+    ReadIn.push_back(BB);
+    if (takesStep(U, Step, DL, TTI) && DT.dominates(BB, &At))
+      Candidates.push_back(BB);
+  }
+  for (BasicBlock *BB : Candidates) {
+    const auto Reached = reachedAfter(BB, Remade);
+    auto After = [&](const BasicBlock *Other) { return Reached.contains(Other); };
+    if (After(BB))
+      continue;
+    if (any_of(ReadIn, [&](const BasicBlock *Reader) { return Reader != BB && After(Reader); }))
+      continue;
+    if (any_of(ReadLeaving, [&](const BasicBlock *Reader) { return Reader == BB || After(Reader); }))
+      continue;
+    if (any_of(Replacing, [&](const BasicBlock *Reader) { return !DT.dominates(BB, Reader) && After(Reader); }))
+      continue;
+    return BB;
+  }
+  return nullptr;
+}
+
+namespace {
+
+// One way into a loop for a pointer that is to arrive there a step on:
+// the pointer as it is at the end of the block At, and how it gets its
+// step. In the best case an access takes it, in the loop the way comes out
+// of (`ViaLoop`: the pointer is that loop's own, stepped by it already) or
+// in a block the way goes through (`ReadIn`). Failing both it is an
+// instruction at the end of At.
+struct WayIn {
+  Value *From;
+  BasicBlock *At;
+  BasicBlock *ReadIn = nullptr;
+  bool ViaLoop = false;
+
+  bool isFree() const { return ReadIn || ViaLoop; }
+};
+
+} // namespace
 
 static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT, const TargetTransformInfo &TTI) {
   BasicBlock *Preheader = L.getLoopPreheader();
@@ -159,14 +237,8 @@ static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT
       continue;
     const int64_t Step = Offset.getSExtValue();
     // Stepped once each time round, after the last read of it that time.
-    BasicBlock *StepIn = blockToStepIn(*Stepped, Step, DL, DT, TTI, [&](const Instruction &I) { return &I != Carried && L.contains(&I); }, [&](const BasicBlock &BB) { return LI.getLoopFor(&BB) == &L && DT.dominates(&BB, Latch); });
+    BasicBlock *StepIn = blockToStepIn(*Stepped, *Carried, L, Step, DL, DT, LI, TTI);
     if (!StepIn)
-      continue;
-
-    // Past the loop the pointer may be wanted as it was before its last
-    // step, and is then stepped back on the way out: an instruction for the
-    // one saved, which where size is all that counts is nothing gained.
-    if (MinSize && any_of(Stepped->users(), [&](const User *U) { return !L.contains(cast<Instruction>(U)); }))
       continue;
 
     // The start is a step on from where the loop began. A loop tested at
@@ -175,31 +247,72 @@ static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT
     // was after such a read, that read takes the first step (`ldb ,x+` for
     // `ldb ,x`: two cycles, no bytes), whether or not the loop is then
     // entered.
+    auto Way = [&](Value *From, BasicBlock *At, const PHINode &Replaced) {
+      WayIn W{From, At};
+      // This loop's own pointer, back for another walk: the step that ends
+      // the last time round is the first step of the next walk.
+      if (From == Stepped && DT.dominates(StepIn, At))
+        W.ViaLoop = true;
+      else
+        W.ReadIn = blockToStartIn(*From, *At, Replaced, Step, DL, DT, TTI);
+      // A step taken outside a loop that it is wanted in has to be kept the
+      // whole of that loop, for each walk to start from: a register, or a
+      // slot in the frame and the instructions to fill it, which is more
+      // bytes than the step saves.
+      if (MinSize && W.ReadIn && LI.getLoopFor(W.ReadIn) != LI.getLoopFor(At))
+        W.ReadIn = nullptr;
+      return W;
+    };
     Value *From = Carried->getIncomingValueForBlock(Preheader);
-    BasicBlock *StartIn = nullptr;
-    if (!isa<Constant>(From)) {
-      // In the loop the pointer is made in, if any: a read further in would
-      // come round again with the pointer as it was.
-      auto *Def = dyn_cast<Instruction>(From);
-      const Loop *MadeIn = Def ? LI.getLoopFor(Def->getParent()) : nullptr;
-      StartIn = blockToStepIn(*From, Step, DL, DT, TTI, [&](const Instruction &I) { return &I != Carried; }, [&](const BasicBlock &BB) { return LI.getLoopFor(&BB) == MadeIn && DT.dominates(&BB, Preheader); });
+    SmallVector<WayIn, 4> Ways{Way(From, Preheader, *Carried)};
+
+    // Where the ways into the loop join ahead of it and the step would cost
+    // an instruction there, each way is looked at for itself: a pointer that
+    // an access steps on one way in is not made to pay for the others,
+    // and the walk that starts where the last one ended (an inner loop gone
+    // round again by an outer one) starts with the step that ended it.
+    PHINode *Join = nullptr;
+    if (auto *Phi = dyn_cast<PHINode>(From); !Ways.front().isFree() && Phi && Phi->hasOneUse() && LI.getLoopFor(Phi->getParent()) == LI.getLoopFor(Preheader)) {
+      SmallVector<WayIn, 4> Joined;
+      unsigned Paying = 0;
+      bool Usable = true;
+      for (BasicBlock *At : predecessors(Phi->getParent())) {
+        if (any_of(Joined, [&](const WayIn &W) { return W.At == At; })) {
+          // Two edges from one block: nowhere to put an instruction for
+          // the one alone.
+          Usable &= find_if(Joined, [&](const WayIn &W) { return W.At == At; })->isFree();
+          continue;
+        }
+        Joined.push_back(Way(Phi->getIncomingValueForBlock(At), At, *Phi));
+        if (Joined.back().isFree())
+          continue;
+        ++Paying;
+        // The instruction goes at the end of the block the way comes out
+        // of, which must lead nowhere else.
+        Usable &= At->getSingleSuccessor() != nullptr;
+      }
+      // Something has to be gained by it.
+      if (Usable && Paying < Joined.size()) {
+        Join = Phi;
+        Ways = std::move(Joined);
+      }
     }
 
-    // A step taken outside a loop that it is wanted in has to be kept the
-    // whole of that loop, for each walk to start from: a register, or a slot
-    // in the frame and the instructions to fill it, which is more bytes than
-    // the step saves.
-    if (MinSize && StartIn && LI.getLoopFor(StartIn) != LI.getLoopFor(Preheader))
-      StartIn = nullptr;
+    // Past the loop the pointer may be wanted as it was before its last
+    // step, and is then stepped back on the way out: an instruction for the
+    // one saved, which where size is all that counts is nothing gained. The
+    // start of this loop's next walk is no such use: it wants the pointer
+    // as the step left it.
+    if (MinSize && any_of(Stepped->users(), [&](const User *U) { return U != Join && !L.contains(cast<Instruction>(U)); }))
+      continue;
 
-    // Otherwise the first step is an instruction ahead of the loop. That is
-    // the one the first time round would have run, moved, when the loop
-    // cannot be left before its step. When it can (`while (*a == *b &&
-    // *++a)`, left on the first compare more often than not) the
-    // instruction is run for nothing, and the loop is left as it is. Nor is
-    // there a byte to be had from an instruction moved: where size is all
-    // that counts the step must be one an access takes.
-    if (!StartIn) {
+    // An instruction ahead of the loop is the one the first time round would
+    // have run, moved, when the loop cannot be left before its step. When it
+    // can (`while (*a == *b && *++a)`, left on the first compare more often
+    // than not) the instruction is run for nothing, and the loop is left as
+    // it is. Nor is there a byte to be had from an instruction moved: where
+    // size is all that counts the step must be one an access takes.
+    if (any_of(Ways, [](const WayIn &W) { return !W.isFree(); })) {
       SmallVector<BasicBlock *, 4> Exiting;
       L.getExitingBlocks(Exiting);
       if (MinSize || !all_of(Exiting, [&](BasicBlock *BB) { return DT.dominates(Stepped->getParent(), BB); }))
@@ -211,11 +324,27 @@ static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT
     // step taken ahead of the loop is taken when the loop is not.
     Type *I8 = Type::getInt8Ty(Stepped->getContext());
     Constant *By = ConstantInt::get(DL.getIndexType(Stepped->getType()), Step, /*IsSigned=*/true);
-    IRBuilder<> Builder(StartIn ? StartIn->getTerminator() : Preheader->getTerminator());
-    Value *Start = Builder.CreateGEP(I8, From, By, Stepped->getName() + ".start", StartIn ? GEPNoWrapFlags::none() : Stepped->getNoWrapFlags());
     auto *Pointer = PHINode::Create(Stepped->getType(), 2, "", Carried->getIterator());
-    Builder.SetInsertPoint(StepIn->getTerminator());
+    IRBuilder<> Builder(StepIn->getTerminator());
     Value *Next = Builder.CreateGEP(I8, Pointer, By, Stepped->getName() + ".next");
+
+    SmallVector<std::pair<BasicBlock *, Value *>, 4> Starts;
+    for (const WayIn &W : Ways) {
+      if (W.ViaLoop) {
+        Starts.emplace_back(W.At, Next);
+        continue;
+      }
+      Builder.SetInsertPoint((W.ReadIn ? W.ReadIn : W.At)->getTerminator());
+      Value *Start = Builder.CreateGEP(I8, W.From, By, Stepped->getName() + ".start", W.ReadIn || Join ? GEPNoWrapFlags::none() : Stepped->getNoWrapFlags());
+      Starts.emplace_back(W.At, Start);
+    }
+    Value *Start = Starts.front().second;
+    if (Join) {
+      auto *Joined = PHINode::Create(Join->getType(), Join->getNumIncomingValues(), Stepped->getName() + ".start", Join->getIterator());
+      for (BasicBlock *Pred : Join->blocks())
+        Joined->addIncoming(find_if(Starts, [&](const auto &S) { return S.first == Pred; })->second, Pred);
+      Start = Joined;
+    }
     Pointer->addIncoming(Start, Preheader);
     Pointer->addIncoming(Next, Latch);
 
@@ -223,6 +352,8 @@ static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT
     Stepped->replaceAllUsesWith(Pointer);
     Stepped->eraseFromParent();
     Carried->eraseFromParent();
+    if (Join)
+      Join->eraseFromParent();
     ++NumPointersRestepped;
     Changed = true;
   }
