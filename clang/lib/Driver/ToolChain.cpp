@@ -459,6 +459,20 @@ static void getMC6809MultilibFlags(const llvm::opt::ArgList &Args,
   StringRef LibC = Args.getLastArgValue(options::OPT_mlibc_EQ);
   Result.push_back(
       ("-mlibc=" + (LibC.empty() ? StringRef("integer") : LibC)).str());
+
+  // And which way the library leans.  A sysroot may hold each library twice,
+  // built with -Oz and built with -Os: the second is faster and about a
+  // tenth larger.  The link's own -O chooses, and the flag here names the
+  // build wanted, not the option given: a link that asks for any
+  // optimisation but -Oz gets the -Os library, and one that asks for none,
+  // for -O0 or for -Oz gets the small one.  On a machine with 64K, small is
+  // what to be given when nothing is said.
+  bool Small = true;
+  if (const Arg *A = Args.getLastArg(options::OPT_O_Group))
+    Small = A->getOption().matches(options::OPT_O0) ||
+            (A->getOption().matches(options::OPT_O) &&
+             StringRef(A->getValue()) == "z");
+  Result.push_back(Small ? "-Oz" : "-Os");
 }
 
 static void getRISCVMultilibFlags(const Driver &D, const llvm::Triple &Triple,

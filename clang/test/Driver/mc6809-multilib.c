@@ -8,7 +8,9 @@
 //
 // RUN: rm -rf %t && mkdir -p %t/sysroot/lib %t/sysroot/include
 // RUN: mkdir -p %t/sysroot/hd6309 %t/sysroot/fp/include
+// RUN: mkdir -p %t/sysroot/Os %t/sysroot/fp-Os
 // RUN: touch %t/sysroot/lib/libc.a %t/sysroot/hd6309/libc.a %t/sysroot/fp/libc.a
+// RUN: touch %t/sysroot/Os/libc.a %t/sysroot/fp-Os/libc.a
 // RUN: echo 'MultilibVersion: 1.0'                             > %t/sysroot/multilib.yaml
 // RUN: echo 'Variants:'                                       >> %t/sysroot/multilib.yaml
 // RUN: echo '- Dir: lib'                                      >> %t/sysroot/multilib.yaml
@@ -17,6 +19,10 @@
 // RUN: echo '  Flags: [-mcpu=hd6309, -mlibc=integer]'         >> %t/sysroot/multilib.yaml
 // RUN: echo '- Dir: fp'                                       >> %t/sysroot/multilib.yaml
 // RUN: echo '  Flags: [-mcpu=mc6809, -mlibc=float]'           >> %t/sysroot/multilib.yaml
+// RUN: echo '- Dir: Os'                                       >> %t/sysroot/multilib.yaml
+// RUN: echo '  Flags: [-mcpu=mc6809, -mlibc=integer, -Os]'    >> %t/sysroot/multilib.yaml
+// RUN: echo '- Dir: fp-Os'                                    >> %t/sysroot/multilib.yaml
+// RUN: echo '  Flags: [-mcpu=mc6809, -mlibc=float, -Os]'      >> %t/sysroot/multilib.yaml
 // RUN: echo 'Mappings: []'                                    >> %t/sysroot/multilib.yaml
 
 // Plain 6809 gets the default library, and no complaint about matching
@@ -25,6 +31,7 @@
 // RUN:   | FileCheck %s --check-prefix=PLAIN
 // PLAIN-NOT: warning: no multilib
 // PLAIN-NOT: -L{{.*}}hd6309
+// PLAIN-NOT: -L{{.*}}Os
 // PLAIN: "-L{{.*}}sysroot{{/|\\\\}}lib"
 
 // So does `-mcpu=6809`, the 6809 spelled the short way.
@@ -57,5 +64,47 @@
 // RUN: %clang --target=mc6809-unknown-unknown -mcpu=hd6309 --sysroot=%t/sysroot -### %s 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=NOVARINC
 // NOVARINC-NOT: "-internal-isystem" "{{.*}}hd6309{{/|\\\\}}include"
+
+// Each library may be there twice: built with -Oz, which is the one in the
+// directories above, and built with -Os, faster and larger, in a directory
+// of its own.  The link's -O chooses.  One that asks for no optimisation,
+// for -O0 or for -Oz gets the small library and never sees the other.
+// RUN: %clang --target=mc6809-unknown-unknown -O0 --sysroot=%t/sysroot -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=PLAIN
+// RUN: %clang --target=mc6809-unknown-unknown -Oz --sysroot=%t/sysroot -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=PLAIN
+// RUN: %clang --target=mc6809-unknown-unknown -O2 -Oz --sysroot=%t/sysroot -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=PLAIN
+
+// Any other -O gets the -Os library, with the small one behind it: a rule
+// for it comes after the small library's own and both match, so its
+// directory is searched first and anything it lacks is still found.
+// RUN: %clang --target=mc6809-unknown-unknown -Os --sysroot=%t/sysroot -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=SPEED
+// RUN: %clang --target=mc6809-unknown-unknown -O1 --sysroot=%t/sysroot -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=SPEED
+// RUN: %clang --target=mc6809-unknown-unknown -O2 --sysroot=%t/sysroot -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=SPEED
+// RUN: %clang --target=mc6809-unknown-unknown -O3 --sysroot=%t/sysroot -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=SPEED
+// RUN: %clang --target=mc6809-unknown-unknown -Og --sysroot=%t/sysroot -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=SPEED
+// RUN: %clang --target=mc6809-unknown-unknown -Oz -O2 --sysroot=%t/sysroot -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=SPEED
+// SPEED-NOT: warning: no multilib
+// SPEED: "-L{{.*}}sysroot{{/|\\\\}}Os" "-L{{.*}}sysroot{{/|\\\\}}lib"
+
+// It has no headers of its own: the floating-point one is found behind the
+// floating-point library's, whose headers it uses.
+// RUN: %clang --target=mc6809-unknown-unknown -mlibc=float -O2 --sysroot=%t/sysroot -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=FLOATSPEED
+// FLOATSPEED-NOT: warning: no multilib
+// FLOATSPEED: "-internal-isystem" "{{.*}}sysroot{{/|\\\\}}fp{{/|\\\\}}include"
+// FLOATSPEED: "-L{{.*}}sysroot{{/|\\\\}}fp-Os" "-L{{.*}}sysroot{{/|\\\\}}fp"
+
+// A sysroot from before there were two has rules that name no -O, and they
+// match as they did: the processor's library, whatever the link's -O.
+// RUN: %clang --target=mc6809-unknown-unknown -mcpu=hd6309 -O2 --sysroot=%t/sysroot -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=HD6309
 
 int main(void) { return 0; }
