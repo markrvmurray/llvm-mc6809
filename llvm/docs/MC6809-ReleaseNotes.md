@@ -304,6 +304,20 @@ with none larger.
   A, and A is part of Q. 1.1.0 fails the same way. The check now knows
   that a register which overlaps the one being taken is no refuge.
 
+* **"Ran out of registers" on OS-9 in a function with an aligned local.**
+  A local declared with an alignment (`alignas`) had the frame rounded down
+  to that alignment, which takes a frame pointer, and on OS-9, where U is
+  the data-area base, that was Y. The function was left with X alone and
+  could not store a pointer through a pointer: "ran out of registers
+  during register allocation". `modf` and `modfl` did the same without an
+  `alignas` in sight at `-O1` and above, because the temporary for their
+  second result asked for the alignment of its size. 1.1.0 fails the same
+  way. The frame is no longer realigned on either target. An aligned local
+  is given room to spare and its address is rounded up, which costs the
+  same few instructions where it is declared and no register afterwards;
+  on bare metal such a function keeps U. `alignas` on a local of run-time
+  size, and stack-argument access beside an aligned local, work as before.
+
 * **`(a > b) - (a < b)` stops the compiler no longer.** At `-O1` and above
   the optimiser recognises this, the usual way to write the result of a
   comparison function, and turns it into a three-way compare. The backend
