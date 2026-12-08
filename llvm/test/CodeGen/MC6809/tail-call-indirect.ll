@@ -197,6 +197,23 @@ done:
   ret void
 }
 
+; Uses made up to keep variables in sight of the debugger are not calls that
+; the target would have to be kept over.
+; CHECK-LABEL: if_set_with_notes:
+; CHECK-NOT:   jsr
+; CHECK:       jmp ,x
+define void @if_set_with_notes(ptr %f, i16 %v) {
+  %none = icmp eq ptr %f, null
+  br i1 %none, label %done, label %go
+go:
+  tail call void %f()
+  ret void
+done:
+  notail call void (...) @llvm.fake.use(i16 %v)
+  notail call void (...) @llvm.fake.use(ptr %f)
+  ret void
+}
+
 ; A table entry chosen at run time: the read works out the address.
 ; CHECK-LABEL: dispatch:
 ; CHECK:       ldx d,x
@@ -305,3 +322,4 @@ define i16 @no_register_left(ptr %p, i8 %c, i16 %i) {
 
 declare void @gv()
 declare void @gw(i16)
+declare void @llvm.fake.use(...)

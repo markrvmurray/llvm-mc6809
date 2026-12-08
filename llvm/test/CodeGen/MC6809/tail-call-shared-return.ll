@@ -39,6 +39,33 @@ done:
   ret i16 %r
 }
 
+; A use made up to keep a variable in sight of the debugger, as `-Og` adds
+; ahead of every return, comes to no code: the call is still the last thing
+; done. The made-up use stays with the other path.
+; CHECK-LABEL: with_note:
+; CHECK:       lbra g1
+; CHECK:       leax 1,x
+; IR-LABEL: define i16 @with_note(
+; IR:         %c = tail call i16 @g1(i16 %b)
+; IR-NEXT:    ret i16 %c
+; IR:         notail call void (...) @llvm.fake.use(i8 %a)
+; IR-NEXT:    ret i16 %d
+define i16 @with_note(i16 %b, i8 %a) {
+entry:
+  %t = icmp eq i8 %a, 0
+  br i1 %t, label %else, label %then
+then:
+  %c = tail call i16 @g1(i16 %b)
+  br label %done
+else:
+  %d = add i16 %b, 1
+  br label %done
+done:
+  %r = phi i16 [ %c, %then ], [ %d, %else ]
+  notail call void (...) @llvm.fake.use(i8 %a)
+  ret i16 %r
+}
+
 ; Nothing to return.
 ; CHECK-LABEL: maybe:
 ; CHECK:       lbra gv
@@ -266,3 +293,4 @@ done:
 }
 
 declare i16 @llvm.cttz.i16(i16, i1)
+declare void @llvm.fake.use(...)

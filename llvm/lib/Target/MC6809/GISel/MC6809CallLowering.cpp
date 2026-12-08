@@ -535,6 +535,30 @@ bool MC6809CallLowering::lowerFormalArguments(MachineIRBuilder &MIRBuilder, cons
 /// in the \p Size bytes at \p Offset of its incoming argument area. Such a
 /// value is the entry block's load of an immutable fixed object; nothing ever
 /// writes one, so the bytes in memory are still the value.
+/// Whether \p I is a note for the optimiser or the debugger (a lifetime
+/// marker, an assumption, a use made up to keep a variable visible), which
+/// comes to no code.
+static bool comesToNoCode(const Instruction &I) {
+  const auto *II = dyn_cast<IntrinsicInst>(&I);
+  return II && (II->isAssumeLikeIntrinsic() || II->getIntrinsicID() == Intrinsic::fake_use);
+}
+
+/// Whether \p I is followed at once by a return, or by a jump to a return
+/// that other paths share, with nothing but such notes between.
+static bool isLastBeforeReturn(const Instruction &I) {
+  const Instruction *Next = I.getNextNode();
+  auto SkipNotes = [&] {
+    while (Next && comesToNoCode(*Next))
+      Next = Next->getNextNode();
+  };
+  SkipNotes();
+  if (const auto *Jump = dyn_cast_or_null<UncondBrInst>(Next)) {
+    Next = &*Jump->getSuccessor(0)->getFirstNonPHIIt();
+    SkipNotes();
+  }
+  return isa_and_nonnull<ReturnInst>(Next);
+}
+
 /// The load that gives the target \p Reg, if the jump can read the target
 /// again where it is made: a plain load of memory that never changes (an
 /// argument of the function's own, read where the function starts), or one in
@@ -560,14 +584,10 @@ static const MachineInstr *targetReadAgain(Register Reg, const MachineRegisterIn
 /// block of \p CB with no call after it, or if every other call in the
 /// function is itself the last thing before a return.
 static bool outlivesCall(const Value &V, const CallBase &CB) {
-  auto IsCall = [&](const Instruction &I) {
-    const auto *Other = dyn_cast<CallBase>(&I);
-    const auto *Intrinsic = dyn_cast<IntrinsicInst>(&I);
-    return Other && Other != &CB && !(Intrinsic && Intrinsic->isAssumeLikeIntrinsic());
-  };
+  auto IsCall = [&](const Instruction &I) { return isa<CallBase>(I) && &I != &CB && !comesToNoCode(I); };
   if (const auto *Def = dyn_cast<Instruction>(&V); Def && Def->getParent() == CB.getParent() && !isa<PHINode>(Def))
     return any_of(make_range(std::next(Def->getIterator()), CB.getIterator()), IsCall);
-  return any_of(instructions(*CB.getFunction()), [&](const Instruction &I) { return IsCall(I) && !isa_and_nonnull<ReturnInst>(I.getNextNode()); });
+  return any_of(instructions(*CB.getFunction()), [&](const Instruction &I) { return IsCall(I) && !isLastBeforeReturn(I); });
 }
 
 static bool isIncomingArgumentInPlace(Register Reg, int64_t Offset, uint64_t Size, const MachineRegisterInfo &MRI, const MachineFrameInfo &MFI) {
@@ -780,16 +800,6 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
   return Called->hasOneUse() && Def && Def->getOpcode() == TargetOpcode::G_LOAD && MF.getTarget().getOptLevel() != CodeGenOptLevel::None && !F.hasOptNone();
 }
 
-/// Whether \p CI is followed at once by a return, or by a jump to a return
-/// that other paths share.
-static bool isLastBeforeReturn(const CallInst &CI) {
-  const Instruction *Next = CI.getNextNode();
-  if (!Next || isa<ReturnInst>(Next))
-    return Next;
-  const auto *Jump = dyn_cast<UncondBrInst>(Next);
-  return Jump && isa<ReturnInst>(&*Jump->getSuccessor(0)->getFirstNonPHIIt());
-}
-
 /// This is asked before code selection, of a call whose result a return
 /// shared with other paths hands back: if the call would be made as a jump,
 /// the return gets a copy of its own next to it. It answers from the source
@@ -811,14 +821,7 @@ bool MC6809CallLowering::shouldCopyReturnFor(const CallInst &CI) {
   // beside `puls u,pc`): faster, and two bytes longer than the call was.
   // Where size is all that is asked for, the return is copied only when
   // there is no such call.
-  if (F.hasMinSize() && any_of(instructions(F), [&](const Instruction &I) {
-        const auto *Other = dyn_cast<CallBase>(&I);
-        const auto *Intrinsic = dyn_cast<IntrinsicInst>(&I);
-        if (!Other || Other == &CI || (Intrinsic && Intrinsic->isAssumeLikeIntrinsic()))
-          return false;
-        const auto *Call = dyn_cast<CallInst>(Other);
-        return !Call || !isLastBeforeReturn(*Call);
-      }))
+  if (F.hasMinSize() && any_of(instructions(F), [&](const Instruction &I) { return isa<CallBase>(I) && &I != &CI && !comesToNoCode(I) && !isLastBeforeReturn(I); }))
     return false;
   if (F.isVarArg() || CI.getFunctionType()->isVarArg())
     return false;
