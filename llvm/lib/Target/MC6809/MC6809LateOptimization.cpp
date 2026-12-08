@@ -3047,6 +3047,18 @@ static void extendKnownRegLiveness(MachineInstr &MI, unsigned I, const TargetReg
   }
 }
 
+// MI is going, or giving way to an instruction that names fewer registers.
+// A 16-bit load of D names Q as written and leaves W alone, so whatever reads
+// W after it is taken to read what it wrote. With MI gone that is the value
+// from before it, which has to be live from there to here.
+static void extendUnwrittenLiveness(MachineBasicBlock &MBB, MachineInstr &MI, const TargetRegisterInfo &TRI) {
+  for (unsigned I : {KE, KF}) {
+    MCPhysReg R = knownRegTable(TRI).Regs[I];
+    if (MI.modifiesRegister(R, &TRI) && !(knownRegsWritten(MI, TRI) & (uint64_t(1) << I)) && !flagDeadAfter(MBB, MI, R, TRI))
+      extendKnownRegLiveness(MI, I, TRI);
+  }
+}
+
 // Neither byte of D is read after From before it is written again, or
 // before the function returns. Reads are taken from the operands, which
 // name every register read; writes from knownRegsWritten, which does not
@@ -3165,6 +3177,7 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
           New.addImm(Byte);
         New.addReg(MC6809::AD, RegState::ImplicitDefine);
         stepKnownConstants(MI, K, TRI);
+        extendUnwrittenLiveness(*MBB, MI, TRI);
         MI.eraseFromParent();
         Changed = true;
       };
@@ -3181,6 +3194,7 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
             (IsLoad || any_of(DP, [&](const KnownPiece &Piece) { return !flagDeadAfter(*MBB, MI, Table.Regs[Piece.first], TRI); }))) {
           for (const KnownPiece &Piece : DP)
             extendKnownRegLiveness(MI, Piece.first, TRI);
+          extendUnwrittenLiveness(*MBB, MI, TRI);
           MI.eraseFromParent();
           ++NumConstantStoresElided;
           Changed = true;
@@ -3240,6 +3254,7 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
               stepKnownConstants(MI, K, TRI);
               K.Val[KA].reset();
               K.Val[KB].reset();
+              extendUnwrittenLiveness(*MBB, *Prev, TRI);
               Prev->eraseFromParent();
               MI.eraseFromParent();
               ++NumConstantTransfersFolded;
@@ -3259,6 +3274,7 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
         if (Held == P.size() && FlagsDead(MI, SetsC)) {
           for (const KnownPiece &Piece : P)
             extendKnownRegLiveness(MI, Piece.first, TRI);
+          extendUnwrittenLiveness(*MBB, MI, TRI);
           MI.eraseFromParent();
           ++NumConstantReloadsElided;
           Changed = true;
