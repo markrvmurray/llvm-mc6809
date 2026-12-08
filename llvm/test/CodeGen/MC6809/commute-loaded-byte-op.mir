@@ -76,3 +76,38 @@ body: |
     $aa = Sub_i8_RegA killed $aa, killed $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
     RTSr implicit $aa
 ...
+
+# The result is next copied back to the register the other operand came in:
+# it is already there, and no copy is made.
+# CHECK-LABEL: name: add_then_copied_back
+# CHECK:      $ab = Add_i8_Mem killed $ab, killed $ix, 0
+# CHECK-NEXT: RTSr implicit $ab
+---
+name: add_then_copied_back
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ab, $ix
+    $aa = Load_i8_Mem killed $ix, 0, implicit-def dead $nz, implicit-def dead $v :: (volatile load (s8))
+    $aa = Add_i8_Reg killed $aa, killed $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    $ab = COPY killed $aa
+    RTSr implicit $ab
+...
+
+# The same, with the result wanted in both registers: the copy runs the
+# other way.
+# CHECK-LABEL: name: add_then_wanted_in_both
+# CHECK:      $ab = Add_i8_Mem killed $ab, killed $ix, 0
+# CHECK-NEXT: $aa = COPY $ab
+# CHECK-NEXT: RTSr implicit $ab, implicit $aa
+---
+name: add_then_wanted_in_both
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ab, $ix
+    $aa = Load_i8_Mem killed $ix, 0, implicit-def dead $nz, implicit-def dead $v :: (volatile load (s8))
+    $aa = Add_i8_Reg killed $aa, killed $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    $ab = COPY $aa
+    RTSr implicit $ab, implicit $aa
+...

@@ -147,13 +147,14 @@ static unsigned commutedMemForm(unsigned Opc) {
 //
 //     R2 = OP_Mem R2, m ; R1 = COPY R2        (`ora m ; tfr a,b`)
 //
-// or, where the result is only stored, be stored from R2 (`ora m ; sta`).
+// or, where the result is only stored, be stored from R2 (`ora m ; sta`),
+// or, where it is next copied back to R2, be left there (`ora m`).
 // Where R2 lives on, it is copied across first instead:
 //
 //     R1 = COPY R2 ; R1 = OP_Mem R1, m        (`tfr b,a ; ora m`)
 static bool commuteLoadedByteOps(MachineBasicBlock &MBB, const TargetInstrInfo &TII, const TargetRegisterInfo &TRI) {
   struct Cand {
-    MachineInstr *Ld, *Op, *Store;
+    MachineInstr *Ld, *Op, *Store, *CopyBack;
     Register R1, R2;
     unsigned MemOpc;
   };
@@ -182,14 +183,17 @@ static bool commuteLoadedByteOps(MachineBasicBlock &MBB, const TargetInstrInfo &
     MachineInstr *Store = NextReal(Op);
     if (Store && (Store->getOpcode() != MC6809::Store_i8_Mem || Store->getOperand(0).getReg() != R1))
       Store = nullptr;
-    Cands.push_back({&Ld, Op, Store, R1, R2, MemOpc});
+    MachineInstr *CopyBack = Store ? nullptr : NextReal(Op);
+    if (CopyBack && (!CopyBack->isCopy() || CopyBack->getOperand(0).getReg() != R2 || CopyBack->getOperand(1).getReg() != R1))
+      CopyBack = nullptr;
+    Cands.push_back({&Ld, Op, Store, CopyBack, R1, R2, MemOpc});
   }
   if (Cands.empty())
     return false;
   // Liveness after each operation (and store), from the block's live-outs:
   // kill flags are not to be trusted this late.
   const MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
-  DenseSet<const MachineInstr *> OtherDeadAfter, ResultDeadAfterStore;
+  DenseSet<const MachineInstr *> OtherDeadAfter, ResultDeadAfterStore, ResultDeadAfterCopy;
   LivePhysRegs Live(TRI);
   Live.addLiveOuts(MBB);
   for (MachineInstr &MI : reverse(MBB)) {
@@ -198,6 +202,8 @@ static bool commuteLoadedByteOps(MachineBasicBlock &MBB, const TargetInstrInfo &
         OtherDeadAfter.insert(C.Op);
       if (&MI == C.Store && Live.available(MRI, C.R1))
         ResultDeadAfterStore.insert(C.Op);
+      if (&MI == C.CopyBack && Live.available(MRI, C.R1))
+        ResultDeadAfterCopy.insert(C.Op);
     }
     Live.stepBackward(MI);
   }
@@ -244,6 +250,16 @@ static bool commuteLoadedByteOps(MachineBasicBlock &MBB, const TargetInstrInfo &
     if (C.Store && ResultDeadAfterStore.count(Op)) {
       C.Store->getOperand(0).setReg(C.R2);
       C.Store->getOperand(0).setIsKill();
+    } else if (C.CopyBack) {
+      // The result is wanted in R2, where it now is. If it is wanted in R1
+      // as well, the copy runs the other way.
+      if (ResultDeadAfterCopy.count(Op)) {
+        C.CopyBack->eraseFromParent();
+      } else {
+        C.CopyBack->getOperand(0).setReg(C.R1);
+        C.CopyBack->getOperand(1).setReg(C.R2);
+        C.CopyBack->getOperand(1).setIsKill(false);
+      }
     } else {
       BuildMI(MBB, Op->getIterator(), DL, TII.get(TargetOpcode::COPY), C.R1).addReg(C.R2, RegState::Kill);
     }
