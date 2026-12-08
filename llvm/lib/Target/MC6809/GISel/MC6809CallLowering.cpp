@@ -35,6 +35,7 @@
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/IR/CallingConv.h"
 #include "llvm/IR/InstIterator.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Target/TargetMachine.h"
@@ -704,6 +705,86 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
           return false;
       }
     }
+  }
+  return true;
+}
+
+/// Whether \p CI is followed at once by a return, or by a jump to a return
+/// that other paths share.
+static bool isLastBeforeReturn(const CallInst &CI) {
+  const Instruction *Next = CI.getNextNode();
+  if (!Next || isa<ReturnInst>(Next))
+    return Next;
+  const auto *Jump = dyn_cast<UncondBrInst>(Next);
+  return Jump && isa<ReturnInst>(&*Jump->getSuccessor(0)->getFirstNonPHIIt());
+}
+
+/// This is asked before code selection, of a call whose result a return
+/// shared with other paths hands back: if the call would be made as a jump,
+/// the return gets a copy of its own next to it. It answers from the source
+/// what isEligibleForTailCall answers from the lowered arguments, and says no
+/// wherever it cannot tell. A wrong yes costs the copy of the return and
+/// nothing else: the lowering still decides.
+bool MC6809CallLowering::shouldCopyReturnFor(const CallInst &CI) {
+  const Function &F = *CI.getFunction();
+  const DataLayout &DL = F.getDataLayout();
+  if (!EnableTailCalls || !CI.isTailCall() || !CI.getCalledFunction() || F.getFnAttribute("disable-tail-calls").getValueAsBool())
+    return false;
+  // An intrinsic is code of the compiler's own choosing, not a call to jump
+  // to; and the asker does not check that the call is the last thing in its
+  // block.
+  if (isa<IntrinsicInst>(CI) || !isLastBeforeReturn(CI))
+    return false;
+  // A function that makes another call saves registers to keep values over
+  // it, and the copy of the return restores them again (`puls u ; lbra g`
+  // beside `puls u,pc`): faster, and two bytes longer than the call was.
+  // Where size is all that is asked for, the return is copied only when
+  // there is no such call.
+  if (F.hasMinSize() && any_of(instructions(F), [&](const Instruction &I) {
+        const auto *Other = dyn_cast<CallBase>(&I);
+        const auto *Intrinsic = dyn_cast<IntrinsicInst>(&I);
+        if (!Other || Other == &CI || (Intrinsic && Intrinsic->isAssumeLikeIntrinsic()))
+          return false;
+        const auto *Call = dyn_cast<CallInst>(Other);
+        return !Call || !isLastBeforeReturn(*Call);
+      }))
+    return false;
+  if (F.isVarArg() || CI.getFunctionType()->isVarArg())
+    return false;
+  if (!F.hasFnAttribute("no-isr") && (F.hasFnAttribute("interrupt") || F.hasFnAttribute("interrupt-norecurse")))
+    return false;
+
+  // A large result goes through a pointer handed over in X, and only a
+  // function with the same result has one to pass on.
+  Type *RetTy = CI.getType();
+  bool LargeResult = isLargeReturnType(RetTy, DL);
+  if (LargeResult != isLargeReturnType(F.getReturnType(), DL) || (LargeResult && RetTy != F.getReturnType()))
+    return false;
+  if (!LargeResult && !RetTy->isVoidTy() && !RetTy->isIntegerTy() && !RetTy->isPointerTy())
+    return false;
+
+  // The first word goes in X and the first byte in B. Whatever else there is
+  // goes on the stack, and has to be this function's own argument in the same
+  // place: the same one, after the same types.
+  bool XFree = !LargeResult, BFree = true, SameSoFar = true;
+  for (unsigned I = 0, E = CI.arg_size(); I != E; ++I) {
+    const Value *Arg = CI.getArgOperand(I);
+    Type *Ty = Arg->getType();
+    if (CI.isByValArgument(I))
+      return false;
+    SameSoFar &= I < F.arg_size() && F.getArg(I)->getType() == Ty && !F.getArg(I)->hasByValAttr();
+    bool IsByte = Ty->isIntegerTy(8) || Ty->isIntegerTy(1) || (Ty->isPointerTy() && Ty->getPointerAddressSpace() == 1);
+    bool IsWord = Ty->isIntegerTy(16) || (Ty->isPointerTy() && Ty->getPointerAddressSpace() != 1);
+    if (IsWord && XFree) {
+      XFree = false;
+      continue;
+    }
+    if (IsByte && BFree) {
+      BFree = false;
+      continue;
+    }
+    if (!SameSoFar || Arg != F.getArg(I) || Ty->isIntegerTy(1) || !(IsByte || IsWord || Ty->isIntegerTy(32) || Ty->isIntegerTy(64)))
+      return false;
   }
   return true;
 }

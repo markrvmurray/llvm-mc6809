@@ -36,6 +36,10 @@ public:
   // which is extraordinarily more expensive.
   bool isIntDivCheap(EVT VT, AttributeList Attr) const override { return true; }
 
+  // CodeGenPrepare asks this of a call followed by a jump to a shared return,
+  // and gives the call a return of its own if the answer is yes.
+  bool mayBeEmittedAsTailCall(const CallInst *CI) const override;
+
   bool areJTsAllowed(const Function *Fn) const override { return !Fn->getFnAttribute("no-jump-tables").getValueAsBool(); }
 
   // Bug #197: jump tables on MC6809 are *always* emitted as 16-bit

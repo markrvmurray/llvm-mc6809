@@ -31,6 +31,10 @@ public:
   // MC6809 is big-endian (Motorola byte order). Enable GlobalISel BE support.
   bool enableBigEndian() const override { return true; }
 
+  /// Whether a return that other paths share should be given a copy next to
+  /// the call \p CI, so that the call can be made as a jump.
+  static bool shouldCopyReturnFor(const CallInst &CI);
+
 private:
   bool isEligibleForTailCall(MachineIRBuilder &MIRBuilder, const CallLoweringInfo &Info, ArrayRef<ArgInfo> OutArgs, MCRegister &Via) const;
 

@@ -16,7 +16,7 @@ define void @high_byte(i8 zeroext %a, i8 zeroext %b) {
 ; CHECK-NEXT:    tstb
 ; CHECK-NEXT:    beq .LBB0_2
 ; CHECK-NEXT:  ; %bb.1: ; %if.then
-; CHECK-NEXT:    lbsr g
+; CHECK-NEXT:    lbra g
 ; CHECK-NEXT:  .LBB0_2: ; %if.end
 ; CHECK-NEXT:    rts
 entry:
@@ -42,7 +42,7 @@ define void @low_byte(i8 zeroext %a, i8 zeroext %b) {
 ; CHECK-NEXT:    tstb
 ; CHECK-NEXT:    beq .LBB1_2
 ; CHECK-NEXT:  ; %bb.1: ; %if.then
-; CHECK-NEXT:    lbsr g
+; CHECK-NEXT:    lbra g
 ; CHECK-NEXT:  .LBB1_2: ; %if.end
 ; CHECK-NEXT:    rts
 entry:

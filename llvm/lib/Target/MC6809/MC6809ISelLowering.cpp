@@ -12,6 +12,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "MC6809ISelLowering.h"
+#include "GISel/MC6809CallLowering.h"
 
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/CodeGen/CallingConvLower.h"
@@ -73,6 +74,8 @@ MC6809TargetLowering::MC6809TargetLowering(const MC6809TargetMachine &TM, const 
     setIndexedStoreAction(ISD::PRE_DEC, VT, Legal);
   }
 }
+
+bool MC6809TargetLowering::mayBeEmittedAsTailCall(const CallInst *CI) const { return MC6809CallLowering::shouldCopyReturnFor(*CI); }
 
 MVT MC6809TargetLowering::getRegisterTypeForCallingConv(LLVMContext &Context, CallingConv::ID CC, EVT VT, const ISD::ArgFlagsTy &Flags) const {
   if (Flags.isPointer())
