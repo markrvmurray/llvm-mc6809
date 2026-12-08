@@ -1512,6 +1512,12 @@ bool TargetTransformInfo::isIndexedStoreLegal(MemIndexedMode Mode,
   return TTIImpl->isIndexedStoreLegal(Mode, Ty);
 }
 
+bool TargetTransformInfo::isLegalIndexedStep(MemIndexedMode Mode,
+                                             Type *AccessTy,
+                                             int64_t Step) const {
+  return TTIImpl->isLegalIndexedStep(Mode, AccessTy, Step);
+}
+
 unsigned TargetTransformInfo::getLoadStoreVecRegBitWidth(unsigned AS) const {
   return TTIImpl->getLoadStoreVecRegBitWidth(AS);
 }

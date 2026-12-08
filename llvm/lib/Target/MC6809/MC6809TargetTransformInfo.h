@@ -49,6 +49,28 @@ public:
   /// second register), keep the original.
   bool shouldDropLSRSolutionIfLessProfitable() const override { return true; }
 
+  /// A loop that walks memory does it best through `,x+` and `,x++`: the
+  /// step costs no instruction and D is left alone. The loop strength
+  /// reducer will not look for a pointer of its own for each access unless
+  /// it is told so; without it, two strings read at the same index are two
+  /// `leax d,x` a time round.
+  TTI::AddressingModeKind getPreferredAddressingMode(const Loop *L, ScalarEvolution *SE) const override { return TTI::AMK_PostIndexed; }
+
+  /// The auto-increment modes add one or two and the auto-decrement modes
+  /// take one or two away, whatever the size of the access (`ldd ,x+` and
+  /// `lda ,x++` are both instructions). No other step folds into an access,
+  /// and a register that is not itself the address of one (a counter, a
+  /// pointer read at an offset) has no access to fold its step into.
+  bool isLegalIndexedStep(TTI::MemIndexedMode Mode, Type *AccessTy, int64_t Step) const override {
+    if (!AccessTy)
+      return false;
+    if (Mode == TTI::MIM_PostInc)
+      return Step == 1 || Step == 2;
+    if (Mode == TTI::MIM_PreDec)
+      return Step == -1 || Step == -2;
+    return false;
+  }
+
   /// The 6309's DIVD and DIVQ leave the quotient and the remainder both: a
   /// remainder costs no more than the quotient, up to 16 bits.
   bool hasDivRemOp(Type *DataType, bool IsSigned) const override { return ST->has6309() && DataType->isIntegerTy() && DataType->getIntegerBitWidth() <= 16; }

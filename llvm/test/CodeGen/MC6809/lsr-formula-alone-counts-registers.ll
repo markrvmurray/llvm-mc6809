@@ -1,6 +1,9 @@
-; RUN: llc -mtriple=mc6809 -O2 -stop-after=loop-reduce < %s | FileCheck %s
 ; RUN: llc -mtriple=mc6809 -O2 -stop-after=loop-reduce \
+; RUN:   -lsr-preferred-addressing-mode=none < %s | FileCheck %s
+; RUN: llc -mtriple=mc6809 -O2 -stop-after=loop-reduce \
+; RUN:   -lsr-preferred-addressing-mode=none \
 ; RUN:   -mc6809-lsr-formula-regs-first=false < %s | FileCheck %s --check-prefix=OFF
+; RUN: llc -mtriple=mc6809 -O2 -stop-after=loop-reduce < %s | FileCheck %s --check-prefix=POINTERS
 ;
 ; memcpy-1's checking loop: j runs over dest, with i = j - 256 - da and the
 ; compares against 256 + da and 256 + da + n. Before solving, the strength
@@ -24,6 +27,18 @@
 ; OFF:        for.body55:
 ; OFF-NOT:      %j.1186 = phi
 ; OFF:          phi i16 {{.*}} [ -257, %if.end ]
+;
+; That is the choice between formulae when every access is base plus index,
+; which is what the first two runs ask for. As the compiler runs, the
+; reducer is told the target has auto-increment: dest is then walked by a
+; pointer of its own, the loop keeps j either way, and the counter from -257
+; is not made.
+;
+; POINTERS:      for.body55:
+; POINTERS:        phi ptr {{.*}} [ %dest, %if.end ]
+; POINTERS-NEXT:   %j.1186 = phi i16 [ 0, %if.end ], [ %inc95, %for.inc94 ]
+; POINTERS-NOT:    [ -257, %if.end ]
+; POINTERS-NOT:    getelementptr i8, ptr %dest, i16 %j.1186
 
 source_filename = "t.ll"
 target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"

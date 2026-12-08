@@ -1205,6 +1205,11 @@ class Cost {
   TargetTransformInfo::LSRCost C;
   TTI::AddressingModeKind AMK = TTI::AMK_None;
 
+  /// Whether a recurrence may be rated as a pointer an access steps for
+  /// nothing (a post-indexed access). Not so while rating a recurrence the
+  /// loop has no pointer for.
+  bool FoldsSteps = true;
+
 public:
   Cost() = delete;
   Cost(const ScalarOptions &Opts, const Loop *L, ScalarEvolution &SE,
@@ -1223,6 +1228,8 @@ public:
   bool isLess(const Cost &Other) const;
 
   unsigned getInsns() const { return C.Insns; }
+
+  void setFoldsSteps(bool Folds) { FoldsSteps = Folds; }
 
   void Lose();
 
@@ -1444,9 +1451,19 @@ void Cost::RateRegister(const Formula &F, const SCEV *Reg,
         bool CanPreIndex = (AMK & TTI::AMK_PreIndexed) &&
                            F.BaseOffset.isFixed() &&
                            *Step == F.BaseOffset.getFixedValue();
-        bool CanPostIndex = (AMK & TTI::AMK_PostIndexed) &&
-                            !isa<SCEVConstant>(Start) &&
-                            SE->isLoopInvariant(Start, L);
+        // Whether the register, by itself and with nothing added, is where
+        // the use reads or writes memory.
+        const bool IsAddressAlone =
+            LU.Kind == LSRUse::Address && F.BaseRegs.size() == 1 &&
+            F.BaseRegs[0] == Reg && !F.ScaledReg && !F.BaseGV &&
+            F.BaseOffset.isZero() && F.UnfoldedOffset.isZero() &&
+            LU.MinOffset.isZero() && LU.MaxOffset.isZero();
+        bool CanPostIndex =
+            (AMK & TTI::AMK_PostIndexed) && FoldsSteps &&
+            !isa<SCEVConstant>(Start) && SE->isLoopInvariant(Start, L) &&
+            TTI->isLegalIndexedStep(
+                TTI->MIM_PostInc, IsAddressAlone ? LU.AccessTy.MemTy : nullptr,
+                Step->getSExtValue());
         // We can only pre or post index when the load/store is unconditional.
         if ((CanPreIndex || CanPostIndex) && LU.AllFixupsUnconditional)
           LoopCost = 0;
@@ -3723,8 +3740,6 @@ void LSRInstance::CollectFixupsAndInitialFormulae() {
     if (!VisitedLSRUse.count(LUIdx) && !LF.isUseFullyOutsideLoop(L)) {
       Formula F;
       F.initialMatch(S, L, SE);
-      BaselineCost.RateFormula(F, Regs, VisitedRegs, LU,
-                               HardwareLoopProfitable);
       // The phis the use's value is built from in the loop: the value itself,
       // and what the adds and address computations under it take.
       SmallPtrSet<const PHINode *, 4> BuiltFrom;
@@ -3775,9 +3790,17 @@ void LSRInstance::CollectFixupsAndInitialFormulae() {
         }
         return true;
       };
-      if (any_of(F.BaseRegs, IsComputedRecurrence) ||
-          (F.ScaledReg && IsComputedRecurrence(F.ScaledReg)))
+      const bool Computed = any_of(F.BaseRegs, IsComputedRecurrence) ||
+                            (F.ScaledReg && IsComputedRecurrence(F.ScaledReg));
+      if (Computed)
         BaselineMatchesIR = false;
+      // A recurrence the loop computes afresh is an add each time round, not
+      // a pointer its access steps: rated as one, the baseline would be the
+      // cost of the very solution it is there to be compared with.
+      BaselineCost.setFoldsSteps(!Computed);
+      BaselineCost.RateFormula(F, Regs, VisitedRegs, LU,
+                               HardwareLoopProfitable);
+      BaselineCost.setFoldsSteps(true);
       if (SCEVExprContains(S, [&](const SCEV *X) { return isa<SCEVUDivExpr>(X) && TTI.hasDivRemOp(X->getType(), /*IsSigned=*/false); }))
         HasDivisionUse = true;
       VisitedLSRUse.insert(LUIdx);
@@ -4049,12 +4072,15 @@ static bool mayUsePostIncMode(const TargetTransformInfo &TTI,
       !LU.AccessTy.getType()->isIntOrIntVectorTy())
     return false;
   const SCEV *Start;
-  if (!match(S, m_scev_AffineAddRec(m_SCEV(Start), m_SCEVConstant())))
+  const APInt *Step;
+  if (!match(S, m_scev_AffineAddRec(m_SCEV(Start), m_scev_APInt(Step))))
     return false;
   // Check if a post-indexed load/store can be used.
   if (TTI.isIndexedLoadLegal(TTI.MIM_PostInc, S->getType()) ||
       TTI.isIndexedStoreLegal(TTI.MIM_PostInc, S->getType())) {
-    if (!isa<SCEVConstant>(Start) && SE.isLoopInvariant(Start, L))
+    if (!isa<SCEVConstant>(Start) && SE.isLoopInvariant(Start, L) &&
+        TTI.isLegalIndexedStep(TTI.MIM_PostInc, LU.AccessTy.MemTy,
+                               Step->getSExtValue()))
       return true;
   }
   return false;
@@ -5885,7 +5911,13 @@ void LSRInstance::Solve(SmallVectorImpl<const Formula *> &Solution) const {
   const bool EnableDropUnprofitableSolution = valueOr(
       Opts.lsr_drop_solution, TTI.shouldDropLSRSolutionIfLessProfitable());
 
-  if (BaselineCost.isLess(SolutionCost)) {
+  // A solution for a loop that takes a remainder expands the division with a
+  // multiply and a subtract its cost leaves out: it has to save that much.
+  const bool ExpandsRemainder =
+      EnableDropUnprofitableSolution && LSRBaselineMustMatch &&
+      HasDivisionUse && SolutionCost.getInsns() + 2 > BaselineCost.getInsns();
+
+  if (BaselineCost.isLess(SolutionCost) || ExpandsRemainder) {
     if (EnableDropUnprofitableSolution && LSRBaselineMustMatch && !HasDivisionUse && (BaselineUndercounts || (!BaselineMatchesIR && SolutionCost.getInsns() <= BaselineCost.getInsns())))
       LLVM_DEBUG(dbgs() << "Baseline is more profitable than chosen "
                            "solution, but it rates recurrences the loop "

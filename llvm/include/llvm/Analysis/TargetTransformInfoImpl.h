@@ -1149,6 +1149,11 @@ public:
     return false;
   }
 
+  virtual bool isLegalIndexedStep(TTI::MemIndexedMode Mode, Type *AccessTy,
+                                  int64_t Step) const {
+    return true;
+  }
+
   virtual unsigned getLoadStoreVecRegBitWidth(unsigned AddrSpace) const {
     return 128;
   }

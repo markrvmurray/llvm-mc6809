@@ -1,4 +1,6 @@
 ; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs \
+; RUN:   -lsr-preferred-addressing-mode=none < %s | FileCheck %s --check-prefix=STEPPED
 ;
 ; A pointer stepped back and then read at the stepped address is read with a
 ; pre-decrement, `cmpb ,-x`, without a copy of the pointer from before the
@@ -44,12 +46,25 @@ none:
 @environ = external global ptr
 declare ptr @find(ptr, ptr)
 
+; The loop that shape comes from is the strength reducer's when it steps the
+; pointer the load reads through, which it does when it is not told of the
+; auto-increment modes (the second run). Told of them, it leaves the loop
+; stepping the pointer the store writes through.
+;
+; STEPPED-LABEL: remove:
+; STEPPED:       ldx environ
+; STEPPED:       leay -2,x
+; STEPPED-NEXT:  ldd ,x
+; STEPPED-NEXT:  std ,y
+; STEPPED-NEXT:  leax 2,x
+; STEPPED-NOT:   ,--x
+;
 ; CHECK-LABEL: remove:
 ; CHECK:       ldx environ
-; CHECK:       leay -2,x
-; CHECK-NEXT:  ldd ,x
-; CHECK-NEXT:  std ,y
-; CHECK-NEXT:  leax 2,x
+; CHECK:       leay 2,y
+; CHECK-NEXT:  ldd ,y
+; CHECK-NEXT:  std ,x
+; CHECK-NEXT:  tfr y,x
 ; CHECK-NOT:   ,--x
 define void @remove(ptr %name) {
 entry:

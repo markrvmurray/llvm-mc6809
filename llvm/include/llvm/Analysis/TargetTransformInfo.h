@@ -2014,6 +2014,15 @@ public:
   /// \returns True if the specified indexed store for the given type is legal.
   LLVM_ABI bool isIndexedStoreLegal(enum MemIndexedMode Mode, Type *Ty) const;
 
+  /// \returns True if an access to an \p AccessTy in the indexed mode
+  /// \p Mode can move its pointer by \p Step bytes. \p AccessTy is null
+  /// when the pointer is not, by itself and with nothing added, the address
+  /// of a memory access (an exit test, a value wanted after the loop, an
+  /// access at an offset). Asked only of a mode that isIndexedLoadLegal or
+  /// isIndexedStoreLegal accepts.
+  LLVM_ABI bool isLegalIndexedStep(enum MemIndexedMode Mode, Type *AccessTy,
+                                   int64_t Step) const;
+
   /// \returns The bitwidth of the largest vector type that should be used to
   /// load/store in the given address space.
   LLVM_ABI unsigned getLoadStoreVecRegBitWidth(unsigned AddrSpace) const;
