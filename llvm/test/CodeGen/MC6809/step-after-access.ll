@@ -65,7 +65,9 @@ done:
 }
 
 ; Words, with nothing read ahead of the loop: the first step is an
-; instruction before it, and the loop's is in its add.
+; instruction before it, and the loop's is in its add. The loop cannot be
+; left before its step, so the instruction is the one the first time round
+; would have run.
 ;
 ; CHECK-LABEL: define i16 @sum(
 ; CHECK:       entry:
@@ -251,4 +253,172 @@ latch:
 
 done:
   ret i16 %n.next
+}
+
+; The loop can be left before the pointer's step, on its first compare, and
+; nothing ahead of it reads through the pointer: a step made ahead of the
+; loop would be an instruction run for nothing each time it is left at
+; once, which for two strings compared is most times. Left as it is.
+;
+; CHECK-LABEL: define i1 @early(
+; CHECK:       loop:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[Q:%.*]], %next ], [ %a, %entry ]
+; CHECK:       next:
+; CHECK-NEXT:    [[Q]] = getelementptr i8, ptr [[P]], i16 1
+;
+; ASM-LABEL: early:
+; ASM:       .LBB6_1:
+; ASM-NEXT:    cmpb ,u+
+; ASM-NEXT:    bne
+; ASM-NEXT:    leax 1,x
+; ASM-NEXT:    ldb ,x
+define i1 @early(ptr %a, ptr %b, i8 %c0) {
+entry:
+  br label %loop
+
+loop:
+  %pa = phi ptr [ %a, %entry ], [ %qa, %next ]
+  %pb = phi ptr [ %b, %entry ], [ %qb, %next ]
+  %c = phi i8 [ %c0, %entry ], [ %c1, %next ]
+  %d = load i8, ptr %pb, align 1
+  %same = icmp eq i8 %c, %d
+  br i1 %same, label %next, label %no
+
+next:
+  %qa = getelementptr inbounds i8, ptr %pa, i16 1
+  %qb = getelementptr inbounds i8, ptr %pb, i16 1
+  %c1 = load i8, ptr %qa, align 1
+  %end = icmp eq i8 %c1, 0
+  br i1 %end, label %yes, label %loop
+
+yes:
+  ret i1 true
+
+no:
+  ret i1 false
+}
+
+; Where size is all that counts, a step moved ahead of the loop saves no
+; byte: only a step that costs nothing is made.
+;
+; CHECK-LABEL: define i16 @sum_small(
+; CHECK:       loop:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[Q:%.*]], %loop ], [ %s, %entry ]
+; CHECK:         [[Q]] = getelementptr i8, ptr [[P]], i16 2
+; CHECK-NEXT:    %v = load i16, ptr [[Q]]
+define i16 @sum_small(ptr %s, i16 %len) minsize optsize {
+entry:
+  br label %loop
+
+loop:
+  %p = phi ptr [ %s, %entry ], [ %q, %loop ]
+  %n = phi i16 [ 0, %entry ], [ %n.next, %loop ]
+  %left = phi i16 [ %len, %entry ], [ %left.next, %loop ]
+  %q = getelementptr inbounds i8, ptr %p, i16 2
+  %v = load i16, ptr %q, align 1
+  %n.next = add i16 %n, %v
+  %left.next = add i16 %left, -1
+  %end = icmp eq i16 %left.next, 0
+  br i1 %end, label %done, label %loop
+
+done:
+  ret i16 %n.next
+}
+
+; The walk is the inner loop, started again from the same place each time
+; round the outer one, and the read that can take its first step is ahead
+; of both. The stepped start is then wanted the whole of the outer loop.
+; That is worth a register or a slot for the step it saves each time round
+; the inner loop...
+;
+; CHECK-LABEL: define ptr @spans(
+; CHECK:       ahead:
+; CHECK-NEXT:    %m0 = load i8, ptr %set
+; CHECK:         [[START:%.*]] = getelementptr i8, ptr %set, i16 1
+; CHECK:       probe:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[START]], %each ], [ [[NEXT:%.*]], %more ]
+define ptr @spans(ptr %s, ptr %set) {
+entry:
+  %c0 = load i8, ptr %s, align 1
+  %none = icmp eq i8 %c0, 0
+  br i1 %none, label %out, label %ahead
+
+ahead:
+  %m0 = load i8, ptr %set, align 1
+  %empty = icmp eq i8 %m0, 0
+  br i1 %empty, label %out, label %each
+
+each:
+  %c = phi i8 [ %c0, %ahead ], [ %c1, %found ]
+  %at = phi ptr [ %s, %ahead ], [ %at.next, %found ]
+  br label %probe
+
+probe:
+  %p = phi ptr [ %set, %each ], [ %q, %more ]
+  %m = phi i8 [ %m0, %each ], [ %m1, %more ]
+  %hit = icmp eq i8 %c, %m
+  br i1 %hit, label %found, label %more
+
+more:
+  %q = getelementptr inbounds i8, ptr %p, i16 1
+  %m1 = load i8, ptr %q, align 1
+  %end = icmp eq i8 %m1, 0
+  br i1 %end, label %out, label %probe
+
+found:
+  %at.next = getelementptr inbounds i8, ptr %at, i16 1
+  %c1 = load i8, ptr %at.next, align 1
+  %done = icmp eq i8 %c1, 0
+  br i1 %done, label %out, label %each
+
+out:
+  %r = phi ptr [ %s, %entry ], [ %s, %ahead ], [ %at, %more ], [ %at.next, %found ]
+  ret ptr %r
+}
+
+; ...but not where size is all that counts: the slot and the instructions
+; to fill it are more bytes than the step.
+;
+; CHECK-LABEL: define ptr @spans_small(
+; CHECK:       probe:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[Q:%.*]], %more ], [ %set, %each ]
+; CHECK:       more:
+; CHECK-NEXT:    [[Q]] = getelementptr i8, ptr [[P]], i16 1
+define ptr @spans_small(ptr %s, ptr %set) minsize optsize {
+entry:
+  %c0 = load i8, ptr %s, align 1
+  %none = icmp eq i8 %c0, 0
+  br i1 %none, label %out, label %ahead
+
+ahead:
+  %m0 = load i8, ptr %set, align 1
+  %empty = icmp eq i8 %m0, 0
+  br i1 %empty, label %out, label %each
+
+each:
+  %c = phi i8 [ %c0, %ahead ], [ %c1, %found ]
+  %at = phi ptr [ %s, %ahead ], [ %at.next, %found ]
+  br label %probe
+
+probe:
+  %p = phi ptr [ %set, %each ], [ %q, %more ]
+  %m = phi i8 [ %m0, %each ], [ %m1, %more ]
+  %hit = icmp eq i8 %c, %m
+  br i1 %hit, label %found, label %more
+
+more:
+  %q = getelementptr inbounds i8, ptr %p, i16 1
+  %m1 = load i8, ptr %q, align 1
+  %end = icmp eq i8 %m1, 0
+  br i1 %end, label %out, label %probe
+
+found:
+  %at.next = getelementptr inbounds i8, ptr %at, i16 1
+  %c1 = load i8, ptr %at.next, align 1
+  %done = icmp eq i8 %c1, 0
+  br i1 %done, label %out, label %each
+
+out:
+  %r = phi ptr [ %s, %entry ], [ %s, %ahead ], [ %at, %more ], [ %at.next, %found ]
+  ret ptr %r
 }

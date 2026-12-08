@@ -36,6 +36,11 @@
 // else reads the pointer as it was before the step: such a reader would
 // want both, and two index registers are all there are.
 //
+// The first step is taken by a read through the starting pointer ahead of
+// the loop where there is one. Failing that it is an instruction ahead of
+// the loop, which is made only where the first time round would have run it
+// in any case.
+//
 //===----------------------------------------------------------------------===//
 
 #include "MC6809.h"
@@ -137,6 +142,7 @@ static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT
   if (!Preheader || !Latch)
     return false;
   const DataLayout &DL = L.getHeader()->getDataLayout();
+  const bool MinSize = L.getHeader()->getParent()->hasMinSize();
 
   SmallVector<PHINode *, 4> Pointers;
   for (PHINode &Phi : L.getHeader()->phis())
@@ -160,9 +166,9 @@ static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT
     // The start is a step on from where the loop began. A loop tested at
     // the bottom is usually entered past a first read made ahead of it
     // (`if (*p) do ... while (*++p)`): where nothing wants the pointer as it
-    // was after such a read, that read takes the first step, at no cost and
-    // whether or not the loop is then entered. Otherwise it is an
-    // instruction before the loop.
+    // was after such a read, that read takes the first step (`ldb ,x+` for
+    // `ldb ,x`: two cycles, no bytes), whether or not the loop is then
+    // entered.
     Value *From = Carried->getIncomingValueForBlock(Preheader);
     BasicBlock *StartIn = nullptr;
     if (!isa<Constant>(From)) {
@@ -171,6 +177,27 @@ static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT
       auto *Def = dyn_cast<Instruction>(From);
       const Loop *MadeIn = Def ? LI.getLoopFor(Def->getParent()) : nullptr;
       StartIn = blockToStepIn(*From, Step, DL, DT, TTI, [&](const Instruction &I) { return &I != Carried; }, [&](const BasicBlock &BB) { return LI.getLoopFor(&BB) == MadeIn && DT.dominates(&BB, Preheader); });
+    }
+
+    // A step taken outside a loop that it is wanted in has to be kept the
+    // whole of that loop, for each walk to start from: a register, or a slot
+    // in the frame and the instructions to fill it, which is more bytes than
+    // the step saves.
+    if (MinSize && StartIn && LI.getLoopFor(StartIn) != LI.getLoopFor(Preheader))
+      StartIn = nullptr;
+
+    // Otherwise the first step is an instruction ahead of the loop. That is
+    // the one the first time round would have run, moved, when the loop
+    // cannot be left before its step. When it can (`while (*a == *b &&
+    // *++a)`, left on the first compare more often than not) the
+    // instruction is run for nothing, and the loop is left as it is. Nor is
+    // there a byte to be had from an instruction moved: where size is all
+    // that counts the step must be one an access takes.
+    if (!StartIn) {
+      SmallVector<BasicBlock *, 4> Exiting;
+      L.getExitingBlocks(Exiting);
+      if (MinSize || !all_of(Exiting, [&](BasicBlock *BB) { return DT.dominates(Stepped->getParent(), BB); }))
+        continue;
     }
 
     // What the loop did not compute is not known to stay inside the object:
