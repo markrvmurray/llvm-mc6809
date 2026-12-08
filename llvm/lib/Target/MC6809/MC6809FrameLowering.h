@@ -49,9 +49,12 @@ public:
   void emitPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
   void emitEpilogue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
   bool hasFP(const MachineFunction &MF) const;
+  // Whether the function has X as its only index register: on OS-9, where U
+  // is the data-area base, a function with a frame pointer has it in Y.
+  bool hasOneIndexRegister(const MachineFunction &MF) const;
   // Whether an access based on Reg is to this function's own frame -- or,
   // on OS-9, to the process's data area -- rather than through a pointer
-  // that could be anywhere: S always; the frame pointer (U)
+  // that could be anywhere: S always; the frame pointer (U, or on OS-9 Y)
   // in a function that has one; U on OS-9 as the data-area base. Anywhere
   // else U and Y are ordinary allocatable registers and may hold any
   // address, the frame included.

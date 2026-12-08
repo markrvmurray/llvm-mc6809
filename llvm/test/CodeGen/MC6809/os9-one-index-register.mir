@@ -1,0 +1,237 @@
+# RUN: llc -mtriple=mc6809-unknown-os9 -run-pass=mc6809-one-index-register -verify-machineinstrs -o - %s | FileCheck %s
+
+# On OS-9 a function with a frame pointer has it in Y, U being the base of
+# the process's data, and X is the one index register left.
+# MC6809OneIndexRegister leaves the register allocator nothing to decide
+# about X: every value that was to live in an index register lives in an
+# accumulator register, and an instruction that must have an index register
+# is given X by name.
+
+--- |
+  target triple = "mc6809-unknown-os9"
+  declare void @callee(ptr, i8)
+  define void @value_to_accumulator() "frame-pointer"="all" { ret void }
+  define void @held() "frame-pointer"="all" { ret void }
+  define void @copied_in_and_out() "frame-pointer"="all" { ret void }
+  define void @borrowed() "frame-pointer"="all" { ret void }
+  define void @carried_is_wanted() "frame-pointer"="all" { ret void }
+  define void @call_through_slot() "frame-pointer"="all" { ret void }
+  define void @call_in_x() "frame-pointer"="all" { ret void }
+  define void @from_stack_pointer() "frame-pointer"="all" { ret void }
+  define void @no_frame_pointer() { ret void }
+...
+
+# A pointer stored through a pointer: `stx ,y` wants two index registers.
+# The value stored is in an accumulator register and the store is its
+# accumulator form. The address came in X and is still there.
+# CHECK-LABEL: name: value_to_accumulator
+# CHECK:      [[P:%[0-9]+]]:acc16 = Load_i16_Mem %fixed-stack.0, 0
+# CHECK-NEXT: Store_i16_Mem [[P]], $ix, 0
+# CHECK-NEXT: RTSr
+---
+name: value_to_accumulator
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 0, size: 2, alignment: 1, isImmutable: true }
+body: |
+  bb.0:
+    liveins: $ix
+    %0:index16 = COPY $ix
+    %1:index16 = Load_iPtr_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v
+    Store_iPtr_Mem %1, %0, 0, implicit-def dead $nz, implicit-def dead $v
+    RTSr
+...
+
+# Three accesses through one pointer: X holds it for all three, and the
+# copy out of X that nothing reads any more is gone.
+# CHECK-LABEL: name: held
+# CHECK:      liveins: $ix
+# CHECK-NOT:  COPY
+# CHECK:      [[A:%[0-9]+]]:acc16 = Load_i16_Mem $ix, i16 2
+# CHECK-NEXT: [[B:%[0-9]+]]:acc16 = Add_i16_Mem [[A]], $ix, 0
+# CHECK-NEXT: Store_i16_Mem [[B]], $ix, 0
+# CHECK-NEXT: $ix = COPY [[B]]
+# CHECK-NEXT: RTSr implicit $ix
+---
+name: held
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix
+    %0:index16 = COPY $ix
+    %1:acc16 = Load_i16_Mem %0, i16 2, implicit-def dead $nz, implicit-def dead $v
+    %2:acc16 = Add_i16_Mem %1, %0, 0, implicit-def $nz, implicit-def $v, implicit-def $c
+    Store_i16_Mem %2, %0, 0, implicit-def dead $nz, implicit-def dead $v
+    $ix = COPY %2
+    RTSr implicit $ix
+...
+
+# A pointer that is stepped: loaded into an accumulator register, copied
+# into X for the store that steps it, and copied out again.
+# CHECK-LABEL: name: copied_in_and_out
+# CHECK:      [[P:%[0-9]+]]:acc16 = Load_i16_Mem %fixed-stack.0, 0
+# CHECK-NEXT: [[V:%[0-9]+]]:acc16 = Load_i16_Imm 7
+# CHECK-NEXT: $ix = COPY [[P]]
+# CHECK-NEXT: $ix = Store_i16_PostInc [[V]], $ix
+# CHECK-NEXT: [[Q:%[0-9]+]]:acc16 = COPY $ix
+# CHECK-NEXT: Store_i16_Mem [[Q]], %fixed-stack.0, 0
+# CHECK-NEXT: RTSr
+---
+name: copied_in_and_out
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 0, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    %0:index16 = Load_iPtr_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v
+    %1:acc16 = Load_i16_Imm 7, implicit-def dead $nz, implicit-def dead $v
+    %2:index16 = Store_i16_PostInc %1, %0, implicit-def dead $nz, implicit-def dead $v
+    Store_iPtr_Mem %2, %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v
+    RTSr
+...
+
+# X is carrying an argument to a call when a load needs it: the load has it,
+# and the argument is put back.
+# CHECK-LABEL: name: borrowed
+# CHECK:      [[P:%[0-9]+]]:acc16 = COPY $ix
+# CHECK-NEXT: [[Q:%[0-9]+]]:acc16 = Load_i16_Mem %fixed-stack.0, 0
+# CHECK-NEXT: ADJCALLSTACKDOWN
+# CHECK-NEXT: $ix = COPY [[Q]]
+# CHECK-NEXT: $ix = COPY [[P]]
+# CHECK-NEXT: [[B:%[0-9]+]]:acc8 = Load_i8_Mem $ix, 0
+# CHECK-NEXT: $ix = COPY [[Q]]
+# CHECK-NEXT: $ab = COPY [[B]]
+# CHECK-NEXT: LongBranchSubroutine @callee
+---
+name: borrowed
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 0, size: 2, alignment: 1, isImmutable: true }
+body: |
+  bb.0:
+    liveins: $ix
+    %0:index16 = COPY $ix
+    %1:index16 = Load_iPtr_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    $ix = COPY %1
+    %2:acc8 = Load_i8_Mem %0, 0, implicit-def dead $nz, implicit-def dead $v
+    $ab = COPY %2
+    LongBranchSubroutine @callee, mc6809_csr, implicit $ix, implicit $ab
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    RTSr
+...
+
+# The argument X is carrying is the pointer the load wants: nothing to copy
+# and nothing to put back.
+# CHECK-LABEL: name: carried_is_wanted
+# CHECK:      ADJCALLSTACKDOWN
+# CHECK-NEXT: $ix = COPY [[P:%[0-9]+]]
+# CHECK-NEXT: [[B:%[0-9]+]]:acc8 = Load_i8_Mem $ix, 0
+# CHECK-NEXT: $ab = COPY [[B]]
+# CHECK-NEXT: LongBranchSubroutine @callee
+---
+name: carried_is_wanted
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix
+    %0:index16 = COPY $ix
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    $ix = COPY %0
+    %2:acc8 = Load_i8_Mem %0, 0, implicit-def dead $nz, implicit-def dead $v
+    $ab = COPY %2
+    LongBranchSubroutine @callee, mc6809_csr, implicit $ix, implicit $ab
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    RTSr
+...
+
+# A call through a pointer, with a pointer for its first argument: the
+# argument is in X, so the address called is put in the frame before the
+# arguments are set up and the call goes through it.
+# CHECK-LABEL: name: call_through_slot
+# CHECK:      [[FN:%[0-9]+]]:acc16 = COPY $ix
+# CHECK-NEXT: Store_i16_Mem [[FN]], %stack.0, 0
+# CHECK-NEXT: ADJCALLSTACKDOWN
+# CHECK-NEXT: [[ARG:%[0-9]+]]:acc16 = Load_i16_Mem %fixed-stack.0, 0
+# CHECK-NEXT: $ix = COPY [[ARG]]
+# CHECK-NEXT: JSR_iPtr_Mem %stack.0, 0, mc6809_csr, implicit $ix, implicit-def $ix
+# CHECK-NEXT: [[R:%[0-9]+]]:acc16 = COPY $ix
+---
+name: call_through_slot
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 0, size: 2, alignment: 1, isImmutable: true }
+body: |
+  bb.0:
+    liveins: $ix
+    %0:index16 = COPY $ix
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    %1:index16 = Load_iPtr_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v
+    $ix = COPY %1
+    JSRi_o0 %0, mc6809_csr, implicit $ix, implicit-def $ix
+    %3:index16 = COPY $ix
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    $ix = COPY %3
+    RTSr implicit $ix
+...
+
+# With nothing passed in X the address called is there.
+# CHECK-LABEL: name: call_in_x
+# CHECK:      ADJCALLSTACKDOWN
+# CHECK-NEXT: $ab = COPY
+# CHECK-NEXT: JSRi_o0 $ix, mc6809_csr, implicit $ab
+---
+name: call_in_x
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $ab
+    %0:index16 = COPY $ix
+    %1:acc8 = COPY $ab
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    $ab = COPY %1
+    JSRi_o0 %0, mc6809_csr, implicit $ab
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    RTSr
+...
+
+# The stack pointer is not a value to be moved about: what was addressed
+# through a copy of it is addressed from it.
+# CHECK-LABEL: name: from_stack_pointer
+# CHECK:      ADJCALLSTACKDOWN
+# CHECK-NEXT: Store_i16_Mem %{{[0-9]+}}, $ss, 0
+# CHECK-NEXT: LongBranchSubroutine @callee
+---
+name: from_stack_pointer
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix
+    %0:index16 = COPY $ix
+    %1:acc16 = Load_i16_Imm 7, implicit-def dead $nz, implicit-def dead $v
+    ADJCALLSTACKDOWN 2, 0, implicit-def $ss, implicit $ss
+    %2:index16 = COPY $ss
+    Store_i16_Mem %1, %2, 0, implicit-def dead $nz, implicit-def dead $v
+    LongBranchSubroutine @callee, mc6809_csr, implicit $ix
+    ADJCALLSTACKUP 2, 0, implicit-def $ss, implicit $ss
+    RTSr
+...
+
+# Without a frame pointer the function has X and Y, and is left alone.
+# CHECK-LABEL: name: no_frame_pointer
+# CHECK:      [[PP:%[0-9]+]]:index16 = COPY $ix
+# CHECK-NEXT: [[P:%[0-9]+]]:index16 = Load_iPtr_Mem %fixed-stack.0, 0
+# CHECK-NEXT: Store_iPtr_Mem [[P]], [[PP]], 0
+---
+name: no_frame_pointer
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 0, size: 2, alignment: 1, isImmutable: true }
+body: |
+  bb.0:
+    liveins: $ix
+    %0:index16 = COPY $ix
+    %1:index16 = Load_iPtr_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v
+    Store_iPtr_Mem %1, %0, 0, implicit-def dead $nz, implicit-def dead $v
+    RTSr
+...

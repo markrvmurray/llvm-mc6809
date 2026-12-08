@@ -75,6 +75,7 @@ void initializeMC6809FoldCallThroughMemPass(PassRegistry &);
 void initializeMC6809SinkCallArgsPass(PassRegistry &);
 void initializeMC6809AccumulatorHintsPass(PassRegistry &);
 void initializeMC6809FoldBankCrossPass(PassRegistry &);
+void initializeMC6809OneIndexRegisterPass(PassRegistry &);
 void initializeMC6809StaticStackAllocPass(PassRegistry &);
 void initializeMC6809FoldLongBranchPass(PassRegistry &);
 void initializeMC6809StackCFIPass(PassRegistry &);
@@ -94,6 +95,7 @@ MachineFunctionPass *createMC6809FoldCallThroughMemPass();
 MachineFunctionPass *createMC6809SinkCallArgsPass();
 MachineFunctionPass *createMC6809AccumulatorHintsPass();
 MachineFunctionPass *createMC6809FoldBankCrossPass();
+MachineFunctionPass *createMC6809OneIndexRegisterPass();
 MachineFunctionPass *createMC6809FoldLongBranchPass();
 MachineFunctionPass *createMC6809StackCFIPass();
 

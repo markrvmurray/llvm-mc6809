@@ -113,6 +113,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809SinkCallArgsPass(PR);
   initializeMC6809AccumulatorHintsPass(PR);
   initializeMC6809FoldBankCrossPass(PR);
+  initializeMC6809OneIndexRegisterPass(PR);
 }
 
 // MC6809 is big-endian (Motorola byte order).
@@ -222,6 +223,7 @@ public:
 
   // Register pressure is too high to work without optimized register
   // allocation.
+  void addPreRegAlloc() override;
   void addFastRegAlloc() override { addOptimizedRegAlloc(); }
   void addOptimizedRegAlloc() override;
 
@@ -376,6 +378,12 @@ void MC6809PassConfig::addMachineSSAOptimization() {
   // Last: record which 16-bit values want D, once the passes above have
   // settled which instructions work on them.
   addPass(createMC6809AccumulatorHintsPass());
+}
+
+void MC6809PassConfig::addPreRegAlloc() {
+  // Last before register allocation, at every level: where a function has
+  // one index register, no instruction is left wanting two.
+  addPass(createMC6809OneIndexRegisterPass());
 }
 
 void MC6809PassConfig::addOptimizedRegAlloc() {

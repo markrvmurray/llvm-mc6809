@@ -1,0 +1,27 @@
+# RUN: not llc -mtriple=mc6809-unknown-os9 -run-pass=mc6809-one-index-register -o /dev/null %s 2>&1 | FileCheck %s
+
+# With Y for a frame pointer an OS-9 function has one index register. An
+# instruction that reads through two pointers at once, and has no form that
+# takes one of them in an accumulator register, cannot be had: it is named,
+# rather than left for the register allocator to run out on.
+
+# CHECK: error: {{.*}}an operation that needs two index registers (MERGE_LOHI_i16_Mem2) in a function with a frame pointer on OS-9
+
+--- |
+  target triple = "mc6809-unknown-os9"
+  define void @two_pointers() "frame-pointer"="all" { ret void }
+...
+---
+name: two_pointers
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 0, size: 2, alignment: 1, isImmutable: true }
+body: |
+  bb.0:
+    liveins: $ix
+    %0:index16 = COPY $ix
+    %1:index16 = Load_iPtr_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v
+    %2:acc16 = MERGE_LOHI_i16_Mem2 %0, 0, %1, 0, implicit-def dead $nz, implicit-def dead $v
+    $ix = COPY %2
+    RTSr implicit $ix
+...

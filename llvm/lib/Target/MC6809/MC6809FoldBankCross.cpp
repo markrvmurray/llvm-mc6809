@@ -35,6 +35,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "MC6809.h"
+#include "MC6809FrameLowering.h"
 #include "MC6809Subtarget.h"
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 
@@ -706,6 +707,10 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
 
 bool MC6809FoldBankCross::runOnMachineFunction(MachineFunction &MF) {
   if (!EnableFoldBankCross)
+    return false;
+  // Keeping a value in an index register is no gain where there is one of
+  // them: MC6809OneIndexRegister hands such values the other way.
+  if (static_cast<const MC6809FrameLowering &>(*MF.getSubtarget().getFrameLowering()).hasOneIndexRegister(MF))
     return false;
 
   MachineRegisterInfo &MRI = MF.getRegInfo();

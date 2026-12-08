@@ -2343,6 +2343,10 @@ bool MC6809LegalizerInfo::tryTFMBlockCopy(LegalizerHelper &Helper, MachineRegist
   if (MI.getOpcode() != MC6809::G_MEMCPY && MI.getOpcode() != MC6809::G_MEMCPY_INLINE && MI.getOpcode() != MC6809::G_MEMMOVE && MI.getOpcode() != MC6809::G_MEMSET) {
     return false;
   }
+  // The transfer takes its two addresses in X and Y, and a function with a
+  // frame pointer on OS-9 has X alone.
+  if (static_cast<const MC6809FrameLowering &>(*MF.getSubtarget().getFrameLowering()).hasOneIndexRegister(MF))
+    return false;
 
   Register DstReg = MI.getOperand(0).getReg();
   auto Dst = matchAbsoluteAddressing(MRI, DstReg);

@@ -104,14 +104,16 @@ BitVector MC6809RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   Reserved.set(MC6809::MD);
 
   // U is reserved where it has a fixed job: as the frame pointer, or on OS-9
-  // as the base of the process's data area. Anywhere else it is a third
-  // index register. hasFP depends only on what is known before register
-  // allocation (variable-sized objects, a taken frame address, the
-  // frame-pointer attribute), so the answer cannot change under the
-  // allocator.
+  // as the base of the process's data area, where the frame pointer is Y
+  // instead. Anywhere else each is an index register like X. hasFP depends
+  // only on what is known before register allocation (variable-sized
+  // objects, a taken frame address, the frame-pointer attribute), so the
+  // answer cannot change under the allocator.
   const MC6809FrameLowering *TFI = getFrameLowering(MF);
-  if (TFI->hasFP(MF) || MF.getTarget().getTargetTriple().isOSOS9())
+  if (MF.getTarget().getTargetTriple().isOSOS9())
     Reserved.set(MC6809::SU);
+  if (TFI->hasFP(MF))
+    Reserved.set(getFrameRegister(MF));
 
   // The RS 16-bit imaginaries are genuine allocation targets (the MOS
   // model): with the SPILL_D escape registers retired, they are what makes
@@ -292,9 +294,9 @@ bool MC6809RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II, int
   // Soft-stack CSR slots are already included in MFI.getStackSize().
   unsigned CalleeSavedSize = TFI->getHardStackCalleeSavedSize(MF);
 
-  // With a frame pointer, U is set to S AFTER both the stack allocation and
+  // The frame pointer is set to S AFTER both the stack allocation and
   // the callee-saved pushes (the pushes sit below the locals), so every
-  // offset from U includes both.  Without one, the frame is allocated BELOW
+  // offset from it includes both.  Without one, the frame is allocated BELOW
   // the pushes (emitPrologue): the locals are StackSize-relative to S and
   // only the incoming arguments lie beyond the saved registers.
   Offset += MFI.getStackSize();
@@ -330,10 +332,12 @@ bool MC6809RegisterInfo::shouldCoalesce(MachineInstr *MI, const TargetRegisterCl
 }
 
 Register MC6809RegisterInfo::getFrameRegister(const MachineFunction &MF) const {
-  // U where there is a frame pointer. There never is one on OS-9, where U
-  // is the process's data-area base.
+  // U where there is a frame pointer, except on OS-9, where U is the
+  // process's data-area base and the frame pointer is Y.
   const TargetFrameLowering *TFI = getFrameLowering(MF);
-  return TFI->hasFP(MF) ? MC6809::SU : MC6809::SS;
+  if (!TFI->hasFP(MF))
+    return MC6809::SS;
+  return MF.getTarget().getTargetTriple().isOSOS9() ? MC6809::IY : MC6809::SU;
 }
 
 // A 16-bit value that is only ever the second operand of a compare (a

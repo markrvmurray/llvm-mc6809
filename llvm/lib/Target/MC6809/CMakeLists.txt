@@ -40,6 +40,7 @@ add_llvm_target(MC6809CodeGen
   MC6809PostIncExitUses.cpp
   MC6809SinkCarryProducers.cpp
   MC6809FoldBankCross.cpp
+  MC6809OneIndexRegister.cpp
   MC6809FoldCallThroughMem.cpp
   MC6809SinkCallArgs.cpp
   MC6809AccumulatorHints.cpp

@@ -429,8 +429,8 @@ bool MC6809FrameLowering::enableCalleeSaveSkip(const MachineFunction &MF) const 
 void MC6809FrameLowering::determineCalleeSaves(MachineFunction &MF, BitVector &SavedRegs, RegScavenger *RS) const {
   TargetFrameLowering::determineCalleeSaves(MF, SavedRegs, RS);
 
-  // If we have a frame pointer, the frame register (U) needs to
-  // be saved as well, since the code that uses it hasn't yet been emitted.
+  // If we have a frame pointer, the frame register (U, or on OS-9 Y) needs
+  // to be saved as well, since the code that uses it hasn't yet been emitted.
   if (hasFP(MF))
     SavedRegs.set(MF.getSubtarget().getRegisterInfo()->getFrameRegister(MF));
 
@@ -839,18 +839,14 @@ bool MC6809FrameLowering::hasFP(const MachineFunction &MF) const {
   // in the middle of a function adjusts its own stack offsets for the push.
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   bool Needed = MFI.isFrameAddressTaken() || MFI.hasVarSizedObjects();
-  if (MF.getTarget().getTargetTriple().isOSOS9()) {
-    // U is the process's data-area base, and there is no register to spare
-    // for a frame pointer in its place.
-    if (Needed)
-      report_fatal_error("OS-9 MC6809 does not support a taken frame address or "
-                         "variable-sized objects");
-    return false;
-  }
-  // Also when asked for one (-fno-omit-frame-pointer). Not on OS-9, whose U
-  // is never free.
+  // Also when asked for one (-fno-omit-frame-pointer). It is U, except on
+  // OS-9, where U is the process's data-area base and the frame pointer is
+  // Y: a function that has one there is left with X as its only index
+  // register.
   return Needed || MF.disableFramePointerElim();
 }
+
+bool MC6809FrameLowering::hasOneIndexRegister(const MachineFunction &MF) const { return MF.getTarget().getTargetTriple().isOSOS9() && hasFP(MF); }
 
 uint64_t MC6809FrameLowering::staticSize(const MachineFrameInfo &MFI) const {
   uint64_t Size = 0;
