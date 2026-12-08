@@ -44,7 +44,7 @@ tag with no section here is not published.
 * **32-bit AND, OR and XOR in line on the 6309.** Each was a call to a
   library routine, with both operands copied to the stack first and the
   result loaded back from it. They are now two 16-bit operations, as on the
-  6809. The C library for the 6309 made 98 such calls at `-Os` and 181 at
+  6809. The C library for the 6309 made 98 such calls at `-Oz` and 181 at
   `-O2`, and none now; it is 0.8% to 1.9% smaller.
 * **Fewer compares with zero, and shorter ones.** A compare with zero was
   already left out after an instruction that had set the flags from the
@@ -58,7 +58,7 @@ tag with no section here is not published.
   #0`; `leax ,x` and `leay ,y` for `cmpx #0` and `cmpy #0` when only
   zero-ness is wanted. A 16-bit test of a byte widened with a zero (`andb
   #2 ; clra ; cmpd #0`) is the byte's own, and a value copied from X to D
-  only to be tested is tested in X. The 6809 C library at `-Os` is 1,174
+  only to be tested is tested in X. The 6809 C library at `-Oz` is 1,174
   bytes smaller for it (0.8%), the 6309's 513 (0.4%).
 * **Constants loaded once, and where they are wanted.** A constant was
   loaded wherever it was used, whatever the register already held: a fresh
@@ -146,7 +146,7 @@ tag with no section here is not published.
   the stack and read it back. It now reads the bytes where they are:
   `*a += *b` on 32 bits is `ldd 2,x ; addd <__rs1 ; std 2,x ; ldd ,x ; adcb
   <__rs0lo ; adca <__rs0hi ; std ,x`, 14 instructions for 29 and no stack
-  frame. The 6809 C library at `-Os` is 1,157 bytes smaller for it.
+  frame. The 6809 C library at `-Oz` is 1,157 bytes smaller for it.
 * **An unsigned compare's value without a branch.** `a < b` used as a
   value, or as a mask in `x | -(a < b)`, was built by branching on the
   compare. It now comes from the carry the compare leaves: `cmpb ,s+ ; ldb
@@ -174,7 +174,7 @@ programs take 6-8% fewer cycles at every optimised level and 14-16% fewer
 at `-O0`, and are 4-5.5% smaller (all but `-O3` with link-time
 optimisation, 1% larger). On the 6309, which leans on the direct-page
 registers much less, they take 3-6% fewer cycles and are 1.5-3.5% smaller.
-The 6809 C library at `-Os` is 7.0% smaller (151,188 to 140,555 bytes of
+The 6809 C library at `-Oz` is 7.0% smaller (151,188 to 140,555 bytes of
 text). picolibc's own source moved on in the meantime, and that, not the
 compiler, is behind the few tests that got slower: the smallest programs
 pay about a thousand cycles more for its new checks at exit, and `fwrite`
@@ -230,6 +230,15 @@ with none larger.
   as given.  Until a release has a Windows bundle again, the 1.1.0-rc3
   bundle is the nearest: the compiler and C library are the same as
   1.1.0's.
+* Where the notes for 1.1.0 and before give a figure "at `-Os`", for the
+  test suite or for the C library, the code measured was compiled with
+  `-Oz`. The C library's build system spells its size setting `-Oz` for
+  clang, and the levels named `Os` were set up with it, so they measured
+  the same code as the `Oz` levels beside them. The figures stand, as
+  figures for `-Oz`. The C library in every bundle is built that way too.
+  `-Os` itself is measured from this release on: on the 6809 it takes 4.8%
+  fewer cycles than `-Oz` over the test suite, and makes a C library 9.8%
+  larger.
 
 ### Wrong code fixed
 
