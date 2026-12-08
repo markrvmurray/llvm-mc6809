@@ -196,8 +196,9 @@ tag with no section here is not published.
   `lda ,x+`, with the first step taken by the read ahead of the loop. Two
   strings compared in step are `ldb ,x+ ; cmpb ,u+` and a branch, 6 cycles
   a byte less than before, and the compare no longer wants a third pointer
-  register. Small over the whole of picolibc's tests (0.02-0.07% fewer
-  cycles), larger where a program lives in such a loop: `test-setenv` takes
+  register. Small over the whole of picolibc's tests (0.02% fewer cycles
+  at `-O2`, 0.04% at `-Os`, 0.07% on the 6309, nothing at `-Og`), larger
+  where a program lives in such a loop: `test-setenv` takes
   5-6% fewer cycles, `test-getsubopt` 3% at `-Os`. Where no read ahead of
   the loop can take the first step it is an `leax` before the loop, made
   only if the loop cannot be left before its own step (a loop that
