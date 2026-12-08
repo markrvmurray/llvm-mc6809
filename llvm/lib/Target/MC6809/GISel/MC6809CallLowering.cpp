@@ -811,10 +811,11 @@ bool MC6809CallLowering::shouldCopyReturnFor(const CallInst &CI) {
   const DataLayout &DL = F.getDataLayout();
   if (!EnableTailCalls || !CI.isTailCall() || !CI.getCalledFunction() || F.getFnAttribute("disable-tail-calls").getValueAsBool())
     return false;
-  // An intrinsic is code of the compiler's own choosing, not a call to jump
-  // to; and the asker does not check that the call is the last thing in its
-  // block.
-  if (isa<IntrinsicInst>(CI) || !isLastBeforeReturn(CI))
+  // The asker does not check that the call is the last thing in its block.
+  // An intrinsic is not turned away: one that becomes a library call is
+  // jumped to like any other, and one that becomes code in line costs the
+  // copy of the return and no more.
+  if (!isLastBeforeReturn(CI))
     return false;
   // A function that makes another call saves registers to keep values over
   // it, and the copy of the return restores them again (`puls u ; lbra g`

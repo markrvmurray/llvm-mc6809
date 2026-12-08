@@ -198,10 +198,15 @@ done:
   ret void
 }
 
-; An intrinsic is not a function to jump to.
+; An operation the compiler calls a library routine for: the routine is
+; jumped to.
+; CHECK-LABEL: counted:
+; CHECK:       lbra __ctzhi2
+; CHECK:       ldx #16
+; CHECK-NEXT:  rts
 ; IR-LABEL: define i16 @counted(
 ; IR:         %c = tail call{{.*}} i16 @llvm.cttz.i16(i16 %b, i1 true)
-; IR-NEXT:    br label %done
+; IR-NEXT:    ret i16 %c
 define i16 @counted(i16 %b) {
 entry:
   %t = icmp eq i16 %b, 0
