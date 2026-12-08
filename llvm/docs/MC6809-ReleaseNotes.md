@@ -176,8 +176,7 @@ tag with no section here is not published.
   counts as free. picolibc's tests take 1.3% fewer cycles at `-O2`, 1.0% at
   `-Og` and 0.9% at `-Os`, the 6309 at `-Os` the same, with the copying
   and filling tests ahead of that (`memmove1` 25% at `-O2`, `memcpy-1` 9%,
-  `test-memset` 7-9%). A loop tested at the bottom still steps its pointers
-  with an `leax 1,x` before the read where `,x+` would do.
+  `test-memset` 7-9%).
 * **At `-Os`, `inline` no longer overrides the request for size.** A
   function marked `inline` was inlined at `-Os` almost as freely as at
   `-O2`, however many callers it had: `qsort`, whose two swap helpers are
@@ -188,6 +187,20 @@ tag with no section here is not published.
   and writing through `fwrite`). `-O2` and `-Oz` are unchanged. Where one
   helper matters, `__attribute__((always_inline))` still inlines it at any
   level.
+* **A loop tested at the bottom steps its pointer with the read.**
+  `if (*s) do ... while (*++s);` stepped the pointer and then read through
+  it, `leax 1,x ; lda ,x`, every time round, because the 6809 has `,x+` and
+  nothing that steps first; so did any loop whose pointers the optimiser
+  had rewritten that way after they were chosen. The pointer that goes
+  round such a loop is now the stepped one, and the read steps it:
+  `lda ,x+`, with the first step taken by the read ahead of the loop. Two
+  strings compared in step are `ldb ,x+ ; cmpb ,u+` and a branch, 6 cycles
+  a byte less than before, and the compare no longer wants a third pointer
+  register. Small over the whole of picolibc's tests (0.03-0.07% fewer
+  cycles), larger where a program lives in such a loop: `test-setenv` takes
+  5-6% fewer cycles, `test-getsubopt` 3% at `-Os`. `strcmp` at `-O2` pays
+  one `leax 1,x` on the way into its byte loop, and two tests
+  (`test-sig2str`, `test-strerror`) are 1.1% slower for it.
 
 Measured over every level of the bench against 1.1.0, on the tests whose
 source has not changed since (about 150 a level): on the 6809 the test
