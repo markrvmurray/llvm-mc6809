@@ -366,6 +366,14 @@ with none larger.
   A picolibc from before this change does not link with this runtime:
   build the two together.
 
+### C library on bare metal
+
+* `access`, `getcwd`, `ftruncate`, `rename`, `mkdir`, `rmdir`, `statvfs`,
+  `fstatvfs`, `opendir`, `readdir`, `closedir`, `getrlimit` and `setrlimit`
+  now link in a bare-metal program. There is no operating system behind
+  them, so each fails with `ENOSYS`, as `open` does there; a program that
+  called one used to stop at the link with an undefined symbol.
+
 ## 1.1.0
 
 llvm-mc6809 1.1.0.  The compiler and C library are those of 1.1.0-rc3; the
