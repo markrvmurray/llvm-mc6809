@@ -1545,6 +1545,17 @@ def DIVQ_Imm : MC6809LogicalInstr {
   let Predicates = [IsHD6309];
 }
 
+// The signed 16-bit dividend in W, sign extended into Q and divided: SEXW
+// and DIVQ. One instruction until after register allocation, so that
+// between the copy to W and the divide there is nothing that has to be
+// given a register, and nothing for the scheduler to part them with.
+def SDIVQ_Imm : MC6809LogicalInstr {
+  dag InOperandList = (ins i16imm:$val);
+  let Uses = [AW];
+  let Defs = [NZ, N, Z, V, C, AA, AB, AD, AE, AF, AW, AQ];
+  let Predicates = [IsHD6309];
+}
+
 // And by a variable: MULD reads its second factor only from memory, so it
 // is kept in a direct-page register (`muld <__rs0`). The allocator puts it
 // there, with a copy if it was elsewhere.

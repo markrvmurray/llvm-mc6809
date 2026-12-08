@@ -57,3 +57,11 @@ def G_DIVQ_IMM : MC6809GenericInstruction {
   let OutOperandList = (outs type0:$quot, type0:$rem);
   let InOperandList = (ins type0:$hi, type0:$lo, type0:$divisor);
 }
+
+// The same with the 16-bit dividend $lo sign extended to 32 bits. The high
+// half is not an operand: it is made from the low half where that lies, in
+// W, by SEXW, and is never a value of its own.
+def G_SDIVQ_IMM : MC6809GenericInstruction {
+  let OutOperandList = (outs type0:$quot, type0:$rem);
+  let InOperandList = (ins type0:$lo, type0:$divisor);
+}

@@ -1718,11 +1718,13 @@ bool MC6809LegalizerInfo::legalizeDivRem(LegalizerHelper &Helper, MachineRegiste
     return divRemByReciprocal(B, MRI, MI, K) || Helper.libcall(MI, LocObserver) != LegalizerHelper::UnableToLegalize;
   if (!InRange)
     return Helper.libcall(MI, LocObserver) != LegalizerHelper::UnableToLegalize;
-  // The high half: zero, or the sign (the top of a 32-bit sign extension,
-  // which is SEXW).
-  Register Hi = Signed ? B.buildUnmerge(S16, B.buildSExt(LLT::scalar(32), X)).getReg(1) : B.buildConstant(S16, 0).getReg(0);
+  // The high half is zero, or the dividend's sign, which the signed form
+  // makes for itself.
   Register Quot = MRI.createGenericVirtualRegister(S16), Rem = MRI.createGenericVirtualRegister(S16);
-  B.buildInstr(MC6809::G_DIVQ_IMM, {Quot, Rem}, {Hi, X, B.buildConstant(S16, *K)});
+  if (Signed)
+    B.buildInstr(MC6809::G_SDIVQ_IMM, {Quot, Rem}, {X, B.buildConstant(S16, *K)});
+  else
+    B.buildInstr(MC6809::G_DIVQ_IMM, {Quot, Rem}, {B.buildConstant(S16, 0), X, B.buildConstant(S16, *K)});
   B.buildCopy(Dst, (Opc == G_SDIV || Opc == G_UDIV) ? Quot : Rem);
   MI.eraseFromParent();
   return true;

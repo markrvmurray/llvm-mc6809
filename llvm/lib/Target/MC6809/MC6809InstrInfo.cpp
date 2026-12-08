@@ -3961,6 +3961,10 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
   case MC6809::MUL16_Imm:
     expandMul16(Builder, MI);
     break;
+  case MC6809::SDIVQ_Imm:
+    // The dividend is in W: its sign into D, and then as DIVQ_Imm.
+    Builder.buildInstr(MC6809::SEXWx);
+    [[fallthrough]];
   case MC6809::DIVQ_Imm:
     // The pseudo reads D and W; DIVQ names Q, the two together.
     MI.setDesc(get(MC6809::DIVQi16));

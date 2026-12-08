@@ -2387,18 +2387,22 @@ skip_globalvalue_fold:
 
   // The 6309's DIVQ by a constant: the dividend's halves into D and W, the
   // quotient out of W and the remainder out of D.
-  if (MI.getOpcode() == MC6809::G_DIVQ_IMM) {
-    Register Quot = MI.getOperand(0).getReg(), Rem = MI.getOperand(1).getReg(), Hi = MI.getOperand(2).getReg(), Lo = MI.getOperand(3).getReg();
-    std::optional<int64_t> K = getIConstantVRegSExtVal(MI.getOperand(4).getReg(), *MRI);
+  // Signed, the high half is the low half's sign, and SDIVQ_Imm makes it in
+  // D from W.
+  if (MI.getOpcode() == MC6809::G_DIVQ_IMM || MI.getOpcode() == MC6809::G_SDIVQ_IMM) {
+    const bool Signed = MI.getOpcode() == MC6809::G_SDIVQ_IMM;
+    Register Quot = MI.getOperand(0).getReg(), Rem = MI.getOperand(1).getReg(), Hi = Signed ? Register() : MI.getOperand(2).getReg(), Lo = MI.getOperand(Signed ? 2 : 3).getReg();
+    std::optional<int64_t> K = getIConstantVRegSExtVal(MI.getOperand(Signed ? 3 : 4).getReg(), *MRI);
     if (!K)
       return false;
     for (Register R : {Quot, Rem, Hi, Lo})
-      if (!MRI->getRegClassOrNull(R))
+      if (R.isValid() && !MRI->getRegClassOrNull(R))
         MRI->setRegClass(R, &MC6809::ACC16RegClass);
     MachineIRBuilder Builder(MI);
-    Builder.buildCopy(Register(MC6809::AD), Hi);
+    if (!Signed)
+      Builder.buildCopy(Register(MC6809::AD), Hi);
     Builder.buildCopy(Register(MC6809::AW), Lo);
-    Builder.buildInstr(MC6809::DIVQ_Imm).addImm(*K & 0xffff);
+    Builder.buildInstr(Signed ? MC6809::SDIVQ_Imm : MC6809::DIVQ_Imm).addImm(*K & 0xffff);
     Builder.buildCopy(Quot, Register(MC6809::AW));
     Builder.buildCopy(Rem, Register(MC6809::AD));
     MI.eraseFromParent();
