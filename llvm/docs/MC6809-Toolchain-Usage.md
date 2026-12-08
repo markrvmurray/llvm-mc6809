@@ -543,7 +543,7 @@ It is off unless asked for.
     ...
     ldd   8,s                       ; still what it was?
     std   <__rs0
-    ldd   __stack_chk_guard,pcr
+    ldd   __stack_chk_guard,pc
     cmpd  <__rs0
     bne   fail
     leas  10,s
