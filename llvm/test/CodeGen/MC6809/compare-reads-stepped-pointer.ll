@@ -5,7 +5,8 @@
 ; of the block, after both pointers have been stepped. Read through the
 ; pointer as it was, the compare needs that kept beside the stepped one, a
 ; third pointer where there are two registers for them (it went to the
-; frame: `cmpb [2,s]`). It reads through the stepped pointer, one back.
+; frame: `cmpb [2,s]`). It reads through the stepped pointer, one back, and
+; a step followed by a read one back is the read stepping the pointer.
 
 target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
 target triple = "mc6809-unknown-unknown"
@@ -13,8 +14,7 @@ target triple = "mc6809-unknown-unknown"
 ; CHECK-LABEL: differ:
 ; CHECK:       .LBB0_1:
 ; CHECK:         ldb ,x+
-; CHECK-NEXT:    leau 1,u
-; CHECK-NEXT:    cmpb -1,u
+; CHECK-NEXT:    cmpb ,u+
 ; CHECK-NEXT:    beq .LBB0_1
 ; CHECK-NOT:     [
 ; CHECK:       .Lfunc_end0:

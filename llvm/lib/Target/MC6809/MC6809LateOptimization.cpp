@@ -56,6 +56,7 @@ STATISTIC(NumDPByteReloadsElided, "Direct-page byte reloads of a register's own 
 STATISTIC(NumLEAIntoLoad, "lea r,d; ld ,r folded to ld d,b");
 STATISTIC(NumMemoryRMW, "ld; op; st of one byte folded to a memory operation");
 STATISTIC(NumPostIncLeaAfter, "op ,r; lea r k,r folded to op ,r+");
+STATISTIC(NumPostIncLeaBefore, "lea r k,r; op -k,r folded to op ,r+");
 static cl::opt<bool> EnablePreDecFold("mc6809-pre-dec-fold", cl::init(true), cl::Hidden, cl::desc("Fold a step back of an index register into the access after it"));
 STATISTIC(NumPreDecLeaBefore, "Steps back of an index register folded into the access after them");
 STATISTIC(NumWalkingCompare, "Successor pointer steps folded into a walking compare");
@@ -545,9 +546,12 @@ static bool indexedBaseOffset(const MachineInstr &MI, Register &Base, int &Off) 
 
 // Fold a step of an index register into the access it belongs with:
 //   op ,r ; lea r k,r      ->  op ,r+   (k = the access width)
-// (The other order, `lea r k,r ; op -k,r`, never arose in the C library or
-// its tests at any bench level, and its rewrite is gone. A step back read at
-// the stepped address, `lea r -k,r ; op ,r`, becomes `op ,-r`: below.)
+// and the other order, which is how selection leaves a read it has folded
+// into an instruction below the pointer's step (`ldb ,x+ ; leay 1,y ; cmpb
+// -1,y` for two strings compared in step):
+//   lea r k,r ; op -k,r    ->  op ,r+
+// (A step back read at the stepped address, `lea r -k,r ; op ,r`, becomes
+// `op ,-r`: below.)
 // The step's own Z (LEAX/LEAY set it) must be dead, and the access must
 // neither write the register it steps (`ldx ,x+` is not `ldx ,x ; leax
 // 2,x`) nor read its value as an operand: the 6809 steps the register
@@ -922,6 +926,30 @@ bool MC6809LateOptimization::formPostIncrement(MachineBasicBlock &MBB) const {
     It = NextReal(NIt);
     ++NumPostIncLeaAfter;
     Rewrite(MI, Lea, IncOpc);
+  }
+  // lea r k,r ; op -k,r   ->   op ,r+
+  for (auto It = MBB.begin(); It != MBB.end();) {
+    MachineInstr &Lea = *It++;
+    int K, Off;
+    Register Base = leaSelfStep(Lea, K), B;
+    if (!Base || K <= 0 || Base == MC6809::SS)
+      continue;
+    auto NIt = NextReal(Lea.getIterator());
+    if (NIt == MBB.end())
+      continue;
+    MachineInstr &Access = *NIt;
+    if (!indexedBaseOffset(Access, B, Off) || B != Base || Off != -K || Access.modifiesRegister(Base, &TRI) || readsAsValue(Access, Base))
+      continue;
+    unsigned IncOpc = MC6809InstrInfo::getPostIncrementOpcode(Access.getOpcode(), K);
+    if (!IncOpc)
+      continue;
+    // The step's Z goes with it: the access has to set its own, or no one
+    // may be reading it.
+    if (Lea.modifiesRegister(MC6809::Z, &TRI) && !Access.modifiesRegister(MC6809::Z, &TRI) && MBB.computeRegisterLiveness(&TRI, MC6809::Z, NextReal(NIt)) != MachineBasicBlock::LQR_Dead)
+      continue;
+    It = NextReal(NIt);
+    ++NumPostIncLeaBefore;
+    Rewrite(Access, Lea, IncOpc);
   }
   // lea r -k,r ; ... ; op ,r   ->   ... ; op ,-r
   if (!EnablePreDecFold)
