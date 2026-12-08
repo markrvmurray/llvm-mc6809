@@ -196,11 +196,14 @@ tag with no section here is not published.
   `lda ,x+`, with the first step taken by the read ahead of the loop. Two
   strings compared in step are `ldb ,x+ ; cmpb ,u+` and a branch, 6 cycles
   a byte less than before, and the compare no longer wants a third pointer
-  register. Small over the whole of picolibc's tests (0.03-0.07% fewer
+  register. Small over the whole of picolibc's tests (0.02-0.07% fewer
   cycles), larger where a program lives in such a loop: `test-setenv` takes
-  5-6% fewer cycles, `test-getsubopt` 3% at `-Os`. `strcmp` at `-O2` pays
-  one `leax 1,x` on the way into its byte loop, and two tests
-  (`test-sig2str`, `test-strerror`) are 1.1% slower for it.
+  5-6% fewer cycles, `test-getsubopt` 3% at `-Os`. Where no read ahead of
+  the loop can take the first step it is an `leax` before the loop, made
+  only if the loop cannot be left before its own step (a loop that
+  compares first, like `strcmp`'s, is left as it was), and at `-Oz` not at
+  all: there the C library is 2 bytes smaller for the change and no
+  function is larger.
 
 Measured over every level of the bench against 1.1.0, on the tests whose
 source has not changed since (about 150 a level): on the 6809 the test
