@@ -376,6 +376,20 @@ with none larger.
   and does not catch on this machine is in
   [the usage notes](MC6809-Toolchain-Usage.md#the-stack-protector).
 
+* **A variable-length array compiles at `-O0`, and inside a loop at any
+  level.** The scope of a variable-length array keeps the stack pointer on
+  its way in and puts it back on its way out. The backend had a rule for
+  making the array and none for those two, and stopped with "unable to
+  legalize instruction: G_STACKRESTORE" wherever the optimiser had not
+  removed them: always at `-O0`, and at every level when the array was
+  declared in a loop, or in a block with more of the function after it. Both
+  processors; 1.1.0 has no rule for them either. Each is now a copy of S,
+  kept in the frame across a call (`sts 4,u` ... `lds 4,u`), so an array
+  made anew each time round a loop lies in the same place every time. This
+  is for bare-metal programs: OS-9 still refuses a variable-length array
+  and `alloca`, as it did, because both need a frame pointer and U is
+  taken.
+
 ### Direct-page allocation
 
 * **`-mlto-dp=N` works, and is no longer refused.** At link-time
