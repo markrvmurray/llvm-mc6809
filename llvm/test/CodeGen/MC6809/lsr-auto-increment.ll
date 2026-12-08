@@ -18,6 +18,10 @@ target triple = "mc6809-unknown-unknown"
 ; down: it has no pointers to step, so its two addresses are rated as the
 ; adds they are, not as accesses that step for nothing.
 ;
+; The clean-up after the reducer writes each pointer as one stepped before
+; its read; it is put back to be stepped by the read, the first step taken
+; by the read ahead of the loop, so that no instruction steps either.
+;
 ; CHECK-LABEL: define i16 @common(
 ; CHECK:       body:
 ; CHECK-NEXT:    [[PL:%.*]] = phi ptr
@@ -30,7 +34,15 @@ target triple = "mc6809-unknown-unknown"
 ; INDEXED:         %a = load i8
 ;
 ; ASM-LABEL: common:
-; ASM-NOT:   lea{{[xyu]}} d,
+; ASM-NOT:   lea{{[xyu]}}
+; ASM:       ldb ,x+
+; ASM-NOT:   lea{{[xyu]}}
+; ASM:       ldb ,u+
+; ASM-NOT:   lea{{[xyu]}}
+; ASM:       ldb ,x+
+; ASM-NOT:   lea{{[xyu]}}
+; ASM:       ldb ,u+
+; ASM-NOT:   lea{{[xyu]}}
 ; ASM:       .Lfunc_end0:
 define i16 @common(ptr %l, ptr %r) {
 entry:

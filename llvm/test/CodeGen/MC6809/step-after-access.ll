@@ -1,0 +1,254 @@
+; RUN: llc -O2 -stop-after=mc6809-step-after-access < %s | FileCheck %s
+; RUN: llc -O2 -asm-verbose=false -verify-machineinstrs < %s | FileCheck %s --check-prefix=ASM
+; RUN: llc -O2 -asm-verbose=false -mc6809-enable-step-after-access=false < %s \
+; RUN:   | FileCheck %s --check-prefix=BEFORE
+;
+; The 6809 steps a pointer after the access through it (`ldb ,x+`), never
+; before. A loop tested at the bottom, and any pointer InstCombine has had
+; its hands on, steps first and then reads: `leax 1,x ; ldb ,x`. The pointer
+; that goes round such a loop is made the stepped one, so that the read
+; steps it.
+
+target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
+target triple = "mc6809-unknown-unknown"
+
+declare void @use(ptr)
+
+; `if (*s) do ... while (*++s);` The read ahead of the loop takes the first
+; step, the read in the loop every other: no instruction steps the pointer
+; anywhere.
+;
+; CHECK-LABEL: define i16 @count(
+; CHECK:       entry:
+; CHECK-NEXT:    %first = load i8, ptr %s
+; CHECK:         [[START:%.*]] = getelementptr i8, ptr %s, i16 1
+; CHECK:       loop:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[START]], %loop.preheader ], [ [[NEXT:%.*]], %loop ]
+; CHECK:         %next = load i8, ptr [[P]]
+; CHECK:         [[NEXT]] = getelementptr i8, ptr [[P]], i16 1
+;
+; ASM-LABEL: count:
+; ASM:         lda ,x+
+; ASM-NOT:     leax
+; ASM:       .LBB0_2:
+; ASM-NOT:     leax
+; ASM:         lda ,x+
+; ASM-NEXT:    bne .LBB0_2
+;
+; BEFORE-LABEL: count:
+; BEFORE:         lda ,x
+; BEFORE:       .LBB0_2:
+; BEFORE-NEXT:    leax 1,x
+; BEFORE:         lda ,x
+; BEFORE-NEXT:    bne .LBB0_2
+define i16 @count(ptr %s, i8 %c) {
+entry:
+  %first = load i8, ptr %s, align 1
+  %empty = icmp eq i8 %first, 0
+  br i1 %empty, label %done, label %loop
+
+loop:
+  %p = phi ptr [ %s, %entry ], [ %q, %loop ]
+  %n = phi i16 [ 0, %entry ], [ %n.next, %loop ]
+  %ch = phi i8 [ %first, %entry ], [ %next, %loop ]
+  %hit = icmp eq i8 %ch, %c
+  %one = zext i1 %hit to i16
+  %n.next = add i16 %n, %one
+  %q = getelementptr inbounds i8, ptr %p, i16 1
+  %next = load i8, ptr %q, align 1
+  %end = icmp eq i8 %next, 0
+  br i1 %end, label %done, label %loop
+
+done:
+  %r = phi i16 [ 0, %entry ], [ %n.next, %loop ]
+  ret i16 %r
+}
+
+; Words, with nothing read ahead of the loop: the first step is an
+; instruction before it, and the loop's is in its add.
+;
+; CHECK-LABEL: define i16 @sum(
+; CHECK:       entry:
+; CHECK-NEXT:    [[START:%.*]] = getelementptr i8, ptr %s, i16 2
+; CHECK:       loop:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[START]], %entry ], [ [[NEXT:%.*]], %loop ]
+; CHECK:         %v = load i16, ptr [[P]]
+; CHECK:         [[NEXT]] = getelementptr i8, ptr [[P]], i16 2
+;
+; ASM-LABEL: sum:
+; ASM:         leax 2,x
+; ASM:       .LBB1_1:
+; ASM-NEXT:    addd ,x++
+;
+; BEFORE-LABEL: sum:
+; BEFORE:       .LBB1_1:
+; BEFORE-NEXT:    leax 2,x
+; BEFORE-NEXT:    addd ,x
+define i16 @sum(ptr %s, i16 %len) {
+entry:
+  br label %loop
+
+loop:
+  %p = phi ptr [ %s, %entry ], [ %q, %loop ]
+  %n = phi i16 [ 0, %entry ], [ %n.next, %loop ]
+  %left = phi i16 [ %len, %entry ], [ %left.next, %loop ]
+  %q = getelementptr inbounds i8, ptr %p, i16 2
+  %v = load i16, ptr %q, align 1
+  %n.next = add i16 %n, %v
+  %left.next = add i16 %left, -1
+  %end = icmp eq i16 %left.next, 0
+  br i1 %end, label %done, label %loop
+
+done:
+  ret i16 %n.next
+}
+
+; Two strings compared in step. The second byte is read by the compare the
+; block branches on, which comes after both steps: it reads through its
+; stepped pointer, one back, and that is `cmpb ,u+`. Without that the
+; pointer as it was is kept in a third register (`tfr u,y ; leau 1,u ; cmpb
+; ,y`), and a loop with a count in it has nowhere to put the count.
+;
+; CHECK-LABEL: define i1 @same(
+; CHECK:       loop:
+; CHECK-NEXT:    [[PB:%.*]] = phi ptr
+; CHECK-NEXT:    [[PA:%.*]] = phi ptr
+; CHECK:       next:
+; CHECK-NEXT:    %a1 = load i8, ptr [[PA]]
+; CHECK-NEXT:    %b1 = load i8, ptr [[PB]]
+;
+; ASM-LABEL: same:
+; ASM:         ldb ,x+
+; ASM-NEXT:    cmpb ,u+
+; ASM-NEXT:    bne
+; ASM:         ldb ,x+
+; ASM-NEXT:    cmpb ,u+
+; ASM-NEXT:    beq
+; ASM-NOT:     lea
+; ASM:       .Lfunc_end2:
+;
+; BEFORE-LABEL: same:
+; BEFORE:         leax 1,x
+; BEFORE-NEXT:    leau 1,u
+; BEFORE-NEXT:    ldb ,x
+; BEFORE-NEXT:    cmpb ,u
+define i1 @same(ptr %a, ptr %b) {
+entry:
+  %a0 = load i8, ptr %a, align 1
+  %b0 = load i8, ptr %b, align 1
+  %ne0 = icmp ne i8 %a0, %b0
+  br i1 %ne0, label %no, label %loop
+
+loop:
+  %pa = phi ptr [ %a, %entry ], [ %qa, %next ]
+  %pb = phi ptr [ %b, %entry ], [ %qb, %next ]
+  %ca = phi i8 [ %a0, %entry ], [ %a1, %next ]
+  %end = icmp eq i8 %ca, 0
+  br i1 %end, label %yes, label %next
+
+next:
+  %qa = getelementptr inbounds i8, ptr %pa, i16 1
+  %qb = getelementptr inbounds i8, ptr %pb, i16 1
+  %a1 = load i8, ptr %qa, align 1
+  %b1 = load i8, ptr %qb, align 1
+  %ne = icmp ne i8 %a1, %b1
+  br i1 %ne, label %no, label %loop
+
+yes:
+  ret i1 true
+
+no:
+  ret i1 false
+}
+
+; The pointer is read before its step as well as after: both are wanted at
+; once, and it is left alone.
+;
+; CHECK-LABEL: define i16 @both(
+; CHECK:       loop:
+; CHECK-NEXT:    %p = phi ptr [ %s, %entry ], [ %q, %loop ]
+; CHECK:         %q = getelementptr i8, ptr %p, i16 1
+define i16 @both(ptr %s, i16 %len) {
+entry:
+  br label %loop
+
+loop:
+  %p = phi ptr [ %s, %entry ], [ %q, %loop ]
+  %n = phi i16 [ 0, %entry ], [ %n.next, %loop ]
+  %left = phi i16 [ %len, %entry ], [ %left.next, %loop ]
+  %q = getelementptr inbounds i8, ptr %p, i16 1
+  %u = load i8, ptr %p, align 1
+  %v = load i8, ptr %q, align 1
+  %w = xor i8 %u, %v
+  %x = zext i8 %w to i16
+  %n.next = add i16 %n, %x
+  %left.next = add i16 %left, -1
+  %end = icmp eq i16 %left.next, 0
+  br i1 %end, label %done, label %loop
+
+done:
+  ret i16 %n.next
+}
+
+; Records of four bytes: no access steps its pointer by four.
+;
+; CHECK-LABEL: define i16 @records(
+; CHECK:       loop:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[Q:%.*]], %loop ], [ %s, %entry ]
+; CHECK:         [[Q]] = getelementptr i8, ptr [[P]], i16 4
+; CHECK-NEXT:    %v = load i16, ptr [[Q]]
+define i16 @records(ptr %s, i16 %len) {
+entry:
+  br label %loop
+
+loop:
+  %p = phi ptr [ %s, %entry ], [ %q, %loop ]
+  %n = phi i16 [ 0, %entry ], [ %n.next, %loop ]
+  %left = phi i16 [ %len, %entry ], [ %left.next, %loop ]
+  %q = getelementptr inbounds i8, ptr %p, i16 4
+  %v = load i16, ptr %q, align 1
+  %n.next = add i16 %n, %v
+  %left.next = add i16 %left, -1
+  %end = icmp eq i16 %left.next, 0
+  br i1 %end, label %done, label %loop
+
+done:
+  ret i16 %n.next
+}
+
+; Read every time round in one block and, some times, in a later one: there
+; is no place to step it that comes after the last read and has a read to
+; step it.
+;
+; CHECK-LABEL: define i16 @later(
+; CHECK:       loop:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[Q:%.*]], %latch ], [ %s, %entry ]
+; CHECK:         [[Q]] = getelementptr i8, ptr [[P]], i16 1
+; CHECK-NEXT:    %v = load i8, ptr [[Q]]
+define i16 @later(ptr %s, i16 %len) {
+entry:
+  br label %loop
+
+loop:
+  %p = phi ptr [ %s, %entry ], [ %q, %latch ]
+  %n = phi i16 [ 0, %entry ], [ %n.next, %latch ]
+  %left = phi i16 [ %len, %entry ], [ %left.next, %latch ]
+  %q = getelementptr inbounds i8, ptr %p, i16 1
+  %v = load i8, ptr %q, align 1
+  %odd = icmp slt i8 %v, 0
+  br i1 %odd, label %note, label %latch
+
+note:
+  call void @use(ptr %q)
+  br label %latch
+
+latch:
+  %x = zext i8 %v to i16
+  %n.next = add i16 %n, %x
+  %left.next = add i16 %left, -1
+  %end = icmp eq i16 %left.next, 0
+  br i1 %end, label %done, label %loop
+
+done:
+  ret i16 %n.next
+}
