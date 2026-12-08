@@ -154,6 +154,32 @@ It combines with `-mcpu=hd6309`, so bare metal and OS-9 each have four
 libraries: plain, 6309, floating point, and both.  DECB has only the first
 two, and `-mlibc=float` there is an error.
 
+## A small library or a fast one
+
+Each of those libraries is there twice.  One is built for the smallest code
+(`-Oz`).  The other is built with `-Os`: over the C library's own tests on
+the 6809 it takes about 5% fewer cycles, and it is about a tenth larger.
+The `-O` option on the link chooses between them, and the small one is what
+you get when you do not say:
+
+| The link's `-O` | Library |
+|---|---|
+| none, `-O0`, `-Oz` | small |
+| `-O1`, `-O2`, `-O3`, `-Os`, `-Og`, `-Ofast` | fast |
+
+As always with `-O`, the last one on the command line counts.  It is the
+option given to the link that matters, not the ones the objects were
+compiled with, so a program compiled at `-O2` can still take the small
+library:
+
+```sh
+mc6809-clang -O2 -c big.c
+mc6809-clang -Oz big.o -o big.elf
+```
+
+The headers are the same for both, and a library not found among the fast
+ones is taken from the small ones.
+
 A bare-metal program records in its ELF header which processor it needs, so
 `mc6809-run` starts the right simulator without being told.  An OS-9 module
 has nowhere to record that — its language byte says "6809 object" whatever

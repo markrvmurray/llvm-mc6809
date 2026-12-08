@@ -235,7 +235,9 @@ with none larger.
   `-Oz`. The C library's build system spells its size setting `-Oz` for
   clang, and the levels named `Os` were set up with it, so they measured
   the same code as the `Oz` levels beside them. The figures stand, as
-  figures for `-Oz`. The C library in every bundle is built that way too.
+  figures for `-Oz`. The C library in every bundle up to 1.1.0 is built
+  that way too; from this release there is an `-Os` one beside it (see "A
+  fast C library beside the small one").
   `-Os` itself is measured from this release on: on the 6809 it takes 4.8%
   fewer cycles than `-Oz` over the test suite, and makes a C library 9.8%
   larger.
@@ -374,6 +376,21 @@ with none larger.
 * `__os9_grow` is gone; the runtime's `sbrk` entry point is `__os9_sbrk`.
   A picolibc from before this change does not link with this runtime:
   build the two together.
+
+### A fast C library beside the small one
+
+* Every C library in the bundle is there twice: built for the smallest code
+  (`-Oz`), as before, and built with `-Os`. On the 6809 the `-Os` library
+  takes 4.8% fewer cycles over the library's own tests and is 9.8% larger.
+* The link's `-O` option chooses. With none, with `-O0` or with `-Oz` a
+  program gets the small library, as it always has. With any other `-O` it
+  gets the `-Os` one. **A program linked with `-O1`, `-O2`, `-O3`, `-Os` or
+  `-Og` is therefore a little larger than the same link made with 1.1.0**;
+  put `-Oz` last on the link to have the small library with objects
+  compiled any way you like.
+* This is one more thing a `multilib.yaml` rule can match on: clang names
+  the library build a link wants as `-Os` or `-Oz`. A sysroot whose rules
+  name neither works as before.
 
 ### C library on bare metal
 
