@@ -2131,6 +2131,10 @@ void InlineCostCallAnalyzer::updateThreshold(CallBase &Call, Function &Callee) {
     std::optional<int> HintThreshold = Caller->hasOptSize()
                                            ? Params.OptSizeHintThreshold
                                            : Params.HintThreshold;
+    // On some targets a caller built for size takes a hinted callee on the
+    // terms of any other.
+    if (Caller->hasOptSize() && !TTI.inlineHintRaisesThresholdAtOptSize())
+      HintThreshold = std::nullopt;
     if (Callee.hasFnAttribute(Attribute::InlineHint))
       Threshold = MaxIfValid(Threshold, HintThreshold);
 

@@ -462,6 +462,12 @@ public:
   /// \returns A value to be added to the inlining threshold.
   LLVM_ABI unsigned adjustInliningThreshold(const CallBase *CB) const;
 
+  /// \returns True if a callee marked inlinehint is given the larger hint
+  /// threshold in a caller that is optimized for size, as it is in any other
+  /// caller. Where it is not, such a caller inlines a hinted callee on the
+  /// terms of an unhinted one.
+  LLVM_ABI bool inlineHintRaisesThresholdAtOptSize() const;
+
   /// \returns The cost of having an Alloca in the caller if not inlined, to be
   /// added to the threshold
   LLVM_ABI unsigned getCallerAllocaCost(const CallBase *CB,

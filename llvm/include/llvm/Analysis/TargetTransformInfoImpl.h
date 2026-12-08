@@ -103,6 +103,7 @@ public:
   virtual unsigned adjustInliningThreshold(const CallBase *CB) const {
     return 0;
   }
+  virtual bool inlineHintRaisesThresholdAtOptSize() const { return true; }
   virtual unsigned getCallerAllocaCost(const CallBase *CB,
                                        const AllocaInst *AI) const {
     return 0;

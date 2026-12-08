@@ -42,6 +42,13 @@ class MC6809TTIImpl : public BasicTTIImplBase<MC6809TTIImpl> {
 public:
   explicit MC6809TTIImpl(const MC6809TargetMachine *TM, const Function &F) : BaseT(TM, F.getParent()->getDataLayout()), ST(TM->getSubtargetImpl(F)), TLI(ST->getTargetLowering()) {}
 
+  /// `inline` on a small helper is a request for speed, and -Os is a request
+  /// for size that still wants speed where it is cheap. In 64K the second
+  /// wins: a caller built for size inlines a helper marked `inline` when it
+  /// would inline one that is not, and no sooner. Twelve copies of qsort's
+  /// two swap helpers were 1,261 bytes for under 2% of its time.
+  bool inlineHintRaisesThresholdAtOptSize() const override { return false; }
+
   /// With one 16-bit accumulator and two index registers, a loop's register
   /// count is what decides whether it spills into imaginary registers: when
   /// the loop strength reducer's own cost model says its solution is worse
