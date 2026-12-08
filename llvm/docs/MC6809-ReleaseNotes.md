@@ -178,6 +178,16 @@ tag with no section here is not published.
   and filling tests ahead of that (`memmove1` 25% at `-O2`, `memcpy-1` 9%,
   `test-memset` 7-9%). A loop tested at the bottom still steps its pointers
   with an `leax 1,x` before the read where `,x+` would do.
+* **At `-Os`, `inline` no longer overrides the request for size.** A
+  function marked `inline` was inlined at `-Os` almost as freely as at
+  `-O2`, however many callers it had: `qsort`, whose two swap helpers are
+  `static inline` and called from twelve places, was 3,275 bytes against
+  1,935 at `-Oz`. At `-Os` such a function is now inlined when it would be
+  without the word, and no sooner. The `-Os` C library is 3.1% smaller for
+  the same cycles over its tests; a few programs are 1-3% slower (sorting,
+  and writing through `fwrite`). `-O2` and `-Oz` are unchanged. Where one
+  helper matters, `__attribute__((always_inline))` still inlines it at any
+  level.
 
 Measured over every level of the bench against 1.1.0, on the tests whose
 source has not changed since (about 150 a level): on the 6809 the test
@@ -406,7 +416,7 @@ with none larger.
 
 * Every C library in the bundle is there twice: built for the smallest code
   (`-Oz`), as before, and built with `-Os`. On the 6809 the `-Os` library
-  takes 4.8% fewer cycles over the library's own tests and is 9.8% larger.
+  takes 5.6% fewer cycles over the library's own tests and is 4.3% larger.
 * The link's `-O` option chooses. With none, with `-O0` or with `-Oz` a
   program gets the small library, as it always has. With any other `-O` it
   gets the `-Os` one. **A program linked with `-O1`, `-O2`, `-O3`, `-Os` or
