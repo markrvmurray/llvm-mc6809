@@ -264,7 +264,7 @@ done:
 ; CHECK:       loop:
 ; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[Q:%.*]], %next ], [ %a, %entry ]
 ; CHECK:       next:
-; CHECK-NEXT:    [[Q]] = getelementptr i8, ptr [[P]], i16 1
+; CHECK-NEXT:    [[Q]] = getelementptr{{.*}} i8, ptr [[P]], i16 1
 ;
 ; ASM-LABEL: early:
 ; ASM:       .LBB6_1:
@@ -383,7 +383,7 @@ out:
 ; CHECK:       probe:
 ; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[Q:%.*]], %more ], [ %set, %each ]
 ; CHECK:       more:
-; CHECK-NEXT:    [[Q]] = getelementptr i8, ptr [[P]], i16 1
+; CHECK-NEXT:    [[Q]] = getelementptr{{.*}} i8, ptr [[P]], i16 1
 define ptr @spans_small(ptr %s, ptr %set) minsize optsize {
 entry:
   %c0 = load i8, ptr %s, align 1
@@ -420,5 +420,57 @@ found:
 
 out:
   %r = phi ptr [ %s, %entry ], [ %s, %ahead ], [ %at, %more ], [ %at.next, %found ]
+  ret ptr %r
+}
+
+; The pointer is wanted after the loop as it was when last read through,
+; which is one step back from where the read left it: `leax -1,x` on the
+; way out. For the instruction saved each time round that is a good
+; exchange...
+;
+; CHECK-LABEL: define ptr @last(
+; CHECK:       loop:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[START:%.*]], %loop.preheader ], [ [[NEXT:%.*]], %loop ]
+; CHECK-NEXT:    %next = load i8, ptr [[P]]
+define ptr @last(ptr %s) {
+entry:
+  %first = load i8, ptr %s, align 1
+  %empty = icmp eq i8 %first, 0
+  br i1 %empty, label %done, label %loop
+
+loop:
+  %p = phi ptr [ %s, %entry ], [ %q, %loop ]
+  %q = getelementptr inbounds i8, ptr %p, i16 1
+  %next = load i8, ptr %q, align 1
+  %end = icmp eq i8 %next, 0
+  br i1 %end, label %done, label %loop
+
+done:
+  %r = phi ptr [ %s, %entry ], [ %q, %loop ]
+  ret ptr %r
+}
+
+; ...and where size is all that counts it is none.
+;
+; CHECK-LABEL: define ptr @last_small(
+; CHECK:       loop:
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[Q:%.*]], %loop ], [ %s, %loop.preheader ]
+; CHECK-NEXT:    [[Q]] = getelementptr{{.*}} i8, ptr [[P]], i16 1
+; CHECK-NEXT:    %next = load i8, ptr [[Q]]
+define ptr @last_small(ptr %s) minsize optsize {
+entry:
+  %first = load i8, ptr %s, align 1
+  %empty = icmp eq i8 %first, 0
+  br i1 %empty, label %done, label %loop
+
+loop:
+  %p = phi ptr [ %s, %entry ], [ %q, %loop ]
+  %q = getelementptr inbounds i8, ptr %p, i16 1
+  %next = load i8, ptr %q, align 1
+  %end = icmp eq i8 %next, 0
+  br i1 %end, label %done, label %loop
+
+done:
+  %r = phi ptr [ %s, %entry ], [ %q, %loop ]
   ret ptr %r
 }

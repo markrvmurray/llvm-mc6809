@@ -163,6 +163,12 @@ static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT
     if (!StepIn)
       continue;
 
+    // Past the loop the pointer may be wanted as it was before its last
+    // step, and is then stepped back on the way out: an instruction for the
+    // one saved, which where size is all that counts is nothing gained.
+    if (MinSize && any_of(Stepped->users(), [&](const User *U) { return !L.contains(cast<Instruction>(U)); }))
+      continue;
+
     // The start is a step on from where the loop began. A loop tested at
     // the bottom is usually entered past a first read made ahead of it
     // (`if (*p) do ... while (*++p)`): where nothing wants the pointer as it
