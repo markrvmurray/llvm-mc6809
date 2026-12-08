@@ -369,7 +369,12 @@ build_variant() {
   # so; a floating-point library's picolibc.h differs in one line -- the one
   # that decides whether plain printf can format a double -- so it keeps
   # them, and clang puts that directory ahead of the default.
+  #
+  # An -Os library keeps none either.  It is found ahead of the -Oz library
+  # it was built beside, never in place of it, so the headers a compile
+  # sees are that one's.
   case "$subdir" in
+    *Os)     rm -rf "$sysroot/include" ;;
     ""|*fp*) : ;;
     *)       rm -rf "$sysroot/include" ;;
   esac
@@ -381,8 +386,7 @@ build_variant() {
 # -mcpu says so.  Every further variant is another full picolibc build here
 # and another cell to be sure of, so they earn their place one at a time.
 OS9_OPTS="-Dpicocrt=false -Dsemihost=false -Dos-os9=true -Dposix-console=true"
-HD6309_OPTS="-Dc_args=-mcpu=hd6309 -Dcpp_args=-mcpu=hd6309
-             -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309"
+HD6309_LINK_OPTS="-Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309"
 
 # shellcheck disable=SC2086
 build_variant mc6809-unknown-unknown "" cross-clang-mc6809-unknown-elf.txt
@@ -410,28 +414,49 @@ build_variant mc6809-unknown-decb "" cross-clang-mc6809-unknown-decb.txt \
 # keeps its own include directory.
 FP_OPTS="-Dformat-default=double -Dstdio-float=true -Dwant-libm=true"
 
+# The third axis is which way the library leans.  COMMON builds for the
+# smallest code: meson's optimization=s, which for clang is -Oz.  Each
+# library is built again with -Os, which on the 6809 takes about 5% fewer
+# cycles and is about 10% larger, into a directory of its own beside the
+# first: `Os`, `hd6309-Os`, `fp-Os`, `hd6309-fp-Os`.  The link's -O chooses
+# (see write_multilib).  meson has no name for -Os with clang, so such a
+# build is given no optimisation level of meson's and the flag itself, in
+# the same c_args as the processor where there is one.
 for _cpu in "" hd6309; do
   for _fp in "" fp; do
-    [ -z "$_cpu$_fp" ] && continue          # the defaults are built above
-    _dir=$_cpu${_cpu:+${_fp:+-}}$_fp
-    _opts=""
-    [ -n "$_cpu" ] && _opts="$_opts $HD6309_OPTS"
-    [ -n "$_fp" ] && _opts="$_opts $FP_OPTS"
-    # shellcheck disable=SC2086
-    build_variant mc6809-unknown-unknown "$_dir" \
-        cross-clang-mc6809-unknown-elf.txt $_opts
-    # shellcheck disable=SC2086
-    build_variant mc6809-unknown-os9 "$_dir" \
-        cross-clang-mc6809-unknown-os9.txt $OS9_OPTS $_opts
-    # DECB gets the processor variant but not the floating-point one: the
-    # MC6839 ROM is linked into the program there, and 8K of ROM in a program
-    # that has to fit under BASIC is a decision to take deliberately rather
-    # than to ship four ways.
-    if [ -z "$_fp" ]; then
+    for _lean in "" Os; do
+      [ -z "$_cpu$_fp$_lean" ] && continue  # the defaults are built above
+      _dir=
+      for _part in $_cpu $_fp $_lean; do _dir=$_dir${_dir:+-}$_part; done
+      _opts=""
+      [ -n "$_cpu" ] && _opts="$_opts $HD6309_LINK_OPTS"
+      [ -n "$_fp" ] && _opts="$_opts $FP_OPTS"
+      [ -n "$_lean" ] && _opts="$_opts -Doptimization=plain"
+      case "$_lean:$_cpu" in
+        :hd6309)   _cargs="-mcpu=hd6309" ;;
+        Os:)       _cargs="-Os" ;;
+        Os:hd6309) _cargs="['-Os','-mcpu=hd6309']" ;;
+        *)         _cargs= ;;
+      esac
       # shellcheck disable=SC2086
-      build_variant mc6809-unknown-decb "$_dir" \
-          cross-clang-mc6809-unknown-decb.txt $DECB_OPTS $_opts
-    fi
+      build_variant mc6809-unknown-unknown "$_dir" \
+          cross-clang-mc6809-unknown-elf.txt $_opts \
+          ${_cargs:+"-Dc_args=$_cargs" "-Dcpp_args=$_cargs"}
+      # shellcheck disable=SC2086
+      build_variant mc6809-unknown-os9 "$_dir" \
+          cross-clang-mc6809-unknown-os9.txt $OS9_OPTS $_opts \
+          ${_cargs:+"-Dc_args=$_cargs" "-Dcpp_args=$_cargs"}
+      # DECB gets the processor variant but not the floating-point one: the
+      # MC6839 ROM is linked into the program there, and 8K of ROM in a
+      # program that has to fit under BASIC is a decision to take
+      # deliberately rather than to ship four ways.
+      if [ -z "$_fp" ]; then
+        # shellcheck disable=SC2086
+        build_variant mc6809-unknown-decb "$_dir" \
+            cross-clang-mc6809-unknown-decb.txt $DECB_OPTS $_opts \
+            ${_cargs:+"-Dc_args=$_cargs" "-Dcpp_args=$_cargs"}
+      fi
+    done
   done
 done
 
@@ -471,6 +496,27 @@ cat <<'YAML'
   Flags: [-mcpu=mc6809, -mlibc=float]
 - Dir: hd6309-fp
   Flags: [-mcpu=hd6309, -mlibc=float]
+YAML
+fi
+cat <<'YAML'
+# The same libraries built with -Os: faster, and about a tenth larger.  clang
+# names the build a link wants from its -O option: -Os for any optimisation
+# but -Oz, and -Oz for -Oz, for -O0 and when nothing is said.  The rules
+# above name neither, so they always match; one of these matches as well
+# when -Os is wanted, and the later a rule is here the sooner its directory
+# is searched.  So an -Os library is found first, with the small one, and
+# its headers, behind it.
+- Dir: Os
+  Flags: [-mcpu=mc6809, -mlibc=integer, -Os]
+- Dir: hd6309-Os
+  Flags: [-mcpu=hd6309, -mlibc=integer, -Os]
+YAML
+if [ "${2:-}" = fp ]; then
+cat <<'YAML'
+- Dir: fp-Os
+  Flags: [-mcpu=mc6809, -mlibc=float, -Os]
+- Dir: hd6309-fp-Os
+  Flags: [-mcpu=hd6309, -mlibc=float, -Os]
 YAML
 else
 cat <<'YAML'

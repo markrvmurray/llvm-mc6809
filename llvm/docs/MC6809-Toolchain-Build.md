@@ -263,13 +263,18 @@ picolibc/scripts/check-mc6809-toolchain --corpus \
 
 The two targets with a machine to run on get four libraries each — the
 processor and the floating-point question are independent, so the matrix is
-2×2:
+2×2 — and each of the four twice, built for the smallest code (`-Oz`) and
+built with `-Os`:
 
 ```
-lib/clang-runtimes/<triple>/lib/          plain 6809, integer-only
-lib/clang-runtimes/<triple>/hd6309/       HD6309, integer-only
-lib/clang-runtimes/<triple>/fp/           plain 6809, floating point
-lib/clang-runtimes/<triple>/hd6309-fp/    HD6309, floating point
+lib/clang-runtimes/<triple>/lib/           plain 6809, integer-only
+lib/clang-runtimes/<triple>/hd6309/        HD6309, integer-only
+lib/clang-runtimes/<triple>/fp/            plain 6809, floating point
+lib/clang-runtimes/<triple>/hd6309-fp/     HD6309, floating point
+lib/clang-runtimes/<triple>/Os/            the same four, built with -Os
+lib/clang-runtimes/<triple>/hd6309-Os/
+lib/clang-runtimes/<triple>/fp-Os/
+lib/clang-runtimes/<triple>/hd6309-fp-Os/
 ```
 
 DECB has the processor variant but not the floating-point one: there the
@@ -288,6 +293,20 @@ megabyte saying so, while a floating-point one differs in the line of
 has an `Error` rule in place of the floating-point ones, so `-mlibc=float`
 there stops with a message rather than quietly linking the integer library.
 
+The `-Os` libraries are chosen by the link's `-O`, and are laid over the
+others rather than set beside them.  clang names the build a link wants:
+`-Os` for any `-O` but `-Oz` and `-O0`, and `-Oz` otherwise, which is also
+what it names when no `-O` is given.  The rules for the first four
+directories name neither, so one of them always matches; a rule for an `-Os`
+directory matches as well when `-Os` is wanted.  clang uses every directory
+whose rule matches, the last rule in the file first, so the link searches
+`fp-Os/`, then `fp/`, then `lib/`.  That is why an `-Os` directory has no
+headers of its own — the compile sees those of the library behind it, which
+are the same — and why the small library is the default without a rule
+saying so.  meson has no name for `-Os` with clang (its `optimization=s` is
+`-Oz`), so these are configured with `-Doptimization=plain` and the flag in
+`c_args`.
+
 `multilib.yaml` names the directories and the flags that choose them.  **Each
 sysroot with a variant needs its own copy**: clang reads the file from the
 sysroot it picked for the triple, and the file says nothing about which
@@ -300,7 +319,8 @@ naming the triple would match none of them.
 Adding a variant is a build and two lines of YAML — but each one is another
 full picolibc build in the roll and another thing to be sure of, so they
 should earn their place.  The flags a rule can match on are the target, the
-relocation model, `-mcpu=` and whether the link is doing LTO.
+relocation model, `-mcpu=`, `-mlibc=`, whether the link is doing LTO, and
+`-Os` or `-Oz` for the library build its `-O` asks for.
 
 ### Adding a variant
 
@@ -314,9 +334,10 @@ What made this one more than a build is worth knowing before adding the next:
 
 * **A rule can only match on flags clang produces.** `getMultilibFlags` gives
   the target and the relocation model; `getMC6809MultilibFlags` adds `-mcpu`,
-  `-flto`/`-fno-lto` and `-mlibc`.  Nothing clang works out for itself says
-  whether a library can format a double, so the flag has to be asked for
-  outright — hence `-mlibc=`, beside the `-mcrt0=` that picks a start-up.
+  `-flto`/`-fno-lto`, `-mlibc` and `-Os`/`-Oz`.  Nothing clang works out for
+  itself says whether a library can format a double, so the flag has to be
+  asked for outright — hence `-mlibc=`, beside the `-mcrt0=` that picks a
+  start-up.
 * **Headers can differ, and here they do.** clang's multilib mechanism
   switches the library directory; the include path comes from the sysroot.
   `MC6809ToolChain::AddClangSystemIncludeArgs` now puts a selected variant's
@@ -712,9 +733,11 @@ when it cannot find them, and the usage guide names where they come from.
   is a tarball and a checksum (see [Packaging](#packaging)); everything
   beyond that is unbuilt, and on macOS an unsigned binary downloaded from
   elsewhere will need Gatekeeper talked round.
-* **One optimisation level.** Every library is built `-Os`.  An LTO variant
-  would be two lines of YAML and another build — `-flto` is already among the
-  flags a rule can match on — but nobody has measured whether it is worth it.
+* **Two optimisation levels, both for size.** Every library is built with
+  `-Oz` and again with `-Os`; none is built with `-O2`, so a link at `-O2`
+  gets the `-Os` one.  An LTO variant would be two lines of YAML and another
+  build — `-flto` is already among the flags a rule can match on — but nobody
+  has measured whether it is worth it.
 * **The default libraries are integer-only**, and the POSIX extensions, wide
   characters and `%lld` are absent from every variant: `-Dposix-extensions=
   false -Dmb-capable=false -Dio-long-long=false`.  Floating point is the one
