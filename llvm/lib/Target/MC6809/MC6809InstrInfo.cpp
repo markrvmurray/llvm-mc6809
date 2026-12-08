@@ -2333,19 +2333,50 @@ static unsigned stepAccessOpcode(unsigned OrigOpc, int PushWidth, bool Dec) {
     BYTE_VARIANT(STBi)
     // Byte ALU on A
     BYTE_VARIANT(ADDAi)
-    BYTE_VARIANT(ADCAi) BYTE_VARIANT(SUBAi) BYTE_VARIANT(SBCAi) BYTE_VARIANT(ANDAi) BYTE_VARIANT(ORAi) BYTE_VARIANT(EORAi) BYTE_VARIANT(CMPAi) BYTE_VARIANT(BITAi)
-        // Byte ALU on B
-        BYTE_VARIANT(ADDBi) BYTE_VARIANT(ADCBi) BYTE_VARIANT(SUBBi) BYTE_VARIANT(SBCBi) BYTE_VARIANT(ANDBi) BYTE_VARIANT(ORBi) BYTE_VARIANT(EORBi) BYTE_VARIANT(CMPBi) BYTE_VARIANT(BITBi)
-        // HD6309 E/F: loads, stores, add, sub, compare
-        BYTE_VARIANT(LDEi) BYTE_VARIANT(LDFi) BYTE_VARIANT(STEi) BYTE_VARIANT(STFi) BYTE_VARIANT(ADDEi) BYTE_VARIANT(ADDFi) BYTE_VARIANT(SUBEi) BYTE_VARIANT(SUBFi) BYTE_VARIANT(CMPEi) BYTE_VARIANT(CMPFi)
-        // Word loads/stores
-        WORD_VARIANT(LDDi) WORD_VARIANT(STDi)
-        // Word ALU on D
-        WORD_VARIANT(ADDDi) WORD_VARIANT(SUBDi) WORD_VARIANT(CMPDi)
-        // HD6309 W
-        WORD_VARIANT(LDWi) WORD_VARIANT(STWi) WORD_VARIANT(ADDWi) WORD_VARIANT(SUBWi) WORD_VARIANT(CMPWi)
-        // Index-register loads/stores/compares
-        WORD_VARIANT(LDXi) WORD_VARIANT(LDYi) WORD_VARIANT(LDUi) WORD_VARIANT(STXi) WORD_VARIANT(STYi) WORD_VARIANT(STUi) WORD_VARIANT(CMPXi) WORD_VARIANT(CMPYi) WORD_VARIANT(CMPUi) default : return 0;
+    BYTE_VARIANT(ADCAi)
+    BYTE_VARIANT(SUBAi)
+    BYTE_VARIANT(SBCAi)
+    BYTE_VARIANT(ANDAi)
+    BYTE_VARIANT(ORAi)
+    BYTE_VARIANT(EORAi)
+    BYTE_VARIANT(CMPAi)
+    BYTE_VARIANT(BITAi)
+    // Byte ALU on B
+    BYTE_VARIANT(ADDBi)
+    BYTE_VARIANT(ADCBi)
+    BYTE_VARIANT(SUBBi)
+    BYTE_VARIANT(SBCBi)
+    BYTE_VARIANT(ANDBi)
+    BYTE_VARIANT(ORBi)
+    BYTE_VARIANT(EORBi)
+    BYTE_VARIANT(CMPBi)
+    BYTE_VARIANT(BITBi)
+    // HD6309 E/F: loads, stores, add, sub, compare
+    BYTE_VARIANT(LDEi)
+    BYTE_VARIANT(LDFi)
+    BYTE_VARIANT(STEi)
+    BYTE_VARIANT(STFi)
+    BYTE_VARIANT(ADDEi)
+    BYTE_VARIANT(ADDFi)
+    BYTE_VARIANT(SUBEi)
+    BYTE_VARIANT(SUBFi)
+    BYTE_VARIANT(CMPEi)
+    BYTE_VARIANT(CMPFi)
+    // Word loads/stores
+    WORD_VARIANT(LDDi)
+    WORD_VARIANT(STDi)
+    // Word ALU on D
+    WORD_VARIANT(ADDDi)
+    WORD_VARIANT(SUBDi)
+    WORD_VARIANT(CMPDi)
+    // HD6309 W
+    WORD_VARIANT(LDWi)
+    WORD_VARIANT(STWi)
+    WORD_VARIANT(ADDWi)
+    WORD_VARIANT(SUBWi)
+    WORD_VARIANT(CMPWi)
+    // Index-register loads/stores/compares
+    WORD_VARIANT(LDXi) WORD_VARIANT(LDYi) WORD_VARIANT(LDUi) WORD_VARIANT(STXi) WORD_VARIANT(STYi) WORD_VARIANT(STUi) WORD_VARIANT(CMPXi) WORD_VARIANT(CMPYi) WORD_VARIANT(CMPUi) default : return 0;
   }
 #undef BYTE_VARIANT
 #undef WORD_VARIANT
@@ -6512,8 +6543,7 @@ void MC6809InstrInfo::expandLoadImm(MachineIRBuilder &Builder, MachineInstr &MI)
     // 5 bytes, ldy #0;sty <rs 7). D when it is free is no larger and
     // faster. The clears set the flags the load would, and clear C as well,
     // so only where C is not read later.
-    if (RealReg == MC6809::AD && (ValOp.isImm() || ValOp.isCImm()) && (ValOp.isImm() ? ValOp.getImm() : ValOp.getCImm()->getSExtValue()) == 0 &&
-        (Transit ? MF.getFunction().hasOptSize() : stagingSaveNeeded(MI, MC6809::AD))) {
+    if (RealReg == MC6809::AD && (ValOp.isImm() || ValOp.isCImm()) && (ValOp.isImm() ? ValOp.getImm() : ValOp.getCImm()->getSExtValue()) == 0 && (Transit ? MF.getFunction().hasOptSize() : stagingSaveNeeded(MI, MC6809::AD))) {
       MachineBasicBlock &MBB = *MI.getParent();
       const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
       if (!stagingRegReadLater(MBB, std::next(MI.getIterator()), MC6809::C, TRI)) {
@@ -7409,15 +7439,45 @@ static unsigned getStaticStackOpcode(unsigned IdxOpc, bool IsPIC) {
     return IsPIC ? MC6809::BASE##i_o16PC : MC6809::BASE##e;
   switch (IdxOpc) {
     SS(ADDB)
-    SS(ADDA) SS(ADCA) SS(ADCB) SS(SUBA) SS(SUBB) SS(SBCA) SS(SBCB) SS(ANDB) SS(ANDA) SS(ORB) SS(ORA) SS(EORB) SS(EORA) SS(ADDD) SS(SUBD) SS(ADCD) SS(SBCD) SS(ADDW) SS(SUBW) SS(CMPA) SS(CMPB) SS(CMPD)
-        // HD6309 rows reachable from the generic _Sym expanders: E/F byte
-        // arithmetic (the Add/Sub maps carry AE/AF rows), the W compare, the
-        // E/F compares, and the 16-bit logicals (ANDD/ORD/EORD via the
-        // bitwise-16 path or expandIdxImm's AW-through-D cheat).
-        SS(ADDE) SS(ADDF) SS(SUBE) SS(SUBF) SS(ANDD) SS(ORD) SS(EORD) SS(CMPW) SS(CMPE) SS(CMPF)
-        // Index-domain pointer compares (pickCmpO8O16 emits these when the
-        // spilled operand is a pointer/index register).
-        SS(CMPX) SS(CMPY) SS(CMPU) SS(CMPS) default : llvm_unreachable("No static-stack variant for this opcode");
+    SS(ADDA)
+    SS(ADCA)
+    SS(ADCB)
+    SS(SUBA)
+    SS(SUBB)
+    SS(SBCA)
+    SS(SBCB)
+    SS(ANDB)
+    SS(ANDA)
+    SS(ORB)
+    SS(ORA)
+    SS(EORB)
+    SS(EORA)
+    SS(ADDD)
+    SS(SUBD)
+    SS(ADCD)
+    SS(SBCD)
+    SS(ADDW)
+    SS(SUBW)
+    SS(CMPA)
+    SS(CMPB)
+    SS(CMPD)
+    // HD6309 rows reachable from the generic _Sym expanders: E/F byte
+    // arithmetic (the Add/Sub maps carry AE/AF rows), the W compare, the
+    // E/F compares, and the 16-bit logicals (ANDD/ORD/EORD via the
+    // bitwise-16 path or expandIdxImm's AW-through-D cheat).
+    SS(ADDE)
+    SS(ADDF)
+    SS(SUBE)
+    SS(SUBF)
+    SS(ANDD)
+    SS(ORD)
+    SS(EORD)
+    SS(CMPW)
+    SS(CMPE)
+    SS(CMPF)
+    // Index-domain pointer compares (pickCmpO8O16 emits these when the
+    // spilled operand is a pointer/index register).
+    SS(CMPX) SS(CMPY) SS(CMPU) SS(CMPS) default : llvm_unreachable("No static-stack variant for this opcode");
   }
 #undef SS
 }
@@ -7448,10 +7508,55 @@ unsigned MC6809InstrInfo::getStaticStackDirectPageOpcode(unsigned ExtOpc) const 
   switch (ExtOpc) {
     // Loads / stores (getSymLoadOpcode / getSymStoreOpcode E columns).
     DP(LDA)
-    DP(LDB) DP(LDD) DP(LDE) DP(LDF) DP(LDW) DP(LDX) DP(LDY) DP(LDU) DP(LDQ) DP(STA) DP(STB) DP(STD) DP(STE) DP(STF) DP(STW) DP(STX) DP(STY) DP(STU) DP(STQ)
-        // Arithmetic / logical / compare (getStaticStackOpcode BASE##e forms).
-        DP(ADDA) DP(ADDB) DP(ADDD) DP(ADDE) DP(ADDF) DP(ADDW) DP(ADCA) DP(ADCB) DP(ADCD) DP(SUBA) DP(SUBB) DP(SUBD) DP(SUBE) DP(SUBF) DP(SUBW) DP(SBCA) DP(SBCB) DP(SBCD) DP(ANDA) DP(ANDB) DP(ANDD) DP(ORA) DP(ORB) DP(ORD) DP(EORA) DP(EORB) DP(EORD) DP(CMPA)
-            DP(CMPB) DP(CMPD) DP(CMPE) DP(CMPF) DP(CMPW) DP(CMPX) DP(CMPY) DP(CMPU) DP(CMPS) default : return 0;
+    DP(LDB)
+    DP(LDD)
+    DP(LDE)
+    DP(LDF)
+    DP(LDW)
+    DP(LDX)
+    DP(LDY)
+    DP(LDU)
+    DP(LDQ)
+    DP(STA)
+    DP(STB)
+    DP(STD)
+    DP(STE)
+    DP(STF)
+    DP(STW)
+    DP(STX)
+    DP(STY)
+    DP(STU)
+    DP(STQ)
+    // Arithmetic / logical / compare (getStaticStackOpcode BASE##e forms).
+    DP(ADDA)
+    DP(ADDB)
+    DP(ADDD)
+    DP(ADDE)
+    DP(ADDF)
+    DP(ADDW)
+    DP(ADCA)
+    DP(ADCB)
+    DP(ADCD)
+    DP(SUBA)
+    DP(SUBB)
+    DP(SUBD)
+    DP(SUBE)
+    DP(SUBF)
+    DP(SUBW)
+    DP(SBCA)
+    DP(SBCB)
+    DP(SBCD)
+    DP(ANDA)
+    DP(ANDB)
+    DP(ANDD)
+    DP(ORA)
+    DP(ORB)
+    DP(ORD)
+    DP(EORA)
+    DP(EORB)
+    DP(EORD)
+    DP(CMPA)
+    DP(CMPB) DP(CMPD) DP(CMPE) DP(CMPF) DP(CMPW) DP(CMPX) DP(CMPY) DP(CMPU) DP(CMPS) default : return 0;
   }
 #undef DP
 }
@@ -8778,9 +8883,7 @@ bool MC6809InstrInfo::verifyInstruction(const MachineInstr &MI, StringRef &ErrIn
   // rebuilt that way can lose the condition-code defs its expansion
   // performs, and liveness would carry the flags straight across it.
   const MCInstrDesc &Desc = MI.getDesc();
-  auto HasImplicit = [&](MCPhysReg Reg, bool IsDef) {
-    return any_of(MI.implicit_operands(), [&](const MachineOperand &MO) { return MO.isReg() && MO.isDef() == IsDef && MO.getReg() == Reg; });
-  };
+  auto HasImplicit = [&](MCPhysReg Reg, bool IsDef) { return any_of(MI.implicit_operands(), [&](const MachineOperand &MO) { return MO.isReg() && MO.isDef() == IsDef && MO.getReg() == Reg; }); };
   for (MCPhysReg Reg : Desc.implicit_defs())
     if (!HasImplicit(Reg, true)) {
       ErrInfo = "missing an implicit def its description declares (an instruction rebuilt by setDesc?)";

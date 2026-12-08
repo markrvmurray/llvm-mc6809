@@ -3392,7 +3392,6 @@ skip_globalvalue_fold:
         DebugLoc DL = MI.getDebugLoc();
         bool IsSub = (MI.getOpcode() == TargetOpcode::G_SUB);
 
-
         // Constrain the original INDEX-bank operands to INDEX16 register class.
         RBI.constrainGenericRegister(Src1, MC6809::INDEX16RegClass, *MRI);
         RBI.constrainGenericRegister(Src2, MC6809::INDEX16RegClass, *MRI);

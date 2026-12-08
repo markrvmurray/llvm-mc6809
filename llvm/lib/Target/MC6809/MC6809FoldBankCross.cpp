@@ -184,8 +184,7 @@ static constexpr unsigned KeepOpcode = ~0u;
 // where it is, and the copy and an index register saved round the function
 // are paid for nothing (`memrchr` on the 6309: its count in W, beside the
 // byte in B).
-static unsigned indexSibling(const MachineInstr &MI, unsigned OpIdx, const MachineRegisterInfo &MRI, SmallVectorImpl<Register> &Linked, bool &Rebuild,
-                             const MachineLoopInfo *MLI, const SmallPtrSetImpl<const MachineLoop *> *ShortLoops) {
+static unsigned indexSibling(const MachineInstr &MI, unsigned OpIdx, const MachineRegisterInfo &MRI, SmallVectorImpl<Register> &Linked, bool &Rebuild, const MachineLoopInfo *MLI, const SmallPtrSetImpl<const MachineLoop *> *ShortLoops) {
   Rebuild = false;
   unsigned Opc = MI.getOpcode();
   switch (Opc) {
@@ -198,9 +197,7 @@ static unsigned indexSibling(const MachineInstr &MI, unsigned OpIdx, const Machi
     auto Within = [](const MachineLoop *A, const MachineLoop *B) { return A && A != B && (!B || B->contains(A)); };
     auto LoopOf = [&](const MachineBasicBlock *MBB) { return MLI ? MLI->getLoopFor(MBB) : nullptr; };
     const MachineLoop *PhiLoop = LoopOf(MI.getParent());
-    auto Crosses = [&](const MachineLoop *Inner, const MachineLoop *Outer) {
-      return EnablePromoteAcrossLoopEdge && Within(Inner, Outer) && ShortLoops && ShortLoops->count(Inner);
-    };
+    auto Crosses = [&](const MachineLoop *Inner, const MachineLoop *Outer) { return EnablePromoteAcrossLoopEdge && Within(Inner, Outer) && ShortLoops && ShortLoops->count(Inner); };
     if (OpIdx == 0) {
       for (unsigned I = 1; I < MI.getNumOperands(); I += 2)
         if (!Crosses(PhiLoop, LoopOf(MI.getOperand(I + 1).getMBB())))
@@ -541,8 +538,7 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
     DenseSet<Register> IndexRoots, CandRoots, InRegion;
     if (Loop && Budget > IndexRegs)
       for (Register R : IndexVals)
-        if (none_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return Loop->contains(U.getParent()); }) &&
-            any_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return InSiblingLoop(U, Loop); }) &&
+        if (none_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return Loop->contains(U.getParent()); }) && any_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return InSiblingLoop(U, Loop); }) &&
             LiveInto(R, Loop->getHeader())) {
           if (Cand.count(R)) {
             InRegion.insert(R);

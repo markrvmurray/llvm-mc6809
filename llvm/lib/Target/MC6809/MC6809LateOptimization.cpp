@@ -476,12 +476,9 @@ bool MC6809LateOptimization::foldMemoryRMW(MachineBasicBlock &MBB) const {
       unsigned Idx, Dir, Ext;
     };
     static const Forms Table[] = {
-        {Op::And, MC6809::AIMii_o0, MC6809::AIMid, MC6809::AIMie}, {Op::Or, MC6809::OIMii_o0, MC6809::OIMid, MC6809::OIMie},
-        {Op::Eor, MC6809::EIMii_o0, MC6809::EIMid, MC6809::EIMie}, {Op::Inc, MC6809::INCi_o0, MC6809::INCd, MC6809::INCe},
-        {Op::Dec, MC6809::DECi_o0, MC6809::DECd, MC6809::DECe},    {Op::Rol, MC6809::ROLi_o0, MC6809::ROLd, MC6809::ROLe},
-        {Op::Ror, MC6809::RORi_o0, MC6809::RORd, MC6809::RORe},    {Op::Asl, MC6809::ASLi_o0, MC6809::ASLd, MC6809::ASLe},
-        {Op::Asr, MC6809::ASRi_o0, MC6809::ASRd, MC6809::ASRe},    {Op::Lsr, MC6809::LSRi_o0, MC6809::LSRd, MC6809::LSRe},
-        {Op::Neg, MC6809::NEGi_o0, MC6809::NEGd, MC6809::NEGe},    {Op::Com, MC6809::COMi_o0, MC6809::COMd, MC6809::COMe},
+        {Op::And, MC6809::AIMii_o0, MC6809::AIMid, MC6809::AIMie}, {Op::Or, MC6809::OIMii_o0, MC6809::OIMid, MC6809::OIMie}, {Op::Eor, MC6809::EIMii_o0, MC6809::EIMid, MC6809::EIMie}, {Op::Inc, MC6809::INCi_o0, MC6809::INCd, MC6809::INCe},
+        {Op::Dec, MC6809::DECi_o0, MC6809::DECd, MC6809::DECe},    {Op::Rol, MC6809::ROLi_o0, MC6809::ROLd, MC6809::ROLe},   {Op::Ror, MC6809::RORi_o0, MC6809::RORd, MC6809::RORe},    {Op::Asl, MC6809::ASLi_o0, MC6809::ASLd, MC6809::ASLe},
+        {Op::Asr, MC6809::ASRi_o0, MC6809::ASRd, MC6809::ASRe},    {Op::Lsr, MC6809::LSRi_o0, MC6809::LSRd, MC6809::LSRe},   {Op::Neg, MC6809::NEGi_o0, MC6809::NEGd, MC6809::NEGe},    {Op::Com, MC6809::COMi_o0, MC6809::COMd, MC6809::COMe},
     };
     const Forms *F = nullptr;
     for (const Forms &Each : Table)
@@ -999,7 +996,6 @@ static bool flagDeadAfter(MachineBasicBlock &MBB, MachineInstr &MI, Register F, 
 static Register constantLoadReg(const MachineInstr &MI);
 static bool accumulatorDeadAfter(const MachineBasicBlock &MBB, MachineBasicBlock::const_iterator From, const TargetRegisterInfo &TRI, bool TrustLiveOuts = false);
 
-
 // A 16-bit test of a byte that was widened with a zero:
 //
 //     andb #2 ; clra ; cmpd #0 ; bne
@@ -1048,22 +1044,53 @@ static Register zeroTestReg(const MachineInstr &MI) {
   Register R;
   bool IsTst = false;
   switch (MI.getOpcode()) {
-  case MC6809::TSTAa: R = MC6809::AA, IsTst = true; break;
-  case MC6809::TSTBa: R = MC6809::AB, IsTst = true; break;
-  case MC6809::TSTDa: R = MC6809::AD, IsTst = true; break;
-  case MC6809::TSTEa: R = MC6809::AE, IsTst = true; break;
-  case MC6809::TSTFa: R = MC6809::AF, IsTst = true; break;
-  case MC6809::TSTWa: R = MC6809::AW, IsTst = true; break;
-  case MC6809::CMPAi8: R = MC6809::AA; break;
-  case MC6809::CMPBi8: R = MC6809::AB; break;
-  case MC6809::CMPEi8: R = MC6809::AE; break;
-  case MC6809::CMPFi8: R = MC6809::AF; break;
-  case MC6809::CMPDi16: R = MC6809::AD; break;
-  case MC6809::CMPWi16: R = MC6809::AW; break;
-  case MC6809::CMPXi16: R = MC6809::IX; break;
-  case MC6809::CMPYi16: R = MC6809::IY; break;
-  case MC6809::CMPUi16: R = MC6809::SU; break;
-  default: return Register();
+  case MC6809::TSTAa:
+    R = MC6809::AA, IsTst = true;
+    break;
+  case MC6809::TSTBa:
+    R = MC6809::AB, IsTst = true;
+    break;
+  case MC6809::TSTDa:
+    R = MC6809::AD, IsTst = true;
+    break;
+  case MC6809::TSTEa:
+    R = MC6809::AE, IsTst = true;
+    break;
+  case MC6809::TSTFa:
+    R = MC6809::AF, IsTst = true;
+    break;
+  case MC6809::TSTWa:
+    R = MC6809::AW, IsTst = true;
+    break;
+  case MC6809::CMPAi8:
+    R = MC6809::AA;
+    break;
+  case MC6809::CMPBi8:
+    R = MC6809::AB;
+    break;
+  case MC6809::CMPEi8:
+    R = MC6809::AE;
+    break;
+  case MC6809::CMPFi8:
+    R = MC6809::AF;
+    break;
+  case MC6809::CMPDi16:
+    R = MC6809::AD;
+    break;
+  case MC6809::CMPWi16:
+    R = MC6809::AW;
+    break;
+  case MC6809::CMPXi16:
+    R = MC6809::IX;
+    break;
+  case MC6809::CMPYi16:
+    R = MC6809::IY;
+    break;
+  case MC6809::CMPUi16:
+    R = MC6809::SU;
+    break;
+  default:
+    return Register();
   }
   if (!IsTst && (!MI.getOperand(0).isImm() || MI.getOperand(0).getImm() != 0))
     return Register();
@@ -1096,8 +1123,7 @@ bool MC6809LateOptimization::sinkStepToTest(MachineBasicBlock &MBB) const {
         Step = &P;
         break;
       }
-      if (P.isCall() || P.isInlineAsm() || P.readsRegister(R, &TRI) || P.readsRegister(MC6809::NZ, &TRI) ||
-          P.readsRegister(MC6809::N, &TRI) || P.readsRegister(MC6809::Z, &TRI) || P.readsRegister(MC6809::V, &TRI) || P.readsRegister(MC6809::C, &TRI) ||
+      if (P.isCall() || P.isInlineAsm() || P.readsRegister(R, &TRI) || P.readsRegister(MC6809::NZ, &TRI) || P.readsRegister(MC6809::N, &TRI) || P.readsRegister(MC6809::Z, &TRI) || P.readsRegister(MC6809::V, &TRI) || P.readsRegister(MC6809::C, &TRI) ||
           P.readsRegister(MC6809::CC, &TRI))
         break;
       Between = true;
@@ -1106,10 +1132,8 @@ bool MC6809LateOptimization::sinkStepToTest(MachineBasicBlock &MBB) const {
       continue;
     // A register step: no memory, no flag read (ROLA's carry would then be
     // a different one), and only constants besides registers.
-    if (Step->mayLoadOrStore() || Step->isCall() || Step->isInlineAsm() || Step->isTerminator() || Step->isPseudo() ||
-        any_of(Step->operands(), [](const MachineOperand &MO) {
-          return MO.isReg() ? MO.isUse() && (MO.getReg() == MC6809::NZ || MO.getReg() == MC6809::N || MO.getReg() == MC6809::Z || MO.getReg() == MC6809::V || MO.getReg() == MC6809::C || MO.getReg() == MC6809::CC)
-                            : !MO.isImm();
+    if (Step->mayLoadOrStore() || Step->isCall() || Step->isInlineAsm() || Step->isTerminator() || Step->isPseudo() || any_of(Step->operands(), [](const MachineOperand &MO) {
+          return MO.isReg() ? MO.isUse() && (MO.getReg() == MC6809::NZ || MO.getReg() == MC6809::N || MO.getReg() == MC6809::Z || MO.getReg() == MC6809::V || MO.getReg() == MC6809::C || MO.getReg() == MC6809::CC) : !MO.isImm();
         }))
       continue;
     // It reads and writes nothing but the register and the flags.
@@ -1595,8 +1619,8 @@ bool MC6809LateOptimization::shortenCompareZero(MachineBasicBlock &MBB) const {
       Changed = true;
       continue;
     }
-    unsigned Tst = 0;  // the TST of the same register, if there is one
-    unsigned Lea = 0;  // the LEA of the register onto itself
+    unsigned Tst = 0; // the TST of the same register, if there is one
+    unsigned Lea = 0; // the LEA of the register onto itself
     Register Reg;
     switch (MI.getOpcode()) {
     case MC6809::CMPAi8:
@@ -1749,8 +1773,8 @@ static Register storeO0ValueReg(unsigned StoreOpc) {
 static unsigned indexedStoreOpcode(Register ValueReg, IdxSuf Suf) {
   if (Suf == IdxSuf::None)
     return 0;
-#define ROW(R) {MC6809::R##i_o5, MC6809::R##i_o8, MC6809::R##i_o16, MC6809::R##i_oA, MC6809::R##i_oB, MC6809::R##i_oD, MC6809::R##i_oE, MC6809::R##i_oF, MC6809::R##i_oW}
-  static const unsigned StoreTab[6][9] = {ROW(STA), ROW(STB), ROW(STD), ROW(STX), ROW(STY), ROW(STU)};
+#define ROW(R) MC6809::R##i_o5, MC6809::R##i_o8, MC6809::R##i_o16, MC6809::R##i_oA, MC6809::R##i_oB, MC6809::R##i_oD, MC6809::R##i_oE, MC6809::R##i_oF, MC6809::R##i_oW
+  static const unsigned StoreTab[6][9] = {{ROW(STA)}, {ROW(STB)}, {ROW(STD)}, {ROW(STX)}, {ROW(STY)}, {ROW(STU)}};
 #undef ROW
   static const Register Rows[6] = {MC6809::AA, MC6809::AB, MC6809::AD, MC6809::IX, MC6809::IY, MC6809::SU};
   for (int Row = 0; Row < 6; ++Row)
@@ -1851,7 +1875,7 @@ struct BytePairOp {
 // One byte operand, and the word two of them make.
 struct ByteOperand {
   enum Kind { None, Idx, Dir, Imm } K = None;
-  Register Base; // Idx: the index register. Dir: the direct-page register.
+  Register Base;   // Idx: the index register. Dir: the direct-page register.
   int64_t Val = 0; // Idx: the offset. Imm: the value.
   bool Kill = false;
 };
@@ -2245,7 +2269,8 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
             if (!W.Reg.isValid() || !W.IsImaginary || E.first.Offset != 0 || W.Reg == MC6809::AD || !Transferable(W.Reg) || !TRI.isSuperRegister(Slot, Whole) || !TRI.isSuperRegister(FirstSlot, Whole))
               continue;
             // Each byte into D's byte at the same position.
-            if (MC6809InstrInfo::getSubRegByteOffset(TRI, Whole, Slot) != MC6809InstrInfo::getSubRegByteOffset(TRI, MC6809::AD, LoadReg) || MC6809InstrInfo::getSubRegByteOffset(TRI, Whole, FirstSlot) != MC6809InstrInfo::getSubRegByteOffset(TRI, MC6809::AD, FirstReg))
+            if (MC6809InstrInfo::getSubRegByteOffset(TRI, Whole, Slot) != MC6809InstrInfo::getSubRegByteOffset(TRI, MC6809::AD, LoadReg) ||
+                MC6809InstrInfo::getSubRegByteOffset(TRI, Whole, FirstSlot) != MC6809InstrInfo::getSubRegByteOffset(TRI, MC6809::AD, FirstReg))
               continue;
             if (!StoreFeedsOnly(W, Whole, *First, MI))
               continue;
@@ -2579,11 +2604,20 @@ bool MC6809LateOptimization::constantResultInPlace(MachineFunction &MF) const {
     Register R = TfrIt->getOperand(0).getReg();
     unsigned LoadOpc;
     switch (R) {
-    case MC6809::IX: LoadOpc = MC6809::LDXi16; break;
-    case MC6809::IY: LoadOpc = MC6809::LDYi16; break;
-    case MC6809::SU: LoadOpc = MC6809::LDUi16; break;
-    case MC6809::AW: LoadOpc = MC6809::LDWi16; break;
-    default: continue;
+    case MC6809::IX:
+      LoadOpc = MC6809::LDXi16;
+      break;
+    case MC6809::IY:
+      LoadOpc = MC6809::LDYi16;
+      break;
+    case MC6809::SU:
+      LoadOpc = MC6809::LDUi16;
+      break;
+    case MC6809::AW:
+      LoadOpc = MC6809::LDWi16;
+      break;
+    default:
+      continue;
     }
     // D and the flags dead after the transfer.
     LivePhysRegs Live(TRI);
@@ -2632,9 +2666,8 @@ bool MC6809LateOptimization::constantResultInPlace(MachineFunction &MF) const {
         }
         // Between the loads and the end: nothing that reads or writes D or
         // the result register, reads the flags, or calls.
-        if (MI.isCall() || MI.isInlineAsm() || any_of(MI.operands(), [&](const MachineOperand &MO) {
-              return MO.isRegMask() || (MO.isReg() && MO.getReg() && (TRI.regsOverlap(MO.getReg(), MC6809::AD) || TRI.regsOverlap(MO.getReg(), R) || (MO.isUse() && IsFlag(MO.getReg()))));
-            }))
+        if (MI.isCall() || MI.isInlineAsm() ||
+            any_of(MI.operands(), [&](const MachineOperand &MO) { return MO.isRegMask() || (MO.isReg() && MO.getReg() && (TRI.regsOverlap(MO.getReg(), MC6809::AD) || TRI.regsOverlap(MO.getReg(), R) || (MO.isUse() && IsFlag(MO.getReg())))); }))
           OK = false;
       }
       if (!OK || !Hi || !Lo) {
@@ -2669,7 +2702,6 @@ bool MC6809LateOptimization::constantResultInPlace(MachineFunction &MF) const {
   }
   return Changed;
 }
-
 
 // The followed registers MI writes, as a mask. An index register is written
 // by anything that defines it. An accumulator byte needs more care, because

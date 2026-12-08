@@ -970,8 +970,7 @@ public:
       // temporary symbol standing for it, which the PC-relative fixup then
       // measures from like any other target.  That also keeps it out of the
       // 8-bit form, which takes only a resolved offset.
-      if (getSTI().getFeatureBits()[MC6809::Feature6809] && getLexer().is(AsmToken::Identifier) &&
-          getLexer().getTok().getString().equals_insensitive("pcr")) {
+      if (getSTI().getFeatureBits()[MC6809::Feature6809] && getLexer().is(AsmToken::Identifier) && getLexer().getTok().getString().equals_insensitive("pcr")) {
         SMLoc S = getLexer().getLoc();
         SMLoc E = getLexer().getTok().getEndLoc();
         auto *Offset = Operands.empty() ? nullptr : static_cast<MC6809Operand *>(Operands.back().get());

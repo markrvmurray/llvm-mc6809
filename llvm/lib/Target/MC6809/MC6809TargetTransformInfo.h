@@ -86,8 +86,7 @@ public:
   bool isLSRFormulaCostLess(const TTI::LSRCost &C1, const TTI::LSRCost &C2) const override {
     if (!MC6809LSRCostModel || !MC6809LSRFormulaRegsFirst)
       return isLSRCostLess(C1, C2);
-    return std::make_tuple(C1.NumRegs, C1.AddRecCost, C1.NumBaseAdds, C1.NumIVMuls, C1.ScaleCost, C1.ImmCost, C1.SetupCost) <
-           std::make_tuple(C2.NumRegs, C2.AddRecCost, C2.NumBaseAdds, C2.NumIVMuls, C2.ScaleCost, C2.ImmCost, C2.SetupCost);
+    return std::make_tuple(C1.NumRegs, C1.AddRecCost, C1.NumBaseAdds, C1.NumIVMuls, C1.ScaleCost, C1.ImmCost, C1.SetupCost) < std::make_tuple(C2.NumRegs, C2.AddRecCost, C2.NumBaseAdds, C2.NumIVMuls, C2.ScaleCost, C2.ImmCost, C2.SetupCost);
   }
 
   /// There are no vector registers. Saying so stops the SLP and loop

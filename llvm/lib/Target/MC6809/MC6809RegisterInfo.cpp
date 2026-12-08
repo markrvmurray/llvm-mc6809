@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "MC6809RegisterInfo.h"
-#include "llvm/Support/CommandLine.h"
 #include "MC6809FrameLowering.h"
 #include "MC6809InstrInfo.h"
 #include "MC6809MachineFunctionInfo.h"
@@ -32,6 +31,7 @@
 #include "llvm/CodeGen/VirtRegMap.h"
 #include "llvm/IR/CallingConv.h"
 #include "llvm/MC/MCRegisterInfo.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <algorithm>
 
@@ -411,8 +411,7 @@ bool MC6809RegisterInfo::getRegAllocationHints(Register VirtReg, ArrayRef<MCPhys
   // A piece split off a bound is still one: read the mark on the original.
   Register Original = VRM ? VRM->getOriginal(VirtReg) : Register(VirtReg);
   if (CompareBoundsToDP && MF.getTarget().getOptLevel() != CodeGenOptLevel::None && MC6809::ACC16RegClass.hasSubClassEq(MRI.getRegClass(VirtReg)) &&
-      (MRI.getRegAllocationHint(VirtReg).first == MC6809RI::CompareBound || MRI.getRegAllocationHint(Original).first == MC6809RI::CompareBound) &&
-      MC6809RI::onlyComparedInPlace(VirtReg, MRI))
+      (MRI.getRegAllocationHint(VirtReg).first == MC6809RI::CompareBound || MRI.getRegAllocationHint(Original).first == MC6809RI::CompareBound) && MC6809RI::onlyComparedInPlace(VirtReg, MRI))
     for (MCPhysReg R : Order)
       if (MC6809::Imag16RegClass.contains(R))
         RegScores[R] += MC6809InstrCost(1, 1);

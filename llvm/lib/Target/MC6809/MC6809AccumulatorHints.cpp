@@ -96,8 +96,7 @@ static bool markCompareBounds(MachineRegisterInfo &MRI, const MachineLoopInfo &M
   bool Changed = false;
   for (unsigned I = 0, E = MRI.getNumVirtRegs(); I != E; ++I) {
     Register Reg = Register::index2VirtReg(I);
-    if (MRI.reg_nodbg_empty(Reg) || !MC6809::ACC16RegClass.hasSubClassEq(MRI.getRegClass(Reg)) || MRI.getRegAllocationHint(Reg).first ||
-        MRI.getRegAllocationHint(Reg).second || !MC6809RI::onlyComparedInPlace(Reg, MRI))
+    if (MRI.reg_nodbg_empty(Reg) || !MC6809::ACC16RegClass.hasSubClassEq(MRI.getRegClass(Reg)) || MRI.getRegAllocationHint(Reg).first || MRI.getRegAllocationHint(Reg).second || !MC6809RI::onlyComparedInPlace(Reg, MRI))
       continue;
     const MachineInstr *Def = MRI.getUniqueVRegDef(Reg);
     if (!Def)

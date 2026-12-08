@@ -470,7 +470,7 @@ std::vector<EntryGraph> MC6809DirectPageAlloc::buildEntryGraphs(Module &M, SCCGr
             const auto *CB = dyn_cast<CallBase>(&I);
             const Function *Callee = CB ? CB->getCalledFunction() : nullptr;
             if (!Callee || Callee->isIntrinsic())
-            continue;
+              continue;
             float Freq = getFreq(BFI, BB);
             if (is_contained(Component->Funcs, Callee)) {
               LLVM_DEBUG(dbgs() << "      Recursively calls " << Callee->getName() << " " << Freq << '\n');
@@ -563,9 +563,7 @@ bool MC6809DirectPageAlloc::assignDP(SCCGraph &SCCGraph, EntryGraph &EG) {
 
 // How often a block runs for each time its function is entered: a static
 // estimate from the shape of the code.
-static float getFreq(const BlockFrequencyInfo &BFI, const BasicBlock &BB) {
-  return (float)BFI.getBlockFreq(&BB).getFrequency() / (float)BFI.getEntryFreq().getFrequency();
-}
+static float getFreq(const BlockFrequencyInfo &BFI, const BasicBlock &BB) { return (float)BFI.getBlockFreq(&BB).getFrequency() / (float)BFI.getEntryFreq().getFrequency(); }
 
 char MC6809DirectPageAlloc::ID = 0;
 

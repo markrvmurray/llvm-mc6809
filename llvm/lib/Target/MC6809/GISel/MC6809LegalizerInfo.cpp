@@ -1594,8 +1594,7 @@ bool MC6809LegalizerInfo::legalizeUMulH16(LegalizerHelper &Helper, MachineRegist
   return true;
 }
 
-static cl::opt<unsigned> ReciprocalDivides("mc6809-reciprocal-divides", cl::Hidden, cl::init(4),
-                                           cl::desc("On the 6809, how many 16-bit divides or remainders by a constant a function may do by the reciprocal; the rest stay calls"));
+static cl::opt<unsigned> ReciprocalDivides("mc6809-reciprocal-divides", cl::Hidden, cl::init(4), cl::desc("On the 6809, how many 16-bit divides or remainders by a constant a function may do by the reciprocal; the rest stay calls"));
 
 // Whether MI is a divide or remainder of 16 bits or fewer by a constant: one
 // the reciprocal could take.
