@@ -385,10 +385,32 @@ with none larger.
   declared in a loop, or in a block with more of the function after it. Both
   processors; 1.1.0 has no rule for them either. Each is now a copy of S,
   kept in the frame across a call (`sts 4,u` ... `lds 4,u`), so an array
-  made anew each time round a loop lies in the same place every time. This
-  is for bare-metal programs: OS-9 still refuses a variable-length array
-  and `alloca`, as it did, because both need a frame pointer and U is
-  taken.
+  made anew each time round a loop lies in the same place every time.
+
+* **Variable-length arrays and `alloca` on OS-9.** Both move the stack
+  pointer by an amount known only when the program runs, so the function
+  needs a frame pointer to find its locals with. On bare metal that is U.
+  On OS-9 U is the base of the process's data, and the compiler stopped
+  with "OS-9 MC6809 does not support a taken frame address or
+  variable-sized objects". The frame pointer on OS-9 is now Y
+  (`pshs y` / `tfr s,y` ... `tfr y,s` / `puls y,pc`), and
+  `-fno-omit-frame-pointer`, which OS-9 ignored, gives every function one.
+
+  A function with a frame pointer on OS-9 has X as its only index register,
+  and pays for it: pointers live in D or in the direct page and take turns
+  in X (`ldx <__rs1` ... `ldd ,x++` ... `stx <__rs1`), a pointer stored
+  through a pointer goes by way of D, and a call through a pointer whose
+  first argument is a pointer goes through a slot in the frame
+  (`jsr [2,y]`).
+  Functions without one are compiled exactly as before. picolibc built with
+  `-fno-omit-frame-pointer` is 17% larger on OS-9 at `-Os` (147,329 bytes of
+  code to 172,241) and 18% on the 6309 (142,590 to 168,648); built that way
+  every one of its tests that still fits passes under NitrOS-9, on both
+  processors and with floating point.
+  Two things are refused in such a function, each with a message that says
+  why: inline assembly that uses Y, and an operation that reads through two
+  pointers at once and has no form that takes one of them in D (none was
+  met in the C library).
 
 ### Direct-page allocation
 

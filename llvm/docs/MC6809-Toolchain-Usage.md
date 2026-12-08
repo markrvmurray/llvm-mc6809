@@ -589,12 +589,16 @@ the guard is more than 15 bytes into the frame.
   [Floating point](#floating-point) above.  The others do not; if you need
   one, build picolibc with the option that provides it and link against that
   sysroot.
-* **No variable-length arrays or `alloca` on OS-9.** Either moves the stack
-  pointer by an amount known only when the program runs, so the function
-  needs a second register to find its frame with, and U, which is that
-  register on bare metal, holds the base of an OS-9 process's data.  The
-  compiler stops with "OS-9 MC6809 does not support a taken frame address or
-  variable-sized objects".  Bare-metal programs have both.
+* **A frame pointer costs an index register on OS-9.** A variable-length
+  array or `alloca` moves the stack pointer by an amount known only when the
+  program runs, so the function needs a second register to find its frame
+  with.  On bare metal that is U.  On OS-9 U holds the base of the process's
+  data, so it is Y, and the function is left with X as its one index
+  register: its pointers live in D or the direct page and take turns in X.
+  It works, and it is larger and slower than the same function without.
+  `-fno-omit-frame-pointer` does this to every function (the C library grows
+  by about a sixth), so on OS-9 keep it for the files you are debugging.
+  Inline assembly that uses Y is refused in such a function.
 * **Position-independent by default.** Code is PC-relative, which is what OS-9
   modules need; `-fno-pie` gives absolute addressing for a ROM at a fixed
   address.
