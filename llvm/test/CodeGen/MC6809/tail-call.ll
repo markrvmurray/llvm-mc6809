@@ -158,6 +158,20 @@ define i16 @selected_byte(ptr %p, i8 %a, i8 %b, i16 %c) {
   ret i16 %r
 }
 
+; An argument of the function's own that the jump hands over in a register
+; is read from the stack where the jump is made. Read on entry, it would
+; have to be kept in U over the call before.
+; CHECK-LABEL: word_after_call:
+; CHECK-NOT:   pshs
+; CHECK:       lbsr g1
+; CHECK-NEXT:  ldx 2,s
+; CHECK-NEXT:  lbra g1
+define i16 @word_after_call(i16 %a, i8 %b, i16 %c) {
+  %x = call i16 @g1(i16 %a)
+  %r = tail call i16 @g1(i16 %c)
+  ret i16 %r
+}
+
 ; --- Ordinary calls ---
 
 ; The second argument would have to be stored over the caller's own.

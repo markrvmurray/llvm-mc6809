@@ -34,6 +34,11 @@
 // selection turns into a call, so this cannot nest one call's setup in
 // another's.
 //
+// A jump in tail position has no frame and no stack stores, but the same
+// holds of it: `f(v >> 16); return f(v);` loaded both halves of v on entry
+// and kept the second in U over the first call, where it can be read from
+// its place on the stack when the jump is made.
+//
 //===----------------------------------------------------------------------===//
 
 #include "MC6809.h"
@@ -66,7 +71,7 @@ public:
 
 private:
   bool sinkForCall(MachineBasicBlock &MBB, MachineInstr &Call);
-  bool collect(MachineInstr &MI, const MachineInstr &Setup, SmallPtrSetImpl<MachineInstr *> &Chain);
+  bool collect(MachineInstr &MI, SmallPtrSetImpl<MachineInstr *> &Chain);
 
   const TargetInstrInfo *TII = nullptr;
   MachineRegisterInfo *MRI = nullptr;
@@ -74,10 +79,11 @@ private:
 
 } // namespace
 
-// Whether MI may move down past the frame setup and the stack stores, and so
-// may everything it depends on that is not already in place. Collects the
+// Whether MI may move down to the argument copies, past the frame setup and
+// the stack stores, and so may everything it depends on that is not already
+// in place. Collects the
 // instructions to move.
-bool MC6809SinkCallArgs::collect(MachineInstr &MI, const MachineInstr &Setup, SmallPtrSetImpl<MachineInstr *> &Chain) {
+bool MC6809SinkCallArgs::collect(MachineInstr &MI, SmallPtrSetImpl<MachineInstr *> &Chain) {
   if (Chain.contains(&MI))
     return true;
   if (MI.isCall() || MI.isPHI() || MI.isInlineAsm() || MI.isDebugInstr() || MI.hasUnmodeledSideEffects() || MI.mayStore() || TII->isFrameInstr(MI) || MI.isTerminator())
@@ -116,36 +122,52 @@ bool MC6809SinkCallArgs::collect(MachineInstr &MI, const MachineInstr &Setup, Sm
     if (!DefMI || DefMI->getParent() != MI.getParent())
       continue;
     SmallPtrSet<MachineInstr *, 8> Sub(Chain.begin(), Chain.end());
-    if (collect(*DefMI, Setup, Sub))
+    if (collect(*DefMI, Sub))
       Chain.insert(Sub.begin(), Sub.end());
   }
   return true;
 }
 
 bool MC6809SinkCallArgs::sinkForCall(MachineBasicBlock &MBB, MachineInstr &Call) {
-  // The frame setup that opens this call's sequence, in the same block.
-  MachineInstr *Setup = nullptr;
-  for (MachineBasicBlock::reverse_iterator I(Call.getReverseIterator()), E = MBB.rend(); ++I != E;) {
-    if (I->getOpcode() == TII->getCallFrameSetupOpcode()) {
-      Setup = &*I;
-      break;
-    }
-    if (I->isCall() || I->getOpcode() == TII->getCallFrameDestroyOpcode())
-      return false;
-  }
-  if (!Setup)
-    return false;
+  auto IsArgCopy = [](const MachineInstr &MI) { return MI.isCopy() && MI.getOperand(0).getReg().isPhysical() && MI.getOperand(1).getReg().isVirtual(); };
 
   // The argument copies, and the first of them: everything moved goes just
-  // before it, after the stack stores.
+  // before it, after the stack stores. And where the call's own sequence
+  // starts: only what is above that moves.
   MachineInstr *InsertBefore = nullptr;
+  MachineInstr *Start = nullptr;
   SmallVector<MachineInstr *, 4> ArgCopies;
-  for (MachineInstr &MI : make_range(std::next(MachineBasicBlock::iterator(Setup)), MachineBasicBlock::iterator(Call))) {
-    if (!MI.isCopy() || !MI.getOperand(0).getReg().isPhysical() || !MI.getOperand(1).getReg().isVirtual())
-      continue;
-    if (!InsertBefore)
-      InsertBefore = &MI;
-    ArgCopies.push_back(&MI);
+  if (Call.isReturn()) {
+    // A jump in tail position opens no frame and stores nothing: its
+    // sequence is the argument copies right above it.
+    for (MachineBasicBlock::reverse_iterator I(Call.getReverseIterator()), E = MBB.rend(); ++I != E;) {
+      if (I->isDebugInstr())
+        continue;
+      if (!IsArgCopy(*I))
+        break;
+      InsertBefore = &*I;
+      ArgCopies.push_back(&*I);
+    }
+    Start = InsertBefore;
+  } else {
+    // The frame setup that opens this call's sequence, in the same block.
+    for (MachineBasicBlock::reverse_iterator I(Call.getReverseIterator()), E = MBB.rend(); ++I != E;) {
+      if (I->getOpcode() == TII->getCallFrameSetupOpcode()) {
+        Start = &*I;
+        break;
+      }
+      if (I->isCall() || I->getOpcode() == TII->getCallFrameDestroyOpcode())
+        return false;
+    }
+    if (!Start)
+      return false;
+    for (MachineInstr &MI : make_range(std::next(MachineBasicBlock::iterator(Start)), MachineBasicBlock::iterator(Call))) {
+      if (!IsArgCopy(MI))
+        continue;
+      if (!InsertBefore)
+        InsertBefore = &MI;
+      ArgCopies.push_back(&MI);
+    }
   }
   if (!InsertBefore)
     return false;
@@ -157,10 +179,10 @@ bool MC6809SinkCallArgs::sinkForCall(MachineBasicBlock &MBB, MachineInstr &Call)
     MachineInstr *DefMI = MRI->getVRegDef(Copy->getOperand(1).getReg());
     if (!DefMI || DefMI->getParent() != &MBB)
       continue;
-    // Only what is above the frame: anything already inside it is where the
-    // call lowering put it.
+    // Only what is above the call's sequence: anything already inside it is
+    // where the call lowering put it.
     bool Above = false;
-    for (MachineInstr &MI : make_range(MBB.begin(), MachineBasicBlock::iterator(Setup)))
+    for (MachineInstr &MI : make_range(MBB.begin(), MachineBasicBlock::iterator(Start)))
       if (&MI == DefMI) {
         Above = true;
         break;
@@ -168,7 +190,7 @@ bool MC6809SinkCallArgs::sinkForCall(MachineBasicBlock &MBB, MachineInstr &Call)
     if (!Above)
       continue;
     SmallPtrSet<MachineInstr *, 8> Sub(Chain.begin(), Chain.end());
-    if (!collect(*DefMI, *Setup, Sub))
+    if (!collect(*DefMI, Sub))
       continue;
     SmallVector<MachineInstr *, 4> Added;
     for (MachineInstr *MI : Sub)
@@ -203,7 +225,7 @@ bool MC6809SinkCallArgs::sinkForCall(MachineBasicBlock &MBB, MachineInstr &Call)
   // values.
   SmallVector<MachineInstr *, 8> Order;
   for (bool Last : {false, true})
-    for (MachineInstr &MI : make_range(MBB.begin(), MachineBasicBlock::iterator(Setup)))
+    for (MachineInstr &MI : make_range(MBB.begin(), MachineBasicBlock::iterator(Start)))
       if (Chain.contains(&MI) && SelfContained.contains(&MI) == Last)
         Order.push_back(&MI);
   for (MachineInstr *MI : Order) {
@@ -230,7 +252,7 @@ bool MC6809SinkCallArgs::runOnMachineFunction(MachineFunction &MF) {
   for (MachineBasicBlock &MBB : MF) {
     SmallVector<MachineInstr *, 4> Calls;
     for (MachineInstr &MI : MBB)
-      if (MI.isCall() && !MI.isReturn())
+      if (MI.isCall())
         Calls.push_back(&MI);
     for (MachineInstr *Call : Calls)
       Changed |= sinkForCall(MBB, *Call);
