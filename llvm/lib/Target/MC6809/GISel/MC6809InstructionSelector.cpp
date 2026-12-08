@@ -131,6 +131,7 @@ private:
   // Post-tablegen selection functions. If these return false, it is an error.
   bool tryFusePostModify(MachineInstr &MI) const;
   bool tryFusePostIncAtAccess(MachineInstr &MI) const;
+  std::optional<std::pair<Register, int64_t>> steppedPastRead(const MachineInstr &Read, const MachineInstr &User) const;
   bool loadedValueWillFold(Register Val) const;
   bool isKnownZeroOrOne(Register R) const;
   bool selectFrameIndex(MachineInstr &MI) const;
@@ -763,6 +764,45 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectAMImmed
   return std::nullopt;
 }
 
+// A load folded into the instruction that uses its value is made where that
+// instruction is, further down the block: past the step of the pointer it
+// reads through, if the step lies between (`c = *p; p++; if (c == d)`; a
+// compare the block branches on is made at the branch, after everything).
+// The pointer as it was would then have to be kept in a second register for
+// this read alone. Where the read and the step are all that use it, the read
+// goes through the stepped pointer instead (`leay 1,y ; cmpb -1,y`): the
+// stepped pointer and how far back from it the read is.
+std::optional<std::pair<Register, int64_t>> MC6809InstructionSelector::steppedPastRead(const MachineInstr &Read, const MachineInstr &User) const {
+  const MachineBasicBlock *MBB = Read.getParent();
+  if (User.getParent() != MBB)
+    return std::nullopt;
+  Register Base = Read.getOperand(1).getReg();
+  const MachineInstr *Step = nullptr;
+  for (const MachineInstr &U : MRI->use_nodbg_instructions(Base)) {
+    if (&U == &Read)
+      continue;
+    if (Step || U.getOpcode() != TargetOpcode::G_PTR_ADD || U.getParent() != MBB || U.getOperand(1).getReg() != Base)
+      return std::nullopt;
+    Step = &U;
+  }
+  if (!Step)
+    return std::nullopt;
+  auto By = getIConstantVRegSExtVal(Step->getOperand(2).getReg(), *MRI);
+  if (!By || !isInt<5>(-*By))
+    return std::nullopt;
+  // Where the read ends up: at the user, or at the branch on it.
+  const MachineInstr *ReadAt = &User;
+  if (User.getOpcode() == TargetOpcode::G_ICMP && MRI->hasOneNonDBGUse(User.getOperand(0).getReg())) {
+    const MachineInstr &Branch = *MRI->use_instr_nodbg_begin(User.getOperand(0).getReg());
+    if (Branch.getOpcode() == TargetOpcode::G_BRCOND && Branch.getParent() == MBB)
+      ReadAt = &Branch;
+  }
+  for (auto It = std::next(Read.getIterator()); It != MBB->end() && &*It != ReadAt; ++It)
+    if (&*It == Step)
+      return std::make_pair(Step->getOperand(0).getReg(), -*By);
+  return std::nullopt;
+}
+
 /// Select a "frame_index plus offset" address.
 InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectAMIndexedImmOffset(MachineOperand &Root) const {
 
@@ -836,6 +876,11 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectAMIndex
       // from memory (G_LOAD) is left to am_indexed_indirect (P3b) -- folding it
       // here as a register base would materialise the pointer and preempt the
       // better `op [n,r]` indirect form.
+      if (auto Stepped = steppedPastRead(*RootDef, *Root.getParent()))
+        return {{
+            [=](MachineInstrBuilder &MIB) { MIB.addReg(Stepped->first); },
+            [=](MachineInstrBuilder &MIB) { MIB.addImm(Stepped->second); },
+        }};
       return {{
           [=](MachineInstrBuilder &MIB) { MIB.add(RootDef->getOperand(1)); },
           [=](MachineInstrBuilder &MIB) { MIB.addImm(0); },
