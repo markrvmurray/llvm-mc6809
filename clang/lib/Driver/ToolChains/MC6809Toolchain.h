@@ -22,7 +22,7 @@ namespace toolchains {
 class LLVM_LIBRARY_VISIBILITY MC6809ToolChain : public ToolChain {
 public:
   MC6809ToolChain(const Driver &D, const llvm::Triple &Triple,
-      const llvm::opt::ArgList &Args);
+                  const llvm::opt::ArgList &Args);
 
 protected:
   Tool *buildLinker() const override;
@@ -99,8 +99,9 @@ public:
                     const char *LinkingOutput) const override;
 
 private:
-  void AddLTOOptions(const toolchains::MC6809ToolChain &TC, const llvm::opt::ArgList &Args,
-                     const InputInfo &Output, const InputInfoList &Inputs,
+  void AddLTOOptions(const toolchains::MC6809ToolChain &TC,
+                     const llvm::opt::ArgList &Args, const InputInfo &Output,
+                     const InputInfoList &Inputs,
                      llvm::opt::ArgStringList &CmdArgs) const;
 };
 

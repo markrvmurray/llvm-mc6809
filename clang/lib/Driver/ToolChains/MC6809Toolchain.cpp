@@ -16,8 +16,8 @@
 #include "clang/Options/Options.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/FileSystem.h"
-#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/VirtualFileSystem.h"
 
 using namespace llvm::opt;
 using namespace clang::driver;
@@ -25,7 +25,7 @@ using namespace clang::driver::tools;
 using namespace clang::driver::toolchains;
 
 MC6809ToolChain::MC6809ToolChain(const Driver &D, const llvm::Triple &Triple,
-         const llvm::opt::ArgList &Args)
+                                 const llvm::opt::ArgList &Args)
     : ToolChain(D, Triple, Args) {
   getProgramPaths().push_back(getDriver().Dir);
 
@@ -38,7 +38,9 @@ MC6809ToolChain::MC6809ToolChain(const Driver &D, const llvm::Triple &Triple,
   loadMultilibsFromYAML(Args, D, computeSysRoot());
 }
 
-Tool *MC6809ToolChain::buildLinker() const { return new tools::mc6809::Linker(*this); }
+Tool *MC6809ToolChain::buildLinker() const {
+  return new tools::mc6809::Linker(*this);
+}
 
 // There is no libc++ or libstdc++ to choose between; saying so keeps the
 // driver from looking for one and from adding -lc++ to a link.
@@ -115,7 +117,7 @@ static bool sysRootHasLibC(llvm::StringRef SysRoot) {
 }
 
 void MC6809ToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
-                                    ArgStringList &CC1Args) const {
+                                                ArgStringList &CC1Args) const {
   if (DriverArgs.hasArg(options::OPT_nostdinc))
     return;
 
@@ -123,9 +125,9 @@ void MC6809ToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
     SmallString<128> Dir(getDriver().ResourceDir);
     llvm::sys::path::append(Dir, "include");
     addSystemInclude(DriverArgs, CC1Args, Dir.str());
-    // The resourcedir's `include/` already holds os9.h and os9raw.h (staged by the
-    // mc6809-os9-runtime target), so `#include <os9.h>` resolves from
-    // there without another path.
+    // The resourcedir's `include/` already holds os9.h and os9raw.h (staged by
+    // the mc6809-os9-runtime target), so `#include <os9.h>` resolves from there
+    // without another path.
   }
 
   if (DriverArgs.hasArg(options::OPT_nostdlibinc))
@@ -155,12 +157,11 @@ void MC6809ToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
 }
 
 void MC6809ToolChain::addClangTargetOptions(const ArgList &DriverArgs,
-                                ArgStringList &CC1Args, BoundArch,
-                                Action::OffloadKind) const {
+                                            ArgStringList &CC1Args, BoundArch,
+                                            Action::OffloadKind) const {
   CC1Args.push_back("-nostdsysteminc");
   // Not yet implemented for GlobalISel.
   CC1Args.push_back("-fexperimental-assignment-tracking=disabled");
-
 
   // Bug #163 Phase 2: OS-9 / NitrOS-9 syscalls and library functions
   // traditionally use `$` in identifiers (F$Exit, I$Read, I$Write, …).
@@ -197,9 +198,10 @@ static bool hasLTOEmitAsm(const ArgList &Args) {
 }
 
 void mc6809::Linker::ConstructJob(Compilation &C, const JobAction &JA,
-                               const InputInfo &Output,
-                               const InputInfoList &Inputs, const ArgList &Args,
-                               const char *LinkingOutput) const {
+                                  const InputInfo &Output,
+                                  const InputInfoList &Inputs,
+                                  const ArgList &Args,
+                                  const char *LinkingOutput) const {
   ArgStringList CmdArgs;
 
   auto &TC = static_cast<const toolchains::MC6809ToolChain &>(getToolChain());
@@ -238,10 +240,9 @@ void mc6809::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   {
     if (mc6809::getMC6809TargetCPU(Args) == "hd6309") {
       SmallString<128> HD6309LibPath(D.ResourceDir);
-      llvm::sys::path::append(HD6309LibPath, "lib",
-                              TC.getTriple().getTriple(), "hd6309");
-      CmdArgs.push_back(
-          Args.MakeArgString(Twine("-L") + HD6309LibPath.str()));
+      llvm::sys::path::append(HD6309LibPath, "lib", TC.getTriple().getTriple(),
+                              "hd6309");
+      CmdArgs.push_back(Args.MakeArgString(Twine("-L") + HD6309LibPath.str()));
     }
   }
 
@@ -265,7 +266,7 @@ void mc6809::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   //     NOT auto-invoke os9-link yet — that lands with the end-to-end
   //     `hello.c` commit, which threads __mem_size out of the link
   //     into the os9-link --mem argument.
-  const bool IsOS9  = TC.getTriple().isOSOS9();
+  const bool IsOS9 = TC.getTriple().isOSOS9();
   const bool IsDECB = TC.getTriple().isOSDECB();
 
   // A C library installed beside the compiler.  Bare metal used to name a
@@ -418,8 +419,7 @@ void mc6809::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     bool UserGaveName = false;
     for (const char *A : CmdArgs) {
       StringRef SA(A);
-      if (SA.starts_with("--os9-name") ||
-          SA.starts_with("-Wl,--os9-name")) {
+      if (SA.starts_with("--os9-name") || SA.starts_with("-Wl,--os9-name")) {
         UserGaveName = true;
         break;
       }
@@ -487,10 +487,10 @@ void mc6809::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   }
 }
 
-void mc6809::Linker::AddLTOOptions(const toolchains::MC6809ToolChain &TC, const ArgList &Args,
-                                const InputInfo &Output,
-                                const InputInfoList &Inputs,
-                                ArgStringList &CmdArgs) const {
+void mc6809::Linker::AddLTOOptions(const toolchains::MC6809ToolChain &TC,
+                                   const ArgList &Args, const InputInfo &Output,
+                                   const InputInfoList &Inputs,
+                                   ArgStringList &CmdArgs) const {
   assert(!Inputs.empty() && "Must have at least one input.");
   addLTOOptions(TC, Args, CmdArgs, Output, Inputs,
                 TC.getLTOMode(Args) == LTOK_Thin);

@@ -39,13 +39,14 @@ MC6809TargetInfo::getTargetBuiltins() const {
   return {{&MC6809BuiltinStrings, MC6809BuiltinInfos}};
 }
 
-MC6809TargetInfo::MC6809TargetInfo(const llvm::Triple &Triple, const TargetOptions &)
+MC6809TargetInfo::MC6809TargetInfo(const llvm::Triple &Triple,
+                                   const TargetOptions &)
     : TargetInfo(Triple) {
   // Address space 1 = direct page (8-bit pointers, high byte implicit
   // in DP register). Bug #178 user `__attribute__((directpage))`
   // globals live there. Must match llvm/lib/TargetParser/TargetDataLayout.cpp.
-  static const char Layout[] =
-      "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16";
+  static const char Layout[] = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-"
+                               "i64:8-f32:8-f64:8-a:0-n8:16";
   resetDataLayout(Layout);
 
   PointerWidth = 16;
@@ -85,25 +86,25 @@ bool MC6809TargetInfo::validateAsmConstraint(
   switch (*Name) {
   default:
     return false;
-  case 'r':  // gcc6809 GENERAL_REGS: any reg, size-dependent (INDEX16 or ACC8)
-  case 'q':  // gcc6809 Q_REGS: 8-bit byte registers (A or B)
-  case 'A':  // gcc6809 ACC_A_REGS: A register (8-bit, high byte of D)
-  case 'B':  // gcc6809 ACC_B_REGS: B register (8-bit, low byte of D)
-  case 'a':  // gcc6809 A_REGS: 16-bit address registers (X, Y, U, S)
-  case 'x':  // X index register (16-bit)
-  case 'y':  // Y index register (16-bit)
-  case 'R':  // any general register
-  case 'd':  // gcc6809 D_REGS: D register (16-bit accumulator A:B)
-  case 'c':  // carry flag (CC.C)
-  case 'v':  // overflow flag (CC.V)
+  case 'r': // gcc6809 GENERAL_REGS: any reg, size-dependent (INDEX16 or ACC8)
+  case 'q': // gcc6809 Q_REGS: 8-bit byte registers (A or B)
+  case 'A': // gcc6809 ACC_A_REGS: A register (8-bit, high byte of D)
+  case 'B': // gcc6809 ACC_B_REGS: B register (8-bit, low byte of D)
+  case 'a': // gcc6809 A_REGS: 16-bit address registers (X, Y, U, S)
+  case 'x': // X index register (16-bit)
+  case 'y': // Y index register (16-bit)
+  case 'R': // any general register
+  case 'd': // gcc6809 D_REGS: D register (16-bit accumulator A:B)
+  case 'c': // carry flag (CC.C)
+  case 'v': // overflow flag (CC.V)
     Info.setAllowsRegister();
     return true;
   }
 }
 
-bool MC6809TargetInfo::validateOutputSize(const llvm::StringMap<bool> &FeatureMap,
-                                       StringRef Constraint,
-                                       unsigned Size) const {
+bool MC6809TargetInfo::validateOutputSize(
+    const llvm::StringMap<bool> &FeatureMap, StringRef Constraint,
+    unsigned Size) const {
   // Strip off constraint modifiers.
   while (Constraint[0] == '=' || Constraint[0] == '+' || Constraint[0] == '&')
     Constraint = Constraint.substr(1);
@@ -111,30 +112,39 @@ bool MC6809TargetInfo::validateOutputSize(const llvm::StringMap<bool> &FeatureMa
   return validateOperandSize(FeatureMap, Constraint, Size);
 }
 
-bool MC6809TargetInfo::validateInputSize(const llvm::StringMap<bool> &FeatureMap,
-                                      StringRef Constraint,
-                                      unsigned Size) const {
+bool MC6809TargetInfo::validateInputSize(
+    const llvm::StringMap<bool> &FeatureMap, StringRef Constraint,
+    unsigned Size) const {
   return validateOperandSize(FeatureMap, Constraint, Size);
 }
 
-bool MC6809TargetInfo::validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
-                                        StringRef Constraint,
-                                        unsigned Size) const {
+bool MC6809TargetInfo::validateOperandSize(
+    const llvm::StringMap<bool> &FeatureMap, StringRef Constraint,
+    unsigned Size) const {
   switch (Constraint[0]) {
   default:
     return true;
   // 8-bit-only constraints: individual A/B registers, q (A or B), CC flags
-  case 'A': case 'B': case 'q': case 'c': case 'v':
+  case 'A':
+  case 'B':
+  case 'q':
+  case 'c':
+  case 'v':
     return Size <= 8;
   // 16-bit-max constraints: D accumulator, address regs (X/Y/U/S), general
-  case 'd': case 'a': case 'x': case 'y': case 'R': case 'r':
+  case 'd':
+  case 'a':
+  case 'x':
+  case 'y':
+  case 'R':
+  case 'r':
     return Size <= 16;
   }
 }
 
 llvm::StringRef
 MC6809TargetInfo::getConstraintRegister(StringRef Constraint,
-                                     StringRef Expression) const {
+                                        StringRef Expression) const {
   StringRef::iterator I, E;
   for (I = Constraint.begin(), E = Constraint.end(); I != E; ++I) {
     if (isalpha(*I))
@@ -165,10 +175,8 @@ MC6809TargetInfo::getConstraintRegister(StringRef Constraint,
 }
 
 static const char *const GCCRegNames[] = {
-    "a", "b", "d", "e", "f", "w", "q",
-    "x", "y", "u", "s",
-    "dp", "cc", "pc",
-    "0", "v", "md",
+    "a", "b", "d",  "e",  "f",  "w", "q", "x",  "y",
+    "u", "s", "dp", "cc", "pc", "0", "v", "md",
 };
 
 llvm::ArrayRef<const char *> MC6809TargetInfo::getGCCRegNames() const {
@@ -211,14 +219,14 @@ bool MC6809TargetInfo::isAddressSpaceSupersetOf(LangAS A, LangAS B) const {
 // default `mc6809` device with no HD6309 features set, hiding the
 // entire HD6309 codegen path. The `getTargetDefines` switch below
 // (line ~220) must use the same spellings for `__6309__` to be set.
-static constexpr llvm::StringLiteral ValidCPUNames[] = {
-    {"mc6809"},    {"hd6309"}};
+static constexpr llvm::StringLiteral ValidCPUNames[] = {{"mc6809"}, {"hd6309"}};
 
 bool MC6809TargetInfo::isValidCPUName(StringRef Name) const {
   return llvm::find(ValidCPUNames, Name) != std::end(ValidCPUNames);
 }
 
-void MC6809TargetInfo::fillValidCPUList(SmallVectorImpl<StringRef> &Values) const {
+void MC6809TargetInfo::fillValidCPUList(
+    SmallVectorImpl<StringRef> &Values) const {
   Values.append(std::begin(ValidCPUNames), std::end(ValidCPUNames));
 }
 
@@ -231,7 +239,7 @@ bool MC6809TargetInfo::setCPU(StringRef Name) {
 }
 
 void MC6809TargetInfo::getTargetDefines(const LangOptions &Opts,
-                                     MacroBuilder &Builder) const {
+                                        MacroBuilder &Builder) const {
   Builder.defineMacro("__motorola__");
   Builder.defineMacro("__ELF__");
   Builder.defineMacro("__SOFTFP__");
@@ -247,11 +255,10 @@ void MC6809TargetInfo::getTargetDefines(const LangOptions &Opts,
   }
 
   // Generate instruction feature set macros.
-  const auto &CPUDefines =
-      llvm::StringSwitch<std::vector<std::string>>(CPUName)
-          .Case("mc6809", {"6809"})
-          .Case("hd6309", {"6809", "6309"})
-          .Default({"6809"});
+  const auto &CPUDefines = llvm::StringSwitch<std::vector<std::string>>(CPUName)
+                               .Case("mc6809", {"6809"})
+                               .Case("hd6309", {"6809", "6309"})
+                               .Default({"6809"});
   for (const auto &CPUDefine : CPUDefines) {
     Builder.defineMacro("__" + CPUDefine + "__");
   }

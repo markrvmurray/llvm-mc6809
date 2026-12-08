@@ -15,10 +15,10 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
 #include "clang/Basic/TargetBuiltins.h"
-#include "llvm/ADT/APSInt.h"
-#include "clang/Sema/Attr.h"
 #include "clang/Basic/TargetInfo.h"
+#include "clang/Sema/Attr.h"
 #include "clang/Sema/Sema.h"
+#include "llvm/ADT/APSInt.h"
 
 using namespace llvm;
 
@@ -84,8 +84,7 @@ void SemaMC6809::handleInterruptAttr(Decl *D, const ParsedAttr &AL) {
 static void diagnoseInterruptVariantUnsupported(SemaBase &S,
                                                 const ParsedAttr &AL) {
   S.Diag(AL.getLoc(), diag::err_attribute_not_supported_on_arch)
-      << AL
-      << S.getASTContext().getTargetInfo().getTriple().getArchName();
+      << AL << S.getASTContext().getTargetInfo().getTriple().getArchName();
 }
 
 void SemaMC6809::handleInterruptNorecurseAttr(Decl *D, const ParsedAttr &AL) {
@@ -139,7 +138,7 @@ void SemaMC6809::handleDirectPageAttr(Decl *D, const ParsedAttr &AL) {
 SemaMC6809::SemaMC6809(Sema &S) : SemaBase(S) {}
 
 bool SemaMC6809::CheckMC6809BuiltinFunctionCall(unsigned BuiltinID,
-                                                 CallExpr *TheCall) {
+                                                CallExpr *TheCall) {
   switch (BuiltinID) {
   default:
     return false;

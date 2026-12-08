@@ -1,4 +1,4 @@
-//===--- MC6809.cpp - MC6809 Helpers for Tools ------------------------*- C++ -*-===//
+//===--- MC6809.cpp - MC6809 Helpers for Tools ------------------*- C++ -*-===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -30,12 +30,10 @@ std::string mc6809::getMC6809TargetCPU(const ArgList &Args) {
 }
 
 void mc6809::getMC6809TargetFeatures(const Driver &D, const ArgList &Args,
-                               std::vector<StringRef> &Features) {
-  if (Args.hasArg(options::OPT_mcpu_EQ) &&
-      getMC6809TargetCPU(Args).empty()) {
+                                     std::vector<StringRef> &Features) {
+  if (Args.hasArg(options::OPT_mcpu_EQ) && getMC6809TargetCPU(Args).empty()) {
     D.Diag(diag::err_drv_clang_unsupported)
-        << Args.getLastArg(options::OPT_mcpu_EQ)
-               ->getAsString(Args);
+        << Args.getLastArg(options::OPT_mcpu_EQ)->getAsString(Args);
   }
 
   if (Arg *A = Args.getLastArg(options::OPT_fstatic_stack,

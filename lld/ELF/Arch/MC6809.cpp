@@ -1,4 +1,5 @@
-//===- MC6809.cpp ------------------------------------------------------------===//
+//===- MC6809.cpp
+//------------------------------------------------------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -25,7 +26,6 @@ using namespace llvm::ELF;
 
 namespace lld {
 namespace elf {
-
 namespace {
 class MC6809 final : public TargetInfo {
 public:
@@ -59,7 +59,7 @@ uint32_t MC6809::calcEFlags() const {
 }
 
 RelExpr MC6809::getRelExpr(RelType type, const Symbol &s,
-                        const uint8_t *loc) const {
+                           const uint8_t *loc) const {
   switch (type) {
   default:
     return R_ABS;
@@ -157,8 +157,8 @@ getOS9TargetDataAreaOffset(Ctx &ctx, const Relocation &rel, uint64_t val) {
   return std::nullopt;
 }
 
-static uint64_t getOS9DataOffset(Ctx &ctx, uint8_t *loc,
-                                 const Relocation &rel, uint64_t val) {
+static uint64_t getOS9DataOffset(Ctx &ctx, uint8_t *loc, const Relocation &rel,
+                                 uint64_t val) {
   if (std::optional<uint64_t> offset =
           getOS9TargetDataAreaOffset(ctx, rel, val))
     return *offset;
@@ -249,7 +249,8 @@ void MC6809::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     write16be(loc, static_cast<unsigned short>(val));
     break;
   case R_MC6809_OS9_OFFSET_16:
-    write16be(loc, static_cast<unsigned short>(getOS9DataOffset(ctx, loc, rel, val)));
+    write16be(
+        loc, static_cast<unsigned short>(getOS9DataOffset(ctx, loc, rel, val)));
     break;
   case R_MC6809_OS9_OFFSET_8: {
     // Direct-page operand for an object in the first page of the data area:
@@ -276,6 +277,5 @@ void MC6809::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
 }
 
 void setMC6809TargetInfo(Ctx &ctx) { ctx.target.reset(new MC6809(ctx)); }
-
 } // namespace elf
 } // namespace lld
