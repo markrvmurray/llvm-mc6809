@@ -569,6 +569,12 @@ MC6809LegalizerInfo::MC6809LegalizerInfo(const MC6809Subtarget &STI) : Subtarget
   // difference, each of which is legalized at whatever width it has.
   getActionDefinitionsBuilder({G_SCMP, G_UCMP}).lower();
 
+  // The stack pointer as it was, kept and put back: what a variable-length
+  // array's scope does on the way in and out (and stays in the code wherever
+  // the way out is not the function's return: always at -O0, in a loop or an
+  // inner block at any level). Each is a copy from or to S.
+  getActionDefinitionsBuilder({G_STACKSAVE, G_STACKRESTORE}).lower();
+
   getActionDefinitionsBuilder({G_SDIVREM, G_UDIVREM, G_DYN_STACKALLOC, G_SMULO, G_SMIN, G_SMAX, G_UMIN, G_UMAX, G_UADDSAT, G_SADDSAT, G_USUBSAT, G_SSUBSAT, G_USHLSAT, G_SSHLSAT, G_FPOWI}).lower();
 
   // CTTZ / CTLZ / CTPOP all go to hand-written runtime libcalls
