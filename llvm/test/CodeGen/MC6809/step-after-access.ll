@@ -429,8 +429,11 @@ out:
 ; exchange...
 ;
 ; CHECK-LABEL: define ptr @last(
+; CHECK:       entry:
+; CHECK-NEXT:    %first = load i8, ptr %s
+; CHECK:         [[START:%.*]] = getelementptr i8, ptr %s, i16 1
 ; CHECK:       loop:
-; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[START:%.*]], %loop.preheader ], [ [[NEXT:%.*]], %loop ]
+; CHECK-NEXT:    [[P:%.*]] = phi ptr [ [[START]], %loop.preheader ], [ [[NEXT:%.*]], %loop ]
 ; CHECK-NEXT:    %next = load i8, ptr [[P]]
 define ptr @last(ptr %s) {
 entry:
@@ -446,7 +449,7 @@ loop:
   br i1 %end, label %done, label %loop
 
 done:
-  %r = phi ptr [ %s, %entry ], [ %q, %loop ]
+  %r = phi ptr [ null, %entry ], [ %q, %loop ]
   ret ptr %r
 }
 
@@ -471,6 +474,6 @@ loop:
   br i1 %end, label %done, label %loop
 
 done:
-  %r = phi ptr [ %s, %entry ], [ %q, %loop ]
+  %r = phi ptr [ null, %entry ], [ %q, %loop ]
   ret ptr %r
 }
