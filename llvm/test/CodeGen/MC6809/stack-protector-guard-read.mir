@@ -1,0 +1,90 @@
+# RUN: llc -mtriple=mc6809 -run-pass=instruction-select -verify-machineinstrs -o - %s | FileCheck %s --check-prefixes=CHECK,ELF
+# RUN: llc -mtriple=mc6809-unknown-os9 -run-pass=instruction-select -verify-machineinstrs -o - %s | FileCheck %s --check-prefixes=CHECK,OS9
+
+# LOAD_STACK_GUARD is selected as a volatile read of __stack_chk_guard, in
+# the form any read of a global takes: off the symbol, or under OS-9 through
+# the global's address in the data area.
+#
+# Its result has the pointer class whatever it is used as.
+
+--- |
+  @__stack_chk_guard = external global ptr
+  define void @to_the_slot() { ret void }
+  define void @to_a_compare() { ret void }
+  define void @used_twice() { ret void }
+...
+
+# On the way in: a pointer, stored.
+---
+name: to_the_slot
+legalized: true
+regBankSelected: true
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    ; CHECK-LABEL: name: to_the_slot
+    ; ELF:       [[GUARD:%[0-9]+]]:index16 = Load_iPtr_Sym @__stack_chk_guard, {{.*}} :: (volatile load (p0) from @__stack_chk_guard, align 1)
+    ; OS9:       [[AT:%[0-9]+]]:index16 = Lea_iPtr_OS9Sym target-flags(os9-data) @__stack_chk_guard,
+    ; OS9-NEXT:  [[GUARD:%[0-9]+]]:index16 = Load_iPtr_Mem [[AT]], 0, {{.*}} :: (volatile load (p0) from @__stack_chk_guard, align 1)
+    ; CHECK-NEXT: Store_iPtr_Mem [[GUARD]], %stack.0, 0,
+    %0:index(p0) = G_FRAME_INDEX %stack.0
+    %1:index16(p0) = LOAD_STACK_GUARD :: (dereferenceable invariant load (p0) from @__stack_chk_guard, align 1)
+    G_STORE %1(p0), %0(p0) :: (volatile store (p0) into %stack.0)
+    RTSr
+...
+
+# On the way out: a word, which RegBankSelect copies to the accumulator to be
+# compared. The read goes straight into the accumulator and the copy is gone.
+---
+name: to_a_compare
+legalized: true
+regBankSelected: true
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    ; CHECK-LABEL: name: to_a_compare
+    ; CHECK:      [[COPY:%[0-9]+]]:acc16 = Load_i16_Mem %stack.0, 0,
+    ; ELF-NEXT:   [[GUARD:%[0-9]+]]:acc16 = Load_i16_Sym @__stack_chk_guard, {{.*}} :: (volatile load (s16) from @__stack_chk_guard, align 1)
+    ; OS9-NEXT:   [[AT:%[0-9]+]]:index16 = Lea_iPtr_OS9Sym target-flags(os9-data) @__stack_chk_guard,
+    ; OS9-NEXT:   [[GUARD:%[0-9]+]]:acc16 = Load_i16_Mem [[AT]], 0, {{.*}} :: (volatile load (s16) from @__stack_chk_guard, align 1)
+    ; CHECK-NEXT: CompareBranch_i16_Reg 6, [[GUARD]], [[COPY]], %bb.2
+    %0:index(p0) = G_FRAME_INDEX %stack.0
+    %1:accum(s16) = G_LOAD %0(p0) :: (volatile load (s16) from %stack.0)
+    %2:index16(s16) = LOAD_STACK_GUARD :: (dereferenceable invariant load (p0) from @__stack_chk_guard, align 1)
+    %3:accum(s16) = COPY %2(s16)
+    %4:accum(s1) = G_ICMP intpred(ne), %3(s16), %1
+    G_BRCOND %4(s1), %bb.2
+    G_BR %bb.1
+  bb.1:
+    RTSr
+  bb.2:
+    RTSr
+...
+
+# A word used more than once stays in the index register its class gives it,
+# read once, as the pointer its register makes it.
+---
+name: used_twice
+legalized: true
+regBankSelected: true
+tracksRegLiveness: true
+body: |
+  bb.0:
+    ; CHECK-LABEL: name: used_twice
+    ; ELF:        [[READ:%[0-9]+]]:index16 = Load_iPtr_Sym @__stack_chk_guard, {{.*}} :: (volatile load (p0) from @__stack_chk_guard, align 1)
+    ; OS9:        [[AT:%[0-9]+]]:index16 = Lea_iPtr_OS9Sym target-flags(os9-data) @__stack_chk_guard,
+    ; OS9-NEXT:   [[READ:%[0-9]+]]:index16 = Load_iPtr_Mem [[AT]], 0, {{.*}} :: (volatile load (p0) from @__stack_chk_guard, align 1)
+    ; CHECK-NEXT: [[WORD:%[0-9]+]]:acc16 = COPY [[READ]]
+    ; CHECK-NEXT: $ix = COPY [[READ]]
+    ; CHECK-NEXT: $ad = COPY [[WORD]]
+    %0:index16(s16) = LOAD_STACK_GUARD :: (dereferenceable invariant load (p0) from @__stack_chk_guard, align 1)
+    %1:accum(s16) = COPY %0(s16)
+    $ix = COPY %0(s16)
+    $ad = COPY %1(s16)
+    RTSr implicit $ix, implicit $ad
+...

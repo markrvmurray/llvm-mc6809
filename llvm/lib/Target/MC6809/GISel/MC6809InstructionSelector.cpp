@@ -135,6 +135,7 @@ private:
   bool loadedValueWillFold(Register Val) const;
   bool isKnownZeroOrOne(Register R) const;
   bool selectFrameIndex(MachineInstr &MI) const;
+  bool selectLoadStackGuard(MachineInstr &MI);
   bool selectAddrSpaceCast(MachineInstr &MI);
   Register buildDirectPageAddress(MachineBasicBlock &BB, MachineInstr &Before, const DebugLoc &DL, Register InPageOff) const;
   /// Capture the CC flag standing behind phantom-carry vreg \p SrcReg into
@@ -1707,6 +1708,60 @@ bool MC6809InstructionSelector::selectAddrSpaceCast(MachineInstr &MI) {
   return true;
 }
 
+// The stack guard is a word in a global, read as any global is: the read is
+// rebuilt as a load through the global's address and selected as that, so it
+// takes whatever form this target's globals take (off the symbol, or through
+// the data pointer under OS-9).
+//
+// The read is volatile, and that is what the protection rests on. The pseudo
+// calls itself an invariant load, and of two invariant loads of one address
+// the second may be taken from the first: the guard read on the way in would
+// then be kept for the test on the way out, across the body, in a register
+// or a frame slot, and a frame slot is where an overrun writes. Two volatile
+// reads are two reads, each a step from its one use.
+bool MC6809InstructionSelector::selectLoadStackGuard(MachineInstr &MI) {
+  const GlobalValue *Guard = MI.memoperands_empty() ? nullptr : dyn_cast_if_present<GlobalValue>(MI.memoperands().front()->getValue());
+  if (!Guard)
+    return false;
+  // The result has the pointer class whatever it is used as. Where it is
+  // compared it is a word, and RegBankSelect has put a copy to the
+  // accumulator between it and the compare: read the guard into what that
+  // copy made, and the copy goes.
+  Register Result = MI.getOperand(0).getReg();
+  if (MRI->hasOneNonDBGUse(Result)) {
+    MachineInstr &Use = *MRI->use_instr_nodbg_begin(Result);
+    if (Use.isCopy() && Use.getOperand(1).getReg() == Result && !Use.getOperand(1).getSubReg() && Use.getOperand(0).getReg().isVirtual() && !Use.getOperand(0).getSubReg() && MRI->hasOneDef(Use.getOperand(0).getReg())) {
+      Result = Use.getOperand(0).getReg();
+      Use.eraseFromParent();
+    }
+  }
+  const LLT Pointer = LLT::pointer(0, 16);
+  const RegisterBank &Index = RBI.getRegBank(MC6809::INDEXRegBankID);
+  MachineIRBuilder Builder(MI);
+  Register Address = MRI->createGenericVirtualRegister(Pointer);
+  MRI->setRegBank(Address, Index);
+  Builder.buildGlobalValue(Address, Guard);
+  // A word in an index register (a result used as a word by something other
+  // than one copy) is read as the pointer it is and copied to its result.
+  const RegisterBank *Bank = RBI.getRegBank(Result, *MRI, TRI);
+  bool AsPointer = !MRI->getType(Result).isPointer() && Bank && Bank->getID() == MC6809::INDEXRegBankID;
+  Register Value = Result;
+  if (AsPointer) {
+    Value = MRI->createGenericVirtualRegister(Pointer);
+    MRI->setRegBank(Value, Index);
+  }
+  MachineMemOperand *Read = MF->getMachineMemOperand(MachinePointerInfo(Guard), MachineMemOperand::MOLoad | MachineMemOperand::MOVolatile, MRI->getType(Value), Align(1));
+  MachineInstr &Load = *Builder.buildLoad(Value, Address, *Read);
+  MachineInstr *Copy = AsPointer ? &*Builder.buildCopy(Result, Value) : nullptr;
+  MI.eraseFromParent();
+  if ((Copy && !select(*Copy)) || !select(Load))
+    return false;
+  // The read takes the symbol for itself where it can, and the address is
+  // then gone; where it cannot, the address is an instruction still to select.
+  MachineInstr *AddressOf = MRI->getUniqueVRegDef(Address);
+  return !AddressOf || select(*AddressOf);
+}
+
 bool MC6809InstructionSelector::select(MachineInstr &MI) {
   assert(MI.getParent() && "Instruction should be in a basic block!");
   assert(MI.getParent()->getParent() && "Instruction should be in a function!");
@@ -1731,6 +1786,8 @@ bool MC6809InstructionSelector::select(MachineInstr &MI) {
         return true;
       }
     }
+    if (MI.getOpcode() == TargetOpcode::LOAD_STACK_GUARD)
+      return selectLoadStackGuard(MI);
     // Ensure that target-independent pseudos like COPY have register classes.
     constrainGenericOp(MI);
     return true;

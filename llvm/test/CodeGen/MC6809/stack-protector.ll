@@ -1,0 +1,88 @@
+; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs -stop-after=instruction-select -o - %s | FileCheck %s --check-prefix=MIR
+; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs -asm-verbose=false -o - %s | FileCheck %s --check-prefixes=ASM,ELF
+; RUN: llc -mtriple=mc6809 -O0 -verify-machineinstrs -asm-verbose=false -o - %s | FileCheck %s --check-prefixes=ASM,ELF
+; RUN: llc -mtriple=mc6809 -mcpu=hd6309 -O2 -verify-machineinstrs -asm-verbose=false -o - %s | FileCheck %s --check-prefixes=ASM,ELF
+; RUN: llc -mtriple=mc6809-unknown-os9 -O2 -verify-machineinstrs -asm-verbose=false -o - %s | FileCheck %s --check-prefixes=ASM,OS9
+
+; The stack protector: a function with an array among its locals keeps a copy
+; of __stack_chk_guard between them and what was pushed on the way in, and
+; calls __stack_chk_fail if the copy has changed when it is about to return.
+;
+; The guard is read twice, on the way in and again for the test, and both
+; reads are volatile: neither can be taken for the other, so the value the
+; copy is tested against never spends the function's body in a register or a
+; frame slot.
+
+declare void @use(ptr)
+declare i16 @g1(i16)
+
+; The copy lies just past the 8-byte buffer, at 8,s, with the pushed register
+; and the return address beyond it. The read for the test goes straight into
+; the accumulator it is compared in.
+;
+; A call in tail position stays a jump, made after the test.
+;
+; MIR-LABEL: name: guarded
+; MIR:       stackProtector: '%stack.0.StackGuardSlot'
+; MIR:       [[IN:%[0-9]+]]:index16 = Load_iPtr_Sym @__stack_chk_guard, {{.*}} :: (volatile load (p0) from @__stack_chk_guard, align 1)
+; MIR-NEXT:  Store_iPtr_Mem [[IN]], %stack.0.StackGuardSlot, 0,
+; MIR:       [[COPY:%[0-9]+]]:acc16 = Load_i16_Mem %stack.0.StackGuardSlot, 0,
+; MIR-NEXT:  [[OUT:%[0-9]+]]:acc16 = Load_i16_Sym @__stack_chk_guard, {{.*}} :: (volatile load (s16) from @__stack_chk_guard, align 1)
+; MIR-NEXT:  CompareBranch_i16_Reg 6, [[OUT]], [[COPY]],
+; MIR:       LongBranchSubroutine &__stack_chk_fail
+; MIR:       TailJump @g1
+;
+; ASM-LABEL: guarded:
+; ASM:         leas -10,s
+; ELF:         ldx __stack_chk_guard
+; OS9:         ldx mc6809_os9_data(__stack_chk_guard),u
+; ASM-NEXT:    stx 8,s
+; ASM-NEXT:    leax ,s
+; ASM-NEXT:    lbsr use
+; ASM-NEXT:    ldd 8,s
+; ELF:         ldd __stack_chk_guard
+; OS9:         ldd mc6809_os9_data(__stack_chk_guard),u
+; ASM-NEXT:    cmpd
+; ASM-NEXT:    b{{ne|eq}}
+; ASM-DAG:     lbra g1
+; ASM-DAG:     lbsr __stack_chk_fail
+define i16 @guarded(i16 %a) sspstrong {
+entry:
+  %buf = alloca [8 x i8], align 1
+  call void @use(ptr %buf)
+  %r = tail call i16 @g1(i16 %a)
+  ret i16 %r
+}
+
+; Nothing to protect, nothing added.
+;
+; MIR-LABEL: name: bare
+; MIR-NOT:   __stack_chk
+; MIR:       TailJump @g1
+;
+; ASM-LABEL: bare:
+; ASM-NEXT:    lbra g1
+define i16 @bare(i16 %a) sspstrong {
+entry:
+  %r = tail call i16 @g1(i16 %a)
+  ret i16 %r
+}
+
+; Asked for outright, with no locals at all: the copy is the whole frame.
+;
+; MIR-LABEL: name: always
+; MIR:       Load_iPtr_Sym @__stack_chk_guard, {{.*}} :: (volatile load (p0) from @__stack_chk_guard, align 1)
+; MIR:       Load_i16_Sym @__stack_chk_guard, {{.*}} :: (volatile load (s16) from @__stack_chk_guard, align 1)
+; MIR-NOT:   LOAD_STACK_GUARD
+;
+; ASM-LABEL: always:
+; ASM:         ld{{[dxyu]}} {{.*}}__stack_chk_guard
+; ASM-NEXT:    st{{[dxyu]}} ,s
+; ASM:         ld{{[dw]}} {{.*}}__stack_chk_guard
+; ASM-NEXT:    cmp{{[dw]}}
+; ASM:         lbsr __stack_chk_fail
+define i16 @always(i16 %a) sspreq {
+entry:
+  %r = add i16 %a, 1
+  ret i16 %r
+}

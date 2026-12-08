@@ -40,6 +40,12 @@ public:
   // and gives the call a return of its own if the answer is yes.
   bool mayBeEmittedAsTailCall(const CallInst *CI) const override;
 
+  // The stack guard is read by LOAD_STACK_GUARD on the way in and on the way
+  // out alike, which the selector turns into a volatile read of the global.
+  // Without this the read on the way in is that pseudo regardless, and the
+  // one on the way out a load whose memory operand names the guard's frame
+  // slot in place of the global it reads.
+  bool useLoadStackGuardNode(const Module &M) const override { return true; }
   bool areJTsAllowed(const Function *Fn) const override { return !Fn->getFnAttribute("no-jump-tables").getValueAsBool(); }
 
   // Bug #197: jump tables on MC6809 are *always* emitted as 16-bit
