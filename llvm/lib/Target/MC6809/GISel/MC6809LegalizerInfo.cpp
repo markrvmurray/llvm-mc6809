@@ -771,6 +771,33 @@ bool MC6809LegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &
       return true;
     }
 
+    // A 64-bit equality test is the OR of the four words' differences
+    // tested against zero, on either processor: no borrow passes between
+    // the words, so it needs none of the care an ordered compare does. A
+    // word compared with zero needs no XOR. The ordered compares stay calls.
+    if (OpTy == LLT::scalar(64) && (Pred == CmpInst::ICMP_EQ || Pred == CmpInst::ICMP_NE)) {
+      auto RhsConst = getIConstantVRegValWithLookThrough(Rhs, MRI);
+      auto LW = B.buildUnmerge(S16, Lhs); // least significant first
+      SmallVector<Register, 4> RW;
+      if (!RhsConst) {
+        auto Words = B.buildUnmerge(S16, Rhs);
+        for (unsigned I = 0; I < 4; ++I)
+          RW.push_back(Words.getReg(I));
+      }
+      Register Any;
+      for (unsigned I = 0; I < 4; ++I) {
+        Register Word = LW.getReg(I);
+        if (!RhsConst)
+          Word = B.buildXor(S16, Word, RW[I]).getReg(0);
+        else if (uint64_t K = RhsConst->Value.extractBitsAsZExtValue(16, 16 * I))
+          Word = B.buildXor(S16, Word, B.buildConstant(S16, K)).getReg(0);
+        Any = Any ? B.buildOr(S16, Any, Word).getReg(0) : Word;
+      }
+      B.buildICmp(Pred, Dst, Any, B.buildConstant(S16, 0));
+      MI.eraseFromParent();
+      return true;
+    }
+
     // Bug #301b (2026-05-16): native HD6309 i32 sign-test
     // fast path.  Replaces __cmpsi2 + trunc + icmp eq 0 for the four
     // sign-test shapes:

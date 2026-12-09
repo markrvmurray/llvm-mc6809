@@ -14,15 +14,9 @@ target triple = "mc6809-unknown-unknown"
 define i1 @eq_i64_sext_i32(i64 %a, i32 %b) {
 ; O0-LABEL: eq_i64_sext_i32:
 ; O0:       ; %bb.0:
-; O0-NEXT:    pshs u
-; O0-NEXT:    leas -21,s
-; O0-NEXT:    ldd 31,s
-; O0-NEXT:    std <__rs1
-; O0-NEXT:    ldd 29,s
-; O0-NEXT:    std <__rs2
-; O0-NEXT:    ldd 27,s
+; O0-NEXT:    ldd 12,s
 ; O0-NEXT:    std <__rs3
-; O0-NEXT:    ldd 33,s
+; O0-NEXT:    ldd 10,s
 ; O0-NEXT:    std <__rs0
 ; O0-NEXT:    ldb <__rs0hi
 ; O0-NEXT:    blt .LBB0_2
@@ -33,53 +27,56 @@ define i1 @eq_i64_sext_i32(i64 %a, i32 %b) {
 ; O0-NEXT:    ldb #1
 ; O0-NEXT:  .LBB0_3:
 ; O0-NEXT:    negb
-; O0-NEXT:    stb 16,s ; 1-byte Folded Spill
-; O0-NEXT:    ldd <__rs1
-; O0-NEXT:    std 6,s
-; O0-NEXT:    ldd <__rs2
-; O0-NEXT:    std 4,s
-; O0-NEXT:    ldd <__rs3
-; O0-NEXT:    std 2,s
-; O0-NEXT:    ldd 25,s
-; O0-NEXT:    std ,s
-; O0-NEXT:    ldb 16,s ; 1-byte Folded Reload
 ; O0-NEXT:    pshs d
 ; O0-NEXT:    tfr b,a
-; O0-NEXT:    std <__rs1
+; O0-NEXT:    std <__rs2
 ; O0-NEXT:    puls d
 ; O0-NEXT:    tfr b,a
-; O0-NEXT:    std <__rs2
-; O0-NEXT:    ldd 35,s
-; O0-NEXT:    std 14,s
+; O0-NEXT:    std <__rs1
+; O0-NEXT:    ldd <__rs3
+; O0-NEXT:    eorb 9,s
+; O0-NEXT:    eora 8,s
+; O0-NEXT:    std <__rs3
 ; O0-NEXT:    ldd <__rs0
-; O0-NEXT:    std 12,s
-; O0-NEXT:    ldd <__rs1
-; O0-NEXT:    std 10,s
+; O0-NEXT:    eorb 7,s
+; O0-NEXT:    eora 6,s
+; O0-NEXT:    std <__rs0
+; O0-NEXT:    ldd <__rs3
+; O0-NEXT:    orb <__rs0lo
+; O0-NEXT:    ora <__rs0hi
+; O0-NEXT:    std <__rs3
 ; O0-NEXT:    ldd <__rs2
-; O0-NEXT:    std 8,s
-; O0-NEXT:    leau 17,s
-; O0-NEXT:    tfr u,x
-; O0-NEXT:    lbsr __ucmpdi2
-; O0-NEXT:    ldd 2,u
-; O0-NEXT:    cmpb #1
+; O0-NEXT:    eorb 5,s
+; O0-NEXT:    eora 4,s
+; O0-NEXT:    std <__rs2
+; O0-NEXT:    ldd <__rs3
+; O0-NEXT:    orb <__rs2lo
+; O0-NEXT:    ora <__rs2hi
+; O0-NEXT:    std <__rs3
+; O0-NEXT:    ldd <__rs1
+; O0-NEXT:    eorb 3,s
+; O0-NEXT:    eora 2,s
+; O0-NEXT:    std <__rs1
+; O0-NEXT:    ldd <__rs3
+; O0-NEXT:    orb <__rs1lo
+; O0-NEXT:    ora <__rs1hi
+; O0-NEXT:    std <__rs3
 ; O0-NEXT:    beq .LBB0_5
 ; O0-NEXT:  ; %bb.4:
 ; O0-NEXT:    clrb
+; O0-NEXT:    bra .LBB0_6
 ; O0-NEXT:  .LBB0_5:
-; O0-NEXT:    leas 21,s
-; O0-NEXT:    puls u,pc
+; O0-NEXT:    ldb #1
+; O0-NEXT:  .LBB0_6:
+; O0-NEXT:    rts
 ;
 ; O2-LABEL: eq_i64_sext_i32:
 ; O2:       ; %bb.0:
-; O2-NEXT:    pshs u
-; O2-NEXT:    leas -21,s
-; O2-NEXT:    ldd 25,s
-; O2-NEXT:    std <__rs2
-; O2-NEXT:    ldd 35,s
-; O2-NEXT:    std <__rs3
-; O2-NEXT:    ldd 33,s
+; O2-NEXT:    ldd 12,s
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldb <__rs0hi
+; O2-NEXT:    ldd 10,s
+; O2-NEXT:    std <__rs1
+; O2-NEXT:    ldb <__rs1hi
 ; O2-NEXT:    blt .LBB0_2
 ; O2-NEXT:  ; %bb.1:
 ; O2-NEXT:    clrb
@@ -88,36 +85,38 @@ define i1 @eq_i64_sext_i32(i64 %a, i32 %b) {
 ; O2-NEXT:    ldb #1
 ; O2-NEXT:  .LBB0_3:
 ; O2-NEXT:    negb
-; O2-NEXT:    stb 16,s ; 1-byte Folded Spill
-; O2-NEXT:    ldd 31,s
-; O2-NEXT:    std 6,s
-; O2-NEXT:    ldd 29,s
-; O2-NEXT:    std 4,s
-; O2-NEXT:    ldd 27,s
-; O2-NEXT:    std 2,s
-; O2-NEXT:    ldd <__rs2
-; O2-NEXT:    std ,s
-; O2-NEXT:    ldd <__rs3
-; O2-NEXT:    std 14,s
-; O2-NEXT:    ldd <__rs0
-; O2-NEXT:    std 12,s
-; O2-NEXT:    ldb 16,s ; 1-byte Folded Reload
 ; O2-NEXT:    tfr b,a
-; O2-NEXT:    std 10,s
-; O2-NEXT:    std 8,s
-; O2-NEXT:    leau 17,s
-; O2-NEXT:    tfr u,x
-; O2-NEXT:    lbsr __ucmpdi2
-; O2-NEXT:    ldd 2,u
-; O2-NEXT:    cmpb #1
+; O2-NEXT:    std <__rs2
+; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    eorb 9,s
+; O2-NEXT:    eora 8,s
+; O2-NEXT:    std <__rs0
+; O2-NEXT:    ldd <__rs1
+; O2-NEXT:    eorb 7,s
+; O2-NEXT:    eora 6,s
+; O2-NEXT:    orb <__rs0lo
+; O2-NEXT:    ora <__rs0hi
+; O2-NEXT:    std <__rs1
+; O2-NEXT:    ldd <__rs2
+; O2-NEXT:    eorb 5,s
+; O2-NEXT:    eora 4,s
+; O2-NEXT:    orb <__rs1lo
+; O2-NEXT:    ora <__rs1hi
+; O2-NEXT:    pshs d
+; O2-NEXT:    ldd <__rs2
+; O2-NEXT:    eorb 5,s
+; O2-NEXT:    eora 4,s
+; O2-NEXT:    orb 1,s
+; O2-NEXT:    ora ,s
+; O2-NEXT:    leas 2,s
+; O2-NEXT:    std <__rs2
 ; O2-NEXT:    beq .LBB0_5
 ; O2-NEXT:  ; %bb.4:
 ; O2-NEXT:    clrb
-; O2-NEXT:    leas 21,s
-; O2-NEXT:    puls u,pc
+; O2-NEXT:    rts
 ; O2-NEXT:  .LBB0_5:
-; O2-NEXT:    leas 21,s
-; O2-NEXT:    puls u,pc
+; O2-NEXT:    ldb #1
+; O2-NEXT:    rts
   %nn = sext i32 %b to i64
   %c = icmp eq i64 %a, %nn
   ret i1 %c
@@ -325,85 +324,61 @@ define i1 @sgt_i64_sext_i8(i64 %a, i8 %b) {
 define i1 @ne_i64_zext_i8(i64 %a, i8 %b) {
 ; O0-LABEL: ne_i64_zext_i8:
 ; O0:       ; %bb.0:
-; O0-NEXT:    pshs u
-; O0-NEXT:    leas -20,s
-; O0-NEXT:    ldx 30,s
-; O0-NEXT:    stx <__rs0
-; O0-NEXT:    ldx 28,s
-; O0-NEXT:    stx <__rs1
-; O0-NEXT:    ldx 26,s
-; O0-NEXT:    stx <__rs2
-; O0-NEXT:    ldx 24,s
-; O0-NEXT:    stx <__rs3
 ; O0-NEXT:    clra
-; O0-NEXT:    ldx <__rs0
-; O0-NEXT:    stx 6,s
-; O0-NEXT:    ldx <__rs1
-; O0-NEXT:    stx 4,s
-; O0-NEXT:    ldx <__rs2
-; O0-NEXT:    stx 2,s
-; O0-NEXT:    ldx <__rs3
-; O0-NEXT:    stx ,s
-; O0-NEXT:    std 14,s
-; O0-NEXT:    clrb
-; O0-NEXT:    std 12,s
-; O0-NEXT:    std 10,s
-; O0-NEXT:    std 8,s
-; O0-NEXT:    leau 16,s
-; O0-NEXT:    tfr u,x
-; O0-NEXT:    lbsr __ucmpdi2
-; O0-NEXT:    ldd 2,u
-; O0-NEXT:    cmpb #1
-; O0-NEXT:    bne .LBB3_2
-; O0-NEXT:  ; %bb.1:
-; O0-NEXT:    clrb
-; O0-NEXT:    bra .LBB3_3
-; O0-NEXT:  .LBB3_2:
+; O0-NEXT:    eorb 9,s
+; O0-NEXT:    eora 8,s
+; O0-NEXT:    std <__rs1
+; O0-NEXT:    ldd #0
+; O0-NEXT:    std <__rs0
+; O0-NEXT:    eorb 7,s
+; O0-NEXT:    eora 6,s
+; O0-NEXT:    pshs d
+; O0-NEXT:    ldd <__rs1
+; O0-NEXT:    orb 1,s
+; O0-NEXT:    ora ,s
+; O0-NEXT:    leas 2,s
+; O0-NEXT:    std <__rs1
+; O0-NEXT:    ldd #0
+; O0-NEXT:    eorb 5,s
+; O0-NEXT:    eora 4,s
+; O0-NEXT:    pshs d
+; O0-NEXT:    ldd <__rs1
+; O0-NEXT:    orb 1,s
+; O0-NEXT:    ora ,s
+; O0-NEXT:    leas 2,s
+; O0-NEXT:    std <__rs1
+; O0-NEXT:    ldd <__rs0
+; O0-NEXT:    eorb 3,s
+; O0-NEXT:    eora 2,s
+; O0-NEXT:    std <__rs0
+; O0-NEXT:    ldd <__rs1
+; O0-NEXT:    orb <__rs0lo
+; O0-NEXT:    ora <__rs0hi
+; O0-NEXT:    std <__rs1
+; O0-NEXT:    beq .LBB3_3
+; O0-NEXT:  ; %bb.2:
 ; O0-NEXT:    ldb #1
 ; O0-NEXT:  .LBB3_3:
-; O0-NEXT:    leas 20,s
-; O0-NEXT:    puls u,pc
+; O0-NEXT:    rts
 ;
 ; O2-LABEL: ne_i64_zext_i8:
 ; O2:       ; %bb.0:
-; O2-NEXT:    pshs u
-; O2-NEXT:    leas -20,s
 ; O2-NEXT:    clra
-; O2-NEXT:    ldx 30,s
-; O2-NEXT:    stx <__rs0
-; O2-NEXT:    ldx 28,s
-; O2-NEXT:    stx <__rs1
-; O2-NEXT:    ldx 26,s
-; O2-NEXT:    stx <__rs2
-; O2-NEXT:    ldx 24,s
-; O2-NEXT:    stx <__rs3
-; O2-NEXT:    ldx <__rs0
-; O2-NEXT:    stx 6,s
-; O2-NEXT:    ldx <__rs1
-; O2-NEXT:    stx 4,s
-; O2-NEXT:    ldx <__rs2
-; O2-NEXT:    stx 2,s
-; O2-NEXT:    ldx <__rs3
-; O2-NEXT:    stx ,s
-; O2-NEXT:    std 14,s
-; O2-NEXT:    clrb
-; O2-NEXT:    std 12,s
-; O2-NEXT:    std 10,s
-; O2-NEXT:    std 8,s
-; O2-NEXT:    leau 16,s
-; O2-NEXT:    tfr u,x
-; O2-NEXT:    lbsr __ucmpdi2
-; O2-NEXT:    ldd 2,u
-; O2-NEXT:    cmpb #1
+; O2-NEXT:    eorb 9,s
+; O2-NEXT:    eora 8,s
+; O2-NEXT:    orb 7,s
+; O2-NEXT:    ora 6,s
+; O2-NEXT:    orb 5,s
+; O2-NEXT:    ora 4,s
+; O2-NEXT:    orb 3,s
+; O2-NEXT:    ora 2,s
+; O2-NEXT:    subd #0
 ; O2-NEXT:    bne .LBB3_2
 ; O2-NEXT:  ; %bb.1:
-; O2-NEXT:    clrb
-; O2-NEXT:    leas 20,s
-; O2-NEXT:    puls u,pc
+; O2-NEXT:    rts
 ; O2-NEXT:  .LBB3_2:
 ; O2-NEXT:    ldb #1
-; O2-NEXT:    leas 20,s
-; O2-NEXT:    puls u,pc
+; O2-NEXT:    rts
   %nn = zext i8 %b to i64
   %c = icmp ne i64 %a, %nn
   ret i1 %c

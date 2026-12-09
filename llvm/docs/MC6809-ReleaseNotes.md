@@ -12,6 +12,14 @@ tag with no section here is not published.
 
 ### Faster and smaller
 
+* **A `long long` tested for equality is inline.** `x == y` and `x != 0`
+  on a `long long` built a frame, copied both operands into it and called
+  `__ucmpdi2`; they are now the OR of the four words' differences, as a
+  `long` already was (`x != 0` is `ldd ; orb ; ora` three times, or `ldq ;
+  ord` on the 6309). Ordered compares are still calls. The stdbit tests run
+  15% faster (19% on the 6309), and the C library is smaller at every
+  level, `-O0` included (13,348 bytes at `-Os` on the 6309 with floating
+  point).
 * **The inliner counts a `long long` as four words.** It charged every
   operation it could not simplify the same, so a helper looping over the
   bits of a `long long` (each step a call to `__ashldi3` and `__ucmpdi2`
