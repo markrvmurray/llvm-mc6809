@@ -60,6 +60,12 @@ static cl::opt<bool> EnableFoldAddSub16("mc6809-enable-fold-addsub16", cl::init(
                                         cl::desc("Bug #360: refold byte-decomposed i16 add/sub of an immediate "
                                                  "back into native ADDD/SUBD"));
 
+static cl::opt<bool> ReadBytesFromMerge("mc6809-fold-addsub16-read-merged-bytes", cl::init(true), cl::Hidden,
+                                        cl::desc("Give other readers of a merged add/sub chain's bytes the bytes of the merged word, so that the chain folds"));
+
+static cl::opt<bool> FoldSharedExtracts("mc6809-fold-addsub16-shared-extracts", cl::init(true), cl::Hidden,
+                                        cl::desc("Fold an add/sub chain whose operand bytes are extracts another instruction also reads"));
+
 namespace {
 
 class MC6809FoldAddSub16 : public MachineFunctionPass {
@@ -185,6 +191,111 @@ static bool isChainTailOpcode(unsigned Opc) {
   default:
     return false;
   }
+}
+
+/// Whether Opc is a byte of a carry chain, its head or a later link.
+static bool isChainByteOpcode(unsigned Opc) { return chainTailOpcode(Opc) || isChainTailOpcode(Opc); }
+
+/// A chain whose bytes are merged into a word and also read on their own --
+/// a remainder `x - q * y` stored and then used in `rem - y` -- folds neither
+/// itself nor its reader: the fold below wants the merge to be the bytes'
+/// only reader. Give every other reader the byte from the merged word
+/// (EXTRACT_LO/HI, a subregister of it), so the merge is. Returns whether
+/// anything changed.
+static bool readBytesFromMerge(MachineFunction &MF) {
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  const auto &TII = *MF.getSubtarget().getInstrInfo();
+  const TargetRegisterInfo &TRI = *MRI.getTargetRegisterInfo();
+  bool Changed = false;
+  for (MachineBasicBlock &MBB : MF) {
+    SmallVector<MachineInstr *, 8> Merges;
+    for (MachineInstr &MI : MBB)
+      if (MI.getOpcode() == MC6809::MERGE_LOHI_i16)
+        Merges.push_back(&MI);
+    for (MachineInstr *Merge : Merges) {
+      Register Whole = Merge->getOperand(0).getReg();
+      Register LoR = Merge->getOperand(1).getReg();
+      Register HiR = Merge->getOperand(2).getReg();
+      if (!Whole.isVirtual() || !LoR.isVirtual() || !HiR.isVirtual() || LoR == HiR)
+        continue;
+      MachineInstr *LoDef = MRI.getVRegDef(LoR);
+      MachineInstr *HiDef = MRI.getVRegDef(HiR);
+      // Both bytes made by one chain in this block, so that the merge, which
+      // follows them here, comes before every other reader in this block
+      // that it is placed ahead of, and dominates every reader elsewhere.
+      if (!LoDef || !HiDef || LoDef->getParent() != &MBB || HiDef->getParent() != &MBB || !isChainByteOpcode(LoDef->getOpcode()) || !isChainByteOpcode(HiDef->getOpcode()))
+        continue;
+      auto AfterMerge = [&](const MachineInstr &U) {
+        if (U.getParent() != &MBB)
+          return true;
+        for (auto It = std::next(Merge->getIterator()); It != MBB.end(); ++It)
+          if (&*It == &U)
+            return true;
+        return false;
+      };
+      // The extracts go before the first reader in each block, so that what
+      // lives from the merge to there is the one word, not two bytes pinned
+      // to A and B; and before a chain's head, not between two of its links,
+      // where the carry is in C. An extract sets N, Z and V (and leaves C),
+      // so a reader of those, or a PHI, keeps its byte.
+      SmallVector<std::pair<MachineOperand *, bool>, 4> Others; // (use, is the high byte)
+      bool Movable = true;
+      for (auto [R, IsHi] : {std::pair{LoR, false}, std::pair{HiR, true}})
+        for (MachineOperand &MO : MRI.use_nodbg_operands(R)) {
+          MachineInstr &U = *MO.getParent();
+          if (&U == Merge)
+            continue;
+          if (U.isPHI() || !AfterMerge(U) || U.readsRegister(MC6809::NZ, &TRI) || U.readsRegister(MC6809::V, &TRI)) {
+            Movable = false;
+            break;
+          }
+          Others.push_back({&MO, IsHi});
+        }
+      if (!Movable || Others.empty())
+        continue;
+      // The first reader in each block, and the classes the readers there
+      // allow for each byte.
+      struct Site {
+        MachineInstr *First = nullptr;
+        const TargetRegisterClass *RC[2] = {&MC6809::ACC8_ABRegClass, &MC6809::ACC8_ABRegClass};
+      };
+      DenseMap<MachineBasicBlock *, Site> Sites;
+      for (auto [MO, IsHi] : Others) {
+        MachineInstr &U = *MO->getParent();
+        Site &S = Sites[U.getParent()];
+        if (!S.First)
+          S.First = &U;
+        else
+          for (MachineInstr &I : *U.getParent()) {
+            if (&I == S.First)
+              break;
+            if (&I == &U) {
+              S.First = &U;
+              break;
+            }
+          }
+        S.RC[IsHi] = S.RC[IsHi] ? TRI.getCommonSubClass(S.RC[IsHi], MRI.getRegClass(MO->getReg())) : nullptr;
+      }
+      for (auto &[BB, S] : Sites)
+        if (!S.RC[0] || !S.RC[1])
+          Movable = false;
+      if (!Movable)
+        continue;
+      DenseMap<MachineBasicBlock *, std::pair<Register, Register>> New;
+      for (auto &[BB, S] : Sites) {
+        Register Lo = MRI.createVirtualRegister(S.RC[0]), Hi = MRI.createVirtualRegister(S.RC[1]);
+        BuildMI(*BB, S.First, S.First->getDebugLoc(), TII.get(MC6809::EXTRACT_LO_i16), Lo).addReg(Whole);
+        BuildMI(*BB, S.First, S.First->getDebugLoc(), TII.get(MC6809::EXTRACT_HI_i16), Hi).addReg(Whole);
+        New[BB] = {Lo, Hi};
+      }
+      for (auto [MO, IsHi] : Others) {
+        auto [Lo, Hi] = New[MO->getParent()->getParent()];
+        MO->setReg(IsHi ? Hi : Lo);
+      }
+      Changed = true;
+    }
+  }
+  return Changed;
 }
 
 /// Whether MI, an instruction that is neither a store nor a call, may read
@@ -372,9 +483,30 @@ bool MC6809FoldAddSub16::runOnMachineFunction(MachineFunction &MF) {
   MachineRegisterInfo &MRI = MF.getRegInfo();
   const auto &TII = *MF.getSubtarget().getInstrInfo();
   const auto &TRI = *MF.getSubtarget().getRegisterInfo();
-  bool Changed = splitChainedChains(MF);
+  bool Changed = ReadBytesFromMerge && readBytesFromMerge(MF);
+  Changed |= splitChainedChains(MF);
 
   auto DefOf = [&](Register R) -> MachineInstr * { return R.isVirtual() ? MRI.getVRegDef(R) : nullptr; };
+  // An extract this chain shares (machine CSE merges equal ones) can be read
+  // past when its other readers are bytes of add/sub chains too: they fold in
+  // their turn and leave it dead. Read past for any other reader, it keeps a
+  // byte alive beside the word it comes from. On the 6809 the word's add or
+  // subtract needs D, A and B are its halves, and D is saved and restored
+  // around it (strcmp-1's fill loop, `*p++ = c` then `c + 1`: 4% slower).
+  // The 6309 does it in W and keeps the byte in B (25% faster).
+  bool Has6309 = MF.getSubtarget<MC6809Subtarget>().has6309();
+  auto SharedOnlyWithChains = [&](Register Byte) {
+    if (MRI.hasOneNonDBGUse(Byte))
+      return true;
+    if (!FoldSharedExtracts)
+      return false;
+    if (Has6309)
+      return true;
+    for (const MachineInstr &U : MRI.use_nodbg_instructions(Byte))
+      if (!isChainByteOpcode(U.getOpcode()))
+        return false;
+    return true;
+  };
 
   SmallVector<MachineInstr *, 8> ToErase;
   for (MachineBasicBlock &MBB : MF) {
@@ -491,11 +623,16 @@ bool MC6809FoldAddSub16::runOnMachineFunction(MachineFunction &MF) {
       SmallVector<MachineInstr *, 2> SrcDefsToErase;
       bool MaterialiseConst = false;
       int16_t ConstImm = 0;
-      if (LoSrcDef->getOpcode() == MC6809::EXTRACT_LO_i16 && HiSrcDef->getOpcode() == MC6809::EXTRACT_HI_i16 && LoSrcDef->getOperand(1).getReg() == HiSrcDef->getOperand(1).getReg() && MRI.hasOneNonDBGUse(LoSrc) && MRI.hasOneNonDBGUse(HiSrc)) {
+      if (LoSrcDef->getOpcode() == MC6809::EXTRACT_LO_i16 && HiSrcDef->getOpcode() == MC6809::EXTRACT_HI_i16 && LoSrcDef->getOperand(1).getReg() == HiSrcDef->getOperand(1).getReg() && SharedOnlyWithChains(LoSrc) &&
+          SharedOnlyWithChains(HiSrc)) {
         // Extracted-halves minuend: the common `x +/- y`, `x - 1`, ... shape.
+        // The 16-bit operation reads the word itself; a shared extract stays
+        // for its other reader until that folds too.
         Src = LoSrcDef->getOperand(1).getReg();
-        SrcDefsToErase.push_back(LoSrcDef);
-        SrcDefsToErase.push_back(HiSrcDef);
+        if (MRI.hasOneNonDBGUse(LoSrc))
+          SrcDefsToErase.push_back(LoSrcDef);
+        if (MRI.hasOneNonDBGUse(HiSrc))
+          SrcDefsToErase.push_back(HiSrcDef);
       } else if ((Kind == Mem || Kind == Reg) && LoSrcDef->getOpcode() == MC6809::Load_i8_Imm && HiSrcDef->getOpcode() == MC6809::Load_i8_Imm && LoSrcDef->getOperand(1).isImm() && HiSrcDef->getOperand(1).isImm()) {
         // Constant minuend (`0 - x` negate, `C - x`) against a memory or
         // register subtrahend. The memory form becomes `ldd #imm; subd mem`;
@@ -568,14 +705,17 @@ bool MC6809FoldAddSub16::runOnMachineFunction(MachineFunction &MF) {
         Register HiS2 = HiDef->getOperand(2).getReg();
         MachineInstr *LoS2Def = DefOf(LoS2);
         MachineInstr *HiS2Def = DefOf(HiS2);
-        if (!LoS2Def || LoS2Def->getOpcode() != MC6809::EXTRACT_LO_i16 || !HiS2Def || HiS2Def->getOpcode() != MC6809::EXTRACT_HI_i16 || LoS2Def->getOperand(1).getReg() != HiS2Def->getOperand(1).getReg() || !MRI.hasOneNonDBGUse(LoS2) ||
-            !MRI.hasOneNonDBGUse(HiS2)) {
+        if (!LoS2Def || LoS2Def->getOpcode() != MC6809::EXTRACT_LO_i16 || !HiS2Def || HiS2Def->getOpcode() != MC6809::EXTRACT_HI_i16 || LoS2Def->getOperand(1).getReg() != HiS2Def->getOperand(1).getReg() ||
+            !SharedOnlyWithChains(LoS2) || !SharedOnlyWithChains(HiS2)) {
           MIB->eraseFromParent();
           continue;
         }
         MIB.addReg(LoS2Def->getOperand(1).getReg());
-        ToErase.push_back(LoS2Def);
-        ToErase.push_back(HiS2Def);
+        // As for the minuend: a shared extract stays for its other reader.
+        if (MRI.hasOneNonDBGUse(LoS2))
+          ToErase.push_back(LoS2Def);
+        if (MRI.hasOneNonDBGUse(HiS2))
+          ToErase.push_back(HiS2Def);
       }
 
       ToErase.push_back(&MI);
@@ -589,6 +729,12 @@ bool MC6809FoldAddSub16::runOnMachineFunction(MachineFunction &MF) {
 
   for (MachineInstr *MI : ToErase)
     MI->eraseFromParent();
+  // An extract two folded chains shared was kept by each for the other.
+  if (Changed)
+    for (MachineBasicBlock &MBB : MF)
+      for (MachineInstr &MI : make_early_inc_range(MBB))
+        if ((MI.getOpcode() == MC6809::EXTRACT_LO_i16 || MI.getOpcode() == MC6809::EXTRACT_HI_i16) && MI.getOperand(0).getReg().isVirtual() && MRI.use_empty(MI.getOperand(0).getReg()))
+          MI.eraseFromParent();
 
   Changed |= hoistChainMerges(MF);
   return Changed;

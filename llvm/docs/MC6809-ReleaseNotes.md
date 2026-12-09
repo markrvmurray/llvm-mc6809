@@ -250,6 +250,14 @@ compiler, is behind the few tests that got slower: the smallest programs
 pay about a thousand cycles more for its new checks at exit, and `fwrite`
 now checks that a file is open for writing.
 
+* **More 16-bit adds and subtracts kept whole.** A 16-bit add or subtract
+  whose result was also used again later -- a remainder stored and then
+  corrected by `rem - d` -- or one of whose operands another add or
+  subtract also used, was done a byte at a time (`subb ; sbca`). Those are
+  now one `subd`/`addd` (`subr`/`addr` on the 6309): the 6309 library at
+  -Os has 23 such byte pairs where it had 84, and each library is 2.1 to
+  3.6 KB smaller.
+
 ### Calls in tail position
 
 A call that is the last thing a function does is now a jump. `return g(x +

@@ -2,13 +2,12 @@
 
 ; A loop latch stepping two counters, branching on the first one's carry
 ; (its exit test, x + 1 == 0). The first counter's add is moved down past
-; the second's to just before the branch, with the byte add with carry
-; whose carry the branch reads, so the branch tests C directly.
+; the second's to just before the branch, and the branch tests its carry
+; directly.
 
 ; CHECK-LABEL: two_counters:
 ; CHECK:       leay -1,y
-; CHECK:       adda #1
-; CHECK-NEXT:  adcb #0
+; CHECK:       addd #1
 ; CHECK-NEXT:  bhs .LBB0_1
 declare { i16, i1 } @llvm.uadd.with.overflow.i16(i16, i16)
 define void @two_counters(ptr %pa, ptr %pb) {

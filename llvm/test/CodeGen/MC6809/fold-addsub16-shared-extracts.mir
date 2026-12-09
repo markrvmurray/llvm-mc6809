@@ -1,0 +1,325 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-fold-addsub16 -verify-machineinstrs %s -o - | FileCheck %s --check-prefixes=CHECK,M6809
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=mc6809-fold-addsub16 -verify-machineinstrs %s -o - | FileCheck %s --check-prefixes=CHECK,HD6309
+
+# Two 16-bit chains, x - y and z + y, legalized to bytes. Machine CSE has
+# given them one pair of extracts of y. Each chain is folded to a 16-bit
+# operation reading y itself; the extracts, read by nothing else, go.
+# Where another instruction (a byte store) also reads one of the shared
+# extracts, folding keeps that byte alive beside y. On the 6809 the 16-bit
+# operation needs D, of which the byte is a half, so the chains are left
+# alone; the 6309 can do it in W, and folds them.
+
+# CHECK-LABEL: name: shared
+# CHECK-NOT:   EXTRACT_
+# CHECK:       Sub_i16_Reg %22, %23
+# CHECK-NOT:   EXTRACT_
+# CHECK:       Add_i16_Reg %24, %23
+# CHECK-NOT:   EXTRACT_
+
+# CHECK-LABEL: name: shared_other_reader
+# M6809:       SubSetCarry_i8_Reg
+# M6809:       AddSetCarry_i8_Reg
+# HD6309-NOT:  SetCarry
+# HD6309:      %16:acc8_ab = EXTRACT_LO_i16 %23
+# HD6309:      Sub_i16_Reg %22, %23
+# HD6309:      Add_i16_Reg %24, %23
+# HD6309-NOT:  SetCarry
+# CHECK:       Store_i8_Mem %16
+
+--- |
+  ; ModuleID = 'shared.ll'
+  source_filename = "shared.ll"
+  target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
+  target triple = "mc6809"
+  
+  declare i16 @g()
+  
+  declare void @h(i16)
+  
+  define void @shared(i1 %c) {
+    %x = call i16 @g()
+    %y = call i16 @g()
+    %a = sub i16 %x, %y
+    call void @h(i16 %a)
+    br i1 %c, label %t, label %e
+  
+  t:                                                ; preds = %0
+    %b = add i16 %x, %y
+    call void @h(i16 %b)
+    ret void
+  
+  e:                                                ; preds = %0
+    ret void
+  }
+
+  define void @shared_other_reader(i1 %c) {
+    %x = call i16 @g()
+    %y = call i16 @g()
+    %a = sub i16 %x, %y
+    call void @h(i16 %a)
+    br i1 %c, label %t, label %e
+  
+  t:                                                ; preds = %0
+    %b = add i16 %x, %y
+    call void @h(i16 %b)
+    ret void
+  
+  e:                                                ; preds = %0
+    ret void
+  }
+...
+---
+name:            shared
+alignment:       1
+exposesReturnsTwice: false
+legalized:       true
+regBankSelected: true
+selected:        true
+failedISel:      false
+tracksRegLiveness: true
+hasWinCFI:       false
+noPhis:          false
+isSSA:           true
+noVRegs:         false
+hasFakeUses:     false
+callsEHReturn:   false
+callsUnwindInit: false
+hasEHContTarget: false
+hasEHScopes:     false
+hasEHFunclets:   false
+isOutlined:      false
+debugInstrRef:   false
+failsVerification: false
+tracksDebugUserValues: false
+registers:
+  - { id: 0, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 1, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 2, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 3, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 4, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 5, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 6, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 7, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 8, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 9, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 10, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 11, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 12, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 13, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 14, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 15, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 16, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 17, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 18, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 19, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 20, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 21, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 22, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 23, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 24, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 25, class: acc16, preferred-register: '', flags: [  ] }
+liveins:         []
+frameInfo:
+  isFrameAddressTaken: false
+  isReturnAddressTaken: false
+  hasStackMap:     false
+  hasPatchPoint:   false
+  stackSize:       0
+  offsetAdjustment: 0
+  maxAlignment:    1
+  adjustsStack:    true
+  hasCalls:        true
+  framePointerPolicy: none
+  stackProtector:  ''
+  functionContext: ''
+  maxCallFrameSize: 4294967295
+  cvBytesOfCalleeSavedRegisters: 0
+  hasOpaqueSPAdjustment: false
+  hasVAStart:      false
+  hasMustTailInVarArgFunc: false
+  hasTailCall:     false
+  isCalleeSavedInfoValid: false
+  localFrameSize:  0
+fixedStack:      []
+stack:           []
+entry_values:    []
+callSites:       []
+debugValueSubstitutions: []
+constants:       []
+machineFunctionInfo: {}
+body:             |
+  bb.1 (%ir-block.0):
+    successors: %bb.2(0x40000000), %bb.3(0x40000000)
+    liveins: $ab
+  
+    %1:acc8 = COPY $ab
+    %0:acc8 = AND_i8_Imm %1, 1, implicit-def dead $nz, implicit-def dead $v
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    LongBranchSubroutine @g, mc6809_csr, implicit-def $ix
+    %2:index16 = COPY $ix
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    LongBranchSubroutine @g, mc6809_csr, implicit-def $ix
+    %3:index16 = COPY $ix
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    %22:acc16 = COPY %2
+    %23:acc16 = COPY %3
+    %16:acc8_ab = EXTRACT_LO_i16 %23, implicit-def dead $nz, implicit-def dead $v
+    %17:acc8_ab = EXTRACT_HI_i16 %23, implicit-def dead $nz, implicit-def dead $v
+    %14:acc8_ab = EXTRACT_LO_i16 %22, implicit-def dead $nz, implicit-def dead $v
+    %15:acc8_ab = EXTRACT_HI_i16 %22, implicit-def dead $nz, implicit-def dead $v
+    %18:acc8_ab = SubSetCarry_i8_Reg %14, %16, implicit-def dead $nz, implicit-def dead $v, implicit-def $c, implicit-def %19
+    %20:acc8_ab = SubSetCarryUse_i8_Reg %15, %17, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c, implicit $c, implicit-def %21, implicit %19
+    %4:acc16 = MERGE_LOHI_i16 %18, %20, implicit-def dead $nz, implicit-def dead $v
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    $ix = COPY %4
+    LongBranchSubroutine @h, mc6809_csr, implicit $ix
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    TestBranch_i8_Reg 6, %0, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.3
+  
+  bb.2.t:
+    %24:acc16 = COPY %2
+    %25:acc16 = COPY %3
+    %6:acc8_ab = EXTRACT_LO_i16 %24, implicit-def dead $nz, implicit-def dead $v
+    %7:acc8_ab = EXTRACT_HI_i16 %24, implicit-def dead $nz, implicit-def dead $v
+    %10:acc8_ab = AddSetCarry_i8_Reg %6, %16, implicit-def dead $nz, implicit-def dead $v, implicit-def $c, implicit-def %11
+    %12:acc8_ab = AddSetCarryUse_i8_Reg %7, %17, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c, implicit $c, implicit-def %13, implicit %11
+    %5:acc16 = MERGE_LOHI_i16 %10, %12, implicit-def dead $nz, implicit-def dead $v
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    $ix = COPY %5
+    LongBranchSubroutine @h, mc6809_csr, implicit $ix
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    RTSr
+  
+  bb.3.e:
+    RTSr
+...
+---
+name:            shared_other_reader
+alignment:       1
+exposesReturnsTwice: false
+legalized:       true
+regBankSelected: true
+selected:        true
+failedISel:      false
+tracksRegLiveness: true
+hasWinCFI:       false
+noPhis:          false
+isSSA:           true
+noVRegs:         false
+hasFakeUses:     false
+callsEHReturn:   false
+callsUnwindInit: false
+hasEHContTarget: false
+hasEHScopes:     false
+hasEHFunclets:   false
+isOutlined:      false
+debugInstrRef:   false
+failsVerification: false
+tracksDebugUserValues: false
+registers:
+  - { id: 0, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 1, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 2, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 3, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 4, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 5, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 6, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 7, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 8, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 9, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 10, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 11, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 12, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 13, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 14, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 15, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 16, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 17, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 18, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 19, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 20, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 21, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 22, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 23, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 24, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 25, class: acc16, preferred-register: '', flags: [  ] }
+liveins:         []
+frameInfo:
+  isFrameAddressTaken: false
+  isReturnAddressTaken: false
+  hasStackMap:     false
+  hasPatchPoint:   false
+  stackSize:       0
+  offsetAdjustment: 0
+  maxAlignment:    1
+  adjustsStack:    true
+  hasCalls:        true
+  framePointerPolicy: none
+  stackProtector:  ''
+  functionContext: ''
+  maxCallFrameSize: 4294967295
+  cvBytesOfCalleeSavedRegisters: 0
+  hasOpaqueSPAdjustment: false
+  hasVAStart:      false
+  hasMustTailInVarArgFunc: false
+  hasTailCall:     false
+  isCalleeSavedInfoValid: false
+  localFrameSize:  0
+fixedStack:      []
+stack:           []
+entry_values:    []
+callSites:       []
+debugValueSubstitutions: []
+constants:       []
+machineFunctionInfo: {}
+body:             |
+  bb.1 (%ir-block.0):
+    successors: %bb.2(0x40000000), %bb.3(0x40000000)
+    liveins: $ab
+  
+    %1:acc8 = COPY $ab
+    %0:acc8 = AND_i8_Imm %1, 1, implicit-def dead $nz, implicit-def dead $v
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    LongBranchSubroutine @g, mc6809_csr, implicit-def $ix
+    %2:index16 = COPY $ix
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    LongBranchSubroutine @g, mc6809_csr, implicit-def $ix
+    %3:index16 = COPY $ix
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    %22:acc16 = COPY %2
+    %23:acc16 = COPY %3
+    %16:acc8_ab = EXTRACT_LO_i16 %23, implicit-def dead $nz, implicit-def dead $v
+    %17:acc8_ab = EXTRACT_HI_i16 %23, implicit-def dead $nz, implicit-def dead $v
+    %14:acc8_ab = EXTRACT_LO_i16 %22, implicit-def dead $nz, implicit-def dead $v
+    %15:acc8_ab = EXTRACT_HI_i16 %22, implicit-def dead $nz, implicit-def dead $v
+    %18:acc8_ab = SubSetCarry_i8_Reg %14, %16, implicit-def dead $nz, implicit-def dead $v, implicit-def $c, implicit-def %19
+    %20:acc8_ab = SubSetCarryUse_i8_Reg %15, %17, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c, implicit $c, implicit-def %21, implicit %19
+    %4:acc16 = MERGE_LOHI_i16 %18, %20, implicit-def dead $nz, implicit-def dead $v
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    $ix = COPY %4
+    LongBranchSubroutine @h, mc6809_csr, implicit $ix
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    TestBranch_i8_Reg 6, %0, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.3
+  
+  bb.2.t:
+    %24:acc16 = COPY %2
+    %25:acc16 = COPY %3
+    %6:acc8_ab = EXTRACT_LO_i16 %24, implicit-def dead $nz, implicit-def dead $v
+    %7:acc8_ab = EXTRACT_HI_i16 %24, implicit-def dead $nz, implicit-def dead $v
+    %10:acc8_ab = AddSetCarry_i8_Reg %6, %16, implicit-def dead $nz, implicit-def dead $v, implicit-def $c, implicit-def %11
+    %12:acc8_ab = AddSetCarryUse_i8_Reg %7, %17, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c, implicit $c, implicit-def %13, implicit %11
+    %5:acc16 = MERGE_LOHI_i16 %10, %12, implicit-def dead $nz, implicit-def dead $v
+    Store_i8_Mem %16, $ss, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s8))
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    $ix = COPY %5
+    LongBranchSubroutine @h, mc6809_csr, implicit $ix
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    RTSr
+  
+  bb.3.e:
+    RTSr
+...

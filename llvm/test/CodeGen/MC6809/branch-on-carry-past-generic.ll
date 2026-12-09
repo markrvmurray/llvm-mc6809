@@ -9,8 +9,8 @@
 ; first, as is done by default, avoids the case; it is turned off here.)
 
 ; CHECK-LABEL: two_counters:
-; CHECK:       adca #0
-; CHECK-NEXT:  ldb #0
+; CHECK:       addd #1
+; CHECK:       ldb #0
 ; CHECK-NEXT:  adcb #0
 ; CHECK-NOT:   {{bhs|bcc|blo|bcs}} .LBB0_1
 ; CHECK:       {{beq|bne}} .LBB0_1
