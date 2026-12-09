@@ -59,13 +59,14 @@ static bool becomesLibcall(const Instruction &I, bool Is6309) {
     return Bits > 16;
   }
   case Instruction::ICmp: {
-    // Ordered compares of a long long are __cmpdi2 and __ucmpdi2, and of a
-    // long, on the 6309, __cmpsi2 and __ucmpsi2. A long long tested for
-    // equality is its words compared.
+    // Ordered compares of a long long are __cmpdi2 and __ucmpdi2, and of two
+    // longs, on the 6309, __cmpsi2 and __ucmpsi2: there a long compared with
+    // a constant is subtracted in Q, or its bytes are ORed together. A long
+    // long tested for equality is its words compared.
     unsigned Bits = I.getOperand(0)->getType()->getScalarSizeInBits();
-    if (cast<ICmpInst>(I).isEquality())
-      return Bits == 32 && Is6309;
-    return Bits > 32 || (Bits == 32 && Is6309);
+    if (Bits == 32 && Is6309)
+      return !IsConstant(1);
+    return Bits > 32 && !cast<ICmpInst>(I).isEquality();
   }
   default:
     return false;
