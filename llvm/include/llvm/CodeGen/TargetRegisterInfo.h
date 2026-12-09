@@ -1085,13 +1085,18 @@ public:
   virtual bool shouldRegionSplitForVirtReg(const MachineFunction &MF,
                                            const LiveInterval &VirtReg) const;
 
-  /// Whether a value split around a compact region (kept in a register where
-  /// it is used, spilled elsewhere) is spilled rather than given a register
-  /// with a per-use cost. For a target whose spare registers are memory, the
-  /// region in one only moves the value between its stack slot and that
-  /// memory, and adds the copies.
-  virtual bool compactRegionNeedsCheapReg(const MachineFunction &MF) const {
-    return false;
+  /// How many uses of a piece of a split value, held in a register with a
+  /// per-use cost, one of its edges weighs as much as. An edge is where the
+  /// piece meets the rest of the value: a copy to or from another piece, or a
+  /// load or store of the value's stack slot. The greedy allocator spills
+  /// such a piece rather than give it such a register when its edges, so
+  /// weighted and counted by block frequency, outweigh its uses. Zero, the
+  /// default, leaves the piece its register. For a target whose spare
+  /// registers are memory: there an edge moves the value from one place in
+  /// memory to another, and a use in the register saves little over a use of
+  /// the slot.
+  virtual unsigned getCostlyRegEdgeWeight(const MachineFunction &MF) const {
+    return 0;
   }
 
   /// Last chance recoloring has a high compile time cost especially for

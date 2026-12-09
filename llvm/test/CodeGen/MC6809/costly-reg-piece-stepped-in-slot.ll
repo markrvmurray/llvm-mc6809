@@ -1,27 +1,18 @@
 ; RUN: llc -mtriple=mc6809 -O2 < %s | FileCheck %s
-; RUN: llc -mtriple=mc6809 -O2 -mc6809-compact-region-needs-real-reg=false < %s \
-; RUN:   | FileCheck %s --check-prefix=IMAG
 ;
 ; A loop counter kept on the stack across the call in the loop. The register
-; allocator split it around a compact region (the latch, where it is
-; stepped) and gave that region __rs0, an imaginary register: direct-page
-; memory, no cheaper than the stack slot. Each pass then reloaded the
-; counter into __rs0, stepped it there, carried it over the backedge and
-; spilled it back to its slot. A compact region's value that would take an
-; imaginary register is spilled instead, and the counter is stepped in its
-; slot.
+; allocator split it and gave the piece in the latch, where it is stepped,
+; __rs0: an imaginary register, direct-page memory, little cheaper than the
+; stack slot. Each pass then reloaded the counter into __rs0, stepped it
+; there, carried it over the backedge and spilled it back to its slot. The
+; piece has two edges and one use, so it is spilled instead, and the counter
+; is stepped in its slot.
 ;
 ; CHECK-LABEL: main:
 ; CHECK:       leay 2,y
 ; CHECK-NEXT:  ldd [[SLOT:[0-9]+]],s
 ; CHECK-NEXT:  addd #-1
 ; CHECK-NEXT:  std [[SLOT]],s
-;
-; IMAG-LABEL:  main:
-; IMAG:        leay 2,y
-; IMAG-NEXT:   ldd <__rs0
-; IMAG-NEXT:   addd #-1
-; IMAG-NEXT:   std <__rs0
 
 target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
 target triple = "mc6809-unknown-unknown"

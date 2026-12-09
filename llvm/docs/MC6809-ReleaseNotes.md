@@ -70,6 +70,18 @@ tag with no section here is not published.
   to the next and back. newlib's `memcpy-1` test at `-Oz` spent a quarter of
   its cycles doing that; it is now 27% faster, and the `-Oz` tests 1.2%
   faster in all.
+* **No round trips between the stack and the direct-page registers in a
+  loop.** A value that could not keep one register for its whole life was
+  split, and a piece of it could be given a direct-page register for a
+  stretch where nothing used it: it was loaded from its stack slot into
+  `__rs0` on the way into the stretch and stored back on the way out, on
+  every pass of a loop. A value live across a call in a loop was stored
+  before the call and loaded back into `__rs0` after it. Such a piece now
+  stays in its stack slot unless its uses outweigh those moves. The C
+  library is 0.7 to 2.9 KB smaller without floating point and 1.9 to 8.2 KB
+  smaller with it, the tests run 0.7% to 1.7% faster in total at the 6809
+  levels without floating point, and `test-iconv` with LTO is 23% faster.
+  One test is slower: newlib's `memcpy-1`, by 1.4% to 10%, most on the 6309.
 * **D saved less often.** A value kept in a direct-page register is now
   tested, compared with a constant and stepped by a constant in a free index
   register (`ldx <__rs3 ; leax 1,x ; stx <__rs3 ; cmpx #1024`) where D used

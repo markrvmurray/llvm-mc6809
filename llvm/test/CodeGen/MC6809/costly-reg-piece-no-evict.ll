@@ -1,35 +1,24 @@
 ; RUN: llc -O2 -verify-machineinstrs < %s | FileCheck %s
-; RUN: llc -O2 -verify-machineinstrs -compact-region-no-costly-evict=false < %s \
-; RUN:   | FileCheck %s --check-prefix=EVICT
 ;
 ; newlib's memcpy-1 test at -Oz (picolibc), its main as clang leaves it. The
 ; loop that checks the destination byte by byte holds its counter in D where
 ; it is stepped and compared, and stacks it across the calls that report an
-; error. The register allocator splits the counter around that compact
-; region, and the region's interval found D taken by a piece of the same
-; counter and evicted an argument of the error calls from __rs0 instead: an
-; imaginary register, direct-page memory. That argument, split in turn,
-; evicted the next one from __rs1, and so on down to __rs2, so each pass
-; through the loop moved three values round the imaginary registers and
-; back, about a third more cycles for the whole test.
+; error. The register allocator splits the counter, and the piece in the
+; loop found D taken by another piece of the same counter and evicted an
+; argument of the error calls from __rs0 instead: an imaginary register,
+; direct-page memory. That argument, split in turn, evicted the next one from
+; __rs1, and so on down to __rs2, so each pass through the loop moved three
+; values round the imaginary registers and back, about a third more cycles
+; for the whole test.
 ;
-; A compact region's interval that would be spilled rather than take a
-; register with a per-use cost does not evict a value from one either. The
-; loop still reads the error calls' arguments from the imaginary registers;
-; it no longer moves them from one to another.
+; A piece of a split value that would be spilled rather than take a register
+; with a per-use cost does not evict a value from one either. The loop moves
+; nothing from one imaginary register to another.
 ;
 ; CHECK-LABEL: main:
 ; CHECK:       ; %for.cond52
 ; CHECK-NOT:   stx <__rs{{[012]}}
 ; CHECK:       ; %for.cond97.preheader
-;
-; EVICT-LABEL: main:
-; EVICT:       ; %for.cond52
-; EVICT:       ldx <__rs1
-; EVICT-NEXT:  stx <__rs2
-; EVICT-NEXT:  ldx <__rs0
-; EVICT-NEXT:  stx <__rs1
-; EVICT:       ; %for.cond97.preheader
 
 target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
 target triple = "mc6809-unknown-unknown"

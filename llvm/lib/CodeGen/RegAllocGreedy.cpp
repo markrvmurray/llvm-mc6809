@@ -84,12 +84,6 @@ STATISTIC(NumGlobalSplits, "Number of split global live ranges");
 STATISTIC(NumLocalSplits,  "Number of split local live ranges");
 STATISTIC(NumEvicted,      "Number of interferences evicted");
 
-static cl::opt<bool> CompactRegionNoCostlyEvict(
-    "compact-region-no-costly-evict", cl::Hidden, cl::init(true),
-    cl::desc("A compact region's interval (and its pieces) that would be "
-             "spilled rather than take a register with a per-use cost does "
-             "not evict a value from such a register either"));
-
 static cl::opt<SplitEditor::ComplementSpillMode> SplitSpillMode(
     "split-spill-mode", cl::Hidden,
     cl::desc("Spill mode for splitting live ranges"),
@@ -1341,19 +1335,12 @@ void RAGreedy::splitAroundRegion(LiveRangeEdit &LREdit,
   // - Candidate intervals can be assigned to Cand.PhysReg.
   // - Block-local splits are candidates for local splitting.
   // - DCE leftovers should go back on the queue.
-  unsigned CompactIntv = 0;
-  for (unsigned C : UsedCands)
-    if (!GlobalCand[C].PhysReg)
-      CompactIntv = GlobalCand[C].IntvIdx;
   for (unsigned I = 0, E = LREdit.size(); I != E; ++I) {
     const LiveInterval &Reg = LIS->getInterval(LREdit.get(I));
 
     // Ignore old intervals from DCE.
     if (ExtraInfo->getOrInitStage(Reg.reg()) != RS_New)
       continue;
-
-    if (CompactIntv && IntvMap[I] == CompactIntv)
-      CompactRegionIntervals.insert(Reg.reg());
 
     // Remainder interval. Don't try splitting again, spill if it doesn't
     // allocate.
@@ -2922,16 +2909,15 @@ MCRegister RAGreedy::selectOrSplitImpl(const LiveInterval &VirtReg,
       AllocationOrder::create(VirtReg.reg(), *VRM, RegClassInfo, Matrix);
   if (MCRegister PhysReg =
           tryAssign(VirtReg, Order, NewVRegs, FixedRegisters)) {
-    // A compact region holds a value in a register where it is used, so as
-    // not to reload it there. In a register that costs a memory access each
-    // use, it is no better than the stack slot the rest of the value is in,
-    // and the copies at the region's edges are loads and stores: spill it.
+    // A piece of a split value is in a register so as not to be reloaded
+    // where it is used. In a register that costs a memory access each use
+    // that saves little, and every edge it shares with the rest of the value
+    // is a load and a store: spill it where the edges outweigh the uses.
     if (RegCosts[PhysReg] && NewVRegs.empty() &&
-        compactRegionNeedsCheapReg(VirtReg) &&
-        !compactRegionMeetsAssignedSibling(VirtReg)) {
-      LLVM_DEBUG(dbgs() << "Compact region interval would take "
-                        << printReg(PhysReg, TRI) << ", which costs a use; "
-                        << "spilling it instead.\n");
+        pieceNotWorthCostlyReg(VirtReg, PhysReg)) {
+      LLVM_DEBUG(dbgs() << "Piece would take " << printReg(PhysReg, TRI)
+                        << ", which costs a use, and its edges outweigh its "
+                        << "uses; spilling it instead.\n");
       return spillVirtReg(VirtReg, Order, NewVRegs);
     }
     // When NewVRegs is not empty, we may have made decisions such as evicting
@@ -2992,11 +2978,6 @@ MCRegister RAGreedy::selectOrSplitImpl(const LiveInterval &VirtReg,
     // Try splitting VirtReg or interferences.
     unsigned NewVRegSizeBefore = NewVRegs.size();
     MCRegister PhysReg = trySplit(VirtReg, Order, NewVRegs, FixedRegisters);
-    // The pieces of a compact region's interval are the region's too.
-    if (CompactRegionNoCostlyEvict &&
-        CompactRegionIntervals.contains(VirtReg.reg()))
-      for (Register R : drop_begin(NewVRegs, NewVRegSizeBefore))
-        CompactRegionIntervals.insert(R);
     if (PhysReg || (NewVRegs.size() - NewVRegSizeBefore))
       return PhysReg;
   }
@@ -3061,35 +3042,46 @@ MCRegister RAGreedy::selectOrSplitImpl(const LiveInterval &VirtReg,
   return spillVirtReg(VirtReg, Order, NewVRegs);
 }
 
-bool RAGreedy::compactRegionMayNotEvict(const LiveInterval &VirtReg) const {
-  return CompactRegionNoCostlyEvict && compactRegionNeedsCheapReg(VirtReg);
-}
-
-bool RAGreedy::compactRegionNeedsCheapReg(const LiveInterval &VirtReg) const {
-  return VirtReg.isSpillable() &&
-         CompactRegionIntervals.contains(VirtReg.reg()) &&
-         TRI->compactRegionNeedsCheapReg(*MF);
-}
-
-// Whether a copy joins a compact region's interval to a sibling interval of
-// the same value that already holds a register. The interval may share that
-// register, and the copy then goes; spilled, the copy becomes a load or a
-// store, and the register the interval leaves free reshapes what was already
-// decided around it.
-bool RAGreedy::compactRegionMeetsAssignedSibling(
-    const LiveInterval &VirtReg) const {
+// Whether VirtReg, a piece of a split value, is better spilled than held in
+// PhysReg, a register with a per-use cost, on a target that weighs the two
+// (TargetRegisterInfo::getCostlyRegEdgeWeight).
+//
+// An edge is where the piece meets the rest of its value: a copy to or from
+// another piece, or a load or store of the value's own stack slot. With the
+// piece in such a register each edge moves the value between two places in
+// memory. Spilled, the piece shares the slot and the edges go, and each use
+// reads the slot instead, which costs little more. A copy to a piece already
+// in PhysReg is no edge: the two share the register and the copy goes.
+bool RAGreedy::pieceNotWorthCostlyReg(const LiveInterval &VirtReg,
+                                      MCRegister PhysReg) const {
+  unsigned EdgeWeight = TRI->getCostlyRegEdgeWeight(*MF);
   Register Reg = VirtReg.reg();
   Register Original = VRM->getOriginal(Reg);
+  if (!EdgeWeight || Original == Reg || !VirtReg.isSpillable())
+    return false;
+
+  int Slot = VRM->getStackSlot(Original);
+  uint64_t Edges = 0, Uses = 0;
   for (const MachineInstr &MI : MRI->reg_nodbg_instructions(Reg)) {
-    if (!MI.isCopy())
-      continue;
-    Register Dst = MI.getOperand(0).getReg();
-    Register Other = Dst == Reg ? MI.getOperand(1).getReg() : Dst;
-    if (Other.isVirtual() && VRM->getOriginal(Other) == Original &&
-        VRM->hasPhys(Other))
-      return true;
+    uint64_t Freq = MBFI->getBlockFreq(MI.getParent()).getFrequency();
+    int FI = 0;
+    bool IsEdge = false;
+    if (MI.isFullCopy()) {
+      Register Dst = MI.getOperand(0).getReg();
+      Register Other = Dst == Reg ? MI.getOperand(1).getReg() : Dst;
+      if (Other.isVirtual() && VRM->getOriginal(Other) == Original) {
+        if (VRM->hasPhys(Other) && VRM->getPhys(Other) == PhysReg)
+          continue;
+        IsEdge = true;
+      }
+    } else if (Slot != VirtRegMap::NO_STACK_SLOT) {
+      IsEdge = (TII->isLoadFromStackSlot(MI, FI) == Reg && FI == Slot) ||
+               (TII->isStoreToStackSlot(MI, FI) == Reg && FI == Slot);
+    }
+    uint64_t &Sum = IsEdge ? Edges : Uses;
+    Sum = SaturatingAdd(Sum, Freq);
   }
-  return false;
+  return SaturatingMultiply(Edges, uint64_t(EdgeWeight)) > Uses;
 }
 
 MCRegister RAGreedy::spillVirtReg(const LiveInterval &VirtReg,
@@ -3378,7 +3370,6 @@ bool RAGreedy::run(MachineFunction &mf) {
   IntfCache.init(MF, Matrix->getLiveUnions(), Indexes, LIS, TRI);
   GlobalCand.resize(32);  // This will grow as needed.
   SetOfBrokenHints.clear();
-  CompactRegionIntervals.clear();
 
   // MC6809 Bug #290: register as LiveIntervals clobber delegate so
   // spiller-driven physreg clobbers re-enqueue already-assigned

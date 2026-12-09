@@ -300,12 +300,12 @@ bool DefaultEvictionAdvisor::canEvictInterferenceBasedOnCost(
   if (Matrix->checkInterference(VirtReg, PhysReg) > LiveRegMatrix::IK_VirtReg)
     return false;
 
-  // A compact region's interval that would be spilled rather than take a
+  // A piece of a split value that would be spilled rather than take a
   // register with a per-use cost when one is free does not throw another
-  // value out of one either. The value thrown out is split around the
-  // interval, its own remainder evicts the next, and every link of that
-  // chain is a pair of copies at the region's edges.
-  if (RegCosts[PhysReg.id()] && RA.compactRegionMayNotEvict(VirtReg))
+  // value out of one either. The value thrown out is split around the piece,
+  // its own remainder evicts the next, and every link of that chain is a
+  // pair of copies at the piece's edges.
+  if (RegCosts[PhysReg.id()] && RA.pieceNotWorthCostlyReg(VirtReg, PhysReg))
     return false;
 
   bool IsLocal = LIS->intervalIsInOneMBB(VirtReg);

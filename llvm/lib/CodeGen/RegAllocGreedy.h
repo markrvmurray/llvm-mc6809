@@ -147,14 +147,12 @@ public:
   const RegisterClassInfo &getRegClassInfo() const { return RegClassInfo; }
   const ExtraRegInfo &getExtraInfo() const { return *ExtraInfo; }
 
-  /// Whether VirtReg is a compact region's interval on a target that wants
-  /// one spilled rather than held in a register with a per-use cost
-  /// (TargetRegisterInfo::compactRegionNeedsCheapReg).
-  bool compactRegionNeedsCheapReg(const LiveInterval &VirtReg) const;
-
-  /// Whether VirtReg is such an interval and may not evict a value from a
-  /// register with a per-use cost either.
-  bool compactRegionMayNotEvict(const LiveInterval &VirtReg) const;
+  /// Whether VirtReg is a piece of a split value that is better spilled than
+  /// held in PhysReg, a register with a per-use cost
+  /// (TargetRegisterInfo::getCostlyRegEdgeWeight). Such a piece does not
+  /// evict a value from PhysReg either.
+  bool pieceNotWorthCostlyReg(const LiveInterval &VirtReg,
+                              MCRegister PhysReg) const;
   size_t getQueueSize() const { return Queue.size(); }
   // end (interface to eviction advisers)
 
@@ -286,9 +284,6 @@ private:
   /// Set of broken hints that may be reconciled later because of eviction.
   SmallSetVector<const LiveInterval *, 8> SetOfBrokenHints;
 
-  /// The intervals a split around a compact region made to hold the value in
-  /// a register where it is used.
-  DenseSet<Register> CompactRegionIntervals;
 
   /// The register cost values. This list will be recreated for each Machine
   /// Function
@@ -347,7 +342,6 @@ private:
                                      const AllocationOrder &Order);
   bool calcCompactRegion(GlobalSplitCandidate &);
   void splitAroundRegion(LiveRangeEdit &, ArrayRef<unsigned>);
-  bool compactRegionMeetsAssignedSibling(const LiveInterval &VirtReg) const;
   MCRegister spillVirtReg(const LiveInterval &, AllocationOrder &,
                           SmallVectorImpl<Register> &);
   void calcGapWeights(MCRegister, SmallVectorImpl<float> &);

@@ -639,14 +639,20 @@ MC6809InstrCost MC6809RegisterInfo::copyCost(Register DestReg, Register SrcReg, 
   return ImpossibleCost;
 }
 
-// A compact region keeps a value in a register where it is used and spills
-// it elsewhere. That pays only in a real register. The imaginary registers
-// are direct-page memory: a region in one moves the value between its stack
-// slot and the direct page and back, and costs the copies. A loop counter
-// kept on the stack across a call was reloaded into __rs0 in the latch,
-// stepped there, carried over the backedge and spilled back to its slot at
-// the top of the loop, because D was busy there. The region's value is
-// spilled instead when only an imaginary register is left for it.
-static cl::opt<bool> CompactRegionNeedsRealReg("mc6809-compact-region-needs-real-reg", cl::init(true), cl::Hidden, cl::desc("Spill a value split around a compact region rather than keep it in an imaginary register"));
-
-bool MC6809RegisterInfo::compactRegionNeedsCheapReg(const MachineFunction &MF) const { return CompactRegionNeedsRealReg; }
+// The allocator splits a value to keep a piece of it in a register where it
+// is used. That pays in a real register. The imaginary registers are
+// direct-page memory: a piece in one is moved between its stack slot and the
+// direct page at each of its edges, a load and a store through a real
+// register each time, and a use there saves a cycle or two over a use of the
+// slot. Two loops showed what that costs. A count carried round a loop that
+// does not use it was loaded into __rs0 before the back edge and stored to
+// its slot after it, because __rs0 was wanted for something else in between.
+// A value live across the call in a loop was stored to its slot before the
+// call and loaded back into __rs0 after it, on every pass.
+//
+// An edge counts as two uses. By the cycles it should count for more, but
+// the block frequencies the count rests on are estimates, and they take the
+// error path in a loop (a call that reports a mismatch) to run on half the
+// passes. Two is what measured best over the C library's tests; at four the
+// pieces spilled for such paths cost more than the edges saved.
+unsigned MC6809RegisterInfo::getCostlyRegEdgeWeight(const MachineFunction &MF) const { return 2; }
