@@ -146,6 +146,15 @@ public:
   VirtRegMap *getVirtRegMap() const { return VRM; }
   const RegisterClassInfo &getRegClassInfo() const { return RegClassInfo; }
   const ExtraRegInfo &getExtraInfo() const { return *ExtraInfo; }
+
+  /// Whether VirtReg is a compact region's interval on a target that wants
+  /// one spilled rather than held in a register with a per-use cost
+  /// (TargetRegisterInfo::compactRegionNeedsCheapReg).
+  bool compactRegionNeedsCheapReg(const LiveInterval &VirtReg) const;
+
+  /// Whether VirtReg is such an interval and may not evict a value from a
+  /// register with a per-use cost either.
+  bool compactRegionMayNotEvict(const LiveInterval &VirtReg) const;
   size_t getQueueSize() const { return Queue.size(); }
   // end (interface to eviction advisers)
 

@@ -35,6 +35,14 @@ tag with no section here is not published.
   with the carry passing between them: `p->n--` on a 32-bit field went from
   twenty instructions to `ldd 2,x ; addd #-1 ; std 2,x ; ldd ,x ; adcb #-1 ;
   adca #-1 ; std ,x`.
+* **No chains of moves between the direct-page registers in a loop.** A
+  loop counter stacked across the calls in its loop, but kept in D where
+  it is stepped and compared, could throw a value out of `__rs0` to stay in
+  a register; that value threw out the one in `__rs1`, and so on, and every
+  pass through the loop then moved the values from one direct-page register
+  to the next and back. newlib's `memcpy-1` test at `-Oz` spent a quarter of
+  its cycles doing that; it is now 27% faster, and the `-Oz` tests 1.2%
+  faster in all.
 * **D saved less often.** A value kept in a direct-page register is now
   tested, compared with a constant and stepped by a constant in a free index
   register (`ldx <__rs3 ; leax 1,x ; stx <__rs3 ; cmpx #1024`) where D used

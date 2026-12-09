@@ -84,6 +84,12 @@ STATISTIC(NumGlobalSplits, "Number of split global live ranges");
 STATISTIC(NumLocalSplits,  "Number of split local live ranges");
 STATISTIC(NumEvicted,      "Number of interferences evicted");
 
+static cl::opt<bool> CompactRegionNoCostlyEvict(
+    "compact-region-no-costly-evict", cl::Hidden, cl::init(true),
+    cl::desc("A compact region's interval (and its pieces) that would be "
+             "spilled rather than take a register with a per-use cost does "
+             "not evict a value from such a register either"));
+
 static cl::opt<SplitEditor::ComplementSpillMode> SplitSpillMode(
     "split-spill-mode", cl::Hidden,
     cl::desc("Spill mode for splitting live ranges"),
@@ -2920,9 +2926,8 @@ MCRegister RAGreedy::selectOrSplitImpl(const LiveInterval &VirtReg,
     // not to reload it there. In a register that costs a memory access each
     // use, it is no better than the stack slot the rest of the value is in,
     // and the copies at the region's edges are loads and stores: spill it.
-    if (RegCosts[PhysReg] && NewVRegs.empty() && VirtReg.isSpillable() &&
-        CompactRegionIntervals.contains(VirtReg.reg()) &&
-        TRI->compactRegionNeedsCheapReg(*MF) &&
+    if (RegCosts[PhysReg] && NewVRegs.empty() &&
+        compactRegionNeedsCheapReg(VirtReg) &&
         !compactRegionMeetsAssignedSibling(VirtReg)) {
       LLVM_DEBUG(dbgs() << "Compact region interval would take "
                         << printReg(PhysReg, TRI) << ", which costs a use; "
@@ -2987,6 +2992,11 @@ MCRegister RAGreedy::selectOrSplitImpl(const LiveInterval &VirtReg,
     // Try splitting VirtReg or interferences.
     unsigned NewVRegSizeBefore = NewVRegs.size();
     MCRegister PhysReg = trySplit(VirtReg, Order, NewVRegs, FixedRegisters);
+    // The pieces of a compact region's interval are the region's too.
+    if (CompactRegionNoCostlyEvict &&
+        CompactRegionIntervals.contains(VirtReg.reg()))
+      for (Register R : drop_begin(NewVRegs, NewVRegSizeBefore))
+        CompactRegionIntervals.insert(R);
     if (PhysReg || (NewVRegs.size() - NewVRegSizeBefore))
       return PhysReg;
   }
@@ -3049,6 +3059,16 @@ MCRegister RAGreedy::selectOrSplitImpl(const LiveInterval &VirtReg,
 
   // Finally spill VirtReg itself.
   return spillVirtReg(VirtReg, Order, NewVRegs);
+}
+
+bool RAGreedy::compactRegionMayNotEvict(const LiveInterval &VirtReg) const {
+  return CompactRegionNoCostlyEvict && compactRegionNeedsCheapReg(VirtReg);
+}
+
+bool RAGreedy::compactRegionNeedsCheapReg(const LiveInterval &VirtReg) const {
+  return VirtReg.isSpillable() &&
+         CompactRegionIntervals.contains(VirtReg.reg()) &&
+         TRI->compactRegionNeedsCheapReg(*MF);
 }
 
 // Whether a copy joins a compact region's interval to a sibling interval of
