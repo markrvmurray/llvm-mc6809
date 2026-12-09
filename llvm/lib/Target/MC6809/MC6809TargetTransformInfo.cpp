@@ -43,16 +43,17 @@ static bool becomesLibcall(const Instruction &I, bool Is6309) {
   case Instruction::Shl:
   case Instruction::LShr:
   case Instruction::AShr: {
-    // A word shifted by a constant is shifted in place, and a long shifted
-    // by a whole number of bytes is its bytes moved (on the 6309 only some
-    // of those are, today; the rest are calls). Every other shift of a word
-    // or wider, a long long's by any amount, is a call.
+    // A word shifted by a constant is shifted in place, a long shifted by
+    // a whole number of bytes is its bytes moved (on the 6309 only some of
+    // those are, today; the rest are calls), and a long long shifted by a
+    // whole number of words is its words moved. Every other shift of a word
+    // or wider is a call.
     unsigned Bits = I.getType()->getScalarSizeInBits();
     if (Bits == 16)
       return !IsConstant(1);
-    if (Bits == 32)
+    if (Bits == 32 || Bits == 64)
       if (const auto *Amt = dyn_cast<ConstantInt>(I.getOperand(1)))
-        return Amt->getZExtValue() % 8 != 0;
+        return Amt->getZExtValue() % (Bits == 32 ? 8 : 16) != 0;
     return Bits > 16;
   }
   case Instruction::ICmp: {

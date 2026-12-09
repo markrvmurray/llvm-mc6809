@@ -2883,6 +2883,32 @@ bool MC6809LegalizerInfo::legalizeShiftRotate(LegalizerHelper &Helper, MachineRe
     if (Ty == LLT::scalar(32) && !MI.getMF()->getSubtarget<MC6809Subtarget>().has6309())
       if (auto Amt = getIConstantVRegValWithLookThrough(AmtReg, MRI))
         InlineConst32 = Amt->Value.getZExtValue() % 8 == 0 && Amt->Value.getZExtValue() < 32;
+    // A long long shifted by a whole number of 16-bit words is its words
+    // moved, on either processor, and the rest zeros or the sign. The
+    // library's floating-point code takes a double apart this way: its high
+    // half is the value shifted right by 32, and putting a half back is a
+    // shift left by 32. As calls, each passed the long long in memory and
+    // took its result back the same way.
+    if (Ty == LLT::scalar(64))
+      if (auto Amt = getIConstantVRegValWithLookThrough(AmtReg, MRI); Amt && Amt->Value.getZExtValue() % 16 == 0 && Amt->Value.getZExtValue() < 64) {
+        LLT S16 = LLT::scalar(16);
+        const unsigned Moved = Amt->Value.getZExtValue() / 16;
+        auto Words = Builder.buildUnmerge(S16, Src); // least significant first
+        Register Fill;
+        if (MI.getOpcode() == G_ASHR)
+          Fill = Builder.buildAShr(S16, Words.getReg(3), Builder.buildConstant(S8, 15)).getReg(0);
+        else
+          Fill = Builder.buildConstant(S16, 0).getReg(0);
+        SmallVector<Register, 4> Parts;
+        for (unsigned I = 0; I < 4; ++I)
+          if (MI.getOpcode() == G_SHL)
+            Parts.push_back(I >= Moved ? Words.getReg(I - Moved) : Fill);
+          else
+            Parts.push_back(I + Moved < 4 ? Words.getReg(I + Moved) : Fill);
+        Builder.buildMergeLikeInstr(Dst, Parts);
+        MI.eraseFromParent();
+        return true;
+      }
     if (!InlineConst32) {
       // The high half of an i32 needs no shifting loop, only moves. GVN makes this
       // common: on a big-endian target it reads a byte through an earlier wider

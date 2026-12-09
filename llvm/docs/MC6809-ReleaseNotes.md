@@ -284,6 +284,18 @@ now checks that a file is open for writing.
   tests run 0.3% faster; the 6809 library is 30 to 54 bytes smaller with
   cycles unchanged, one test apart (`memrchr` at -Os is 10% slower: its
   byte argument is now loaded inside the loop).
+* **A `long long` shifted by 16, 32 or 48 bits is its words moved.** Each
+  was a call to `__lshrdi3`, `__ashrdi3` or `__ashldi3` with the value
+  passed in memory, on both processors. The C library's floating-point
+  code takes a `double` apart with `x >> 32` and puts it back with
+  `hi << 32`, so `copysign` made three library calls to move one bit: it
+  is now 25 instructions and no call. Any 64-bit generator that returns
+  its high half gains too. Measured over the test suite, the totals at
+  -O2, -Og and -Os fall by 16% to 18% on the 6809 and 25% on the 6309,
+  with and without floating point or LTO (`test-memmem` and `test-memchr`
+  by 44%, the `stdbit` leading-zero tests by 46%, `test-catan` by 37%). The
+  6309 floating-point C library is 14 KB smaller at -Os, and eight more
+  floating-point tests fit in memory.
 
 ### Calls in tail position
 
