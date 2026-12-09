@@ -407,50 +407,37 @@ define i32 @lshr_i32_16(i32 %x) {
 define i32 @lshr_i32_31(i32 %x) {
 ; O0-LABEL: lshr_i32_31:
 ; O0:       ; %bb.0:
-; O0-NEXT:    pshs u
-; O0-NEXT:    leas -10,s
-; O0-NEXT:    tfr x,u
-; O0-NEXT:    ldd 16,s
-; O0-NEXT:    std <__rs1
-; O0-NEXT:    ldd 14,s
+; O0-NEXT:    ldd 2,s
 ; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldd #31
-; O0-NEXT:    ldx <__rs1
-; O0-NEXT:    stx 2,s
-; O0-NEXT:    ldx <__rs0
-; O0-NEXT:    stx ,s
-; O0-NEXT:    std 4,s
-; O0-NEXT:    leax 6,s
-; O0-NEXT:    lbsr __lshrsi3
-; O0-NEXT:    ldd 8,s
-; O0-NEXT:    ldx 6,s
-; O0-NEXT:    std 2,u
-; O0-NEXT:    tfr x,d
-; O0-NEXT:    std ,u
-; O0-NEXT:    leas 10,s
-; O0-NEXT:    puls u,pc
+; O0-NEXT:    ldb <__rs0hi
+; O0-NEXT:    lsrb
+; O0-NEXT:    lsrb
+; O0-NEXT:    lsrb
+; O0-NEXT:    lsrb
+; O0-NEXT:    lsrb
+; O0-NEXT:    lsrb
+; O0-NEXT:    lsrb
+; O0-NEXT:    clra
+; O0-NEXT:    std 2,x
+; O0-NEXT:    clrb
+; O0-NEXT:    std ,x
+; O0-NEXT:    rts
 ;
 ; O2-LABEL: lshr_i32_31:
 ; O2:       ; %bb.0:
-; O2-NEXT:    pshs u
-; O2-NEXT:    leas -10,s
-; O2-NEXT:    tfr x,u
-; O2-NEXT:    ldd 16,s
-; O2-NEXT:    ldx 14,s
-; O2-NEXT:    std 2,s
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,s
-; O2-NEXT:    ldd #31
-; O2-NEXT:    std 4,s
-; O2-NEXT:    leax 6,s
-; O2-NEXT:    lbsr __lshrsi3
-; O2-NEXT:    ldd 8,s
-; O2-NEXT:    ldx 6,s
-; O2-NEXT:    std 2,u
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,u
-; O2-NEXT:    leas 10,s
-; O2-NEXT:    puls u,pc
+; O2-NEXT:    ldb 2,s
+; O2-NEXT:    lsrb
+; O2-NEXT:    lsrb
+; O2-NEXT:    lsrb
+; O2-NEXT:    lsrb
+; O2-NEXT:    lsrb
+; O2-NEXT:    lsrb
+; O2-NEXT:    lsrb
+; O2-NEXT:    clra
+; O2-NEXT:    std 2,x
+; O2-NEXT:    clrb
+; O2-NEXT:    std ,x
+; O2-NEXT:    rts
   %r = lshr i32 %x, 31
   ret i32 %r
 }
@@ -599,50 +586,26 @@ define i32 @ashr_i32_16(i32 %x) {
 define i32 @ashr_i32_31(i32 %x) {
 ; O0-LABEL: ashr_i32_31:
 ; O0:       ; %bb.0:
-; O0-NEXT:    pshs u
-; O0-NEXT:    leas -10,s
-; O0-NEXT:    tfr x,u
-; O0-NEXT:    ldd 16,s
-; O0-NEXT:    std <__rs1
-; O0-NEXT:    ldd 14,s
+; O0-NEXT:    ldd 2,s
 ; O0-NEXT:    std <__rs0
-; O0-NEXT:    ldd #31
-; O0-NEXT:    ldx <__rs1
-; O0-NEXT:    stx 2,s
-; O0-NEXT:    ldx <__rs0
-; O0-NEXT:    stx ,s
-; O0-NEXT:    std 4,s
-; O0-NEXT:    leax 6,s
-; O0-NEXT:    lbsr __ashrsi3
-; O0-NEXT:    ldd 8,s
-; O0-NEXT:    ldx 6,s
-; O0-NEXT:    std 2,u
-; O0-NEXT:    tfr x,d
-; O0-NEXT:    std ,u
-; O0-NEXT:    leas 10,s
-; O0-NEXT:    puls u,pc
+; O0-NEXT:    ldb <__rs0hi
+; O0-NEXT:    sex
+; O0-NEXT:    std <__rs0
+; O0-NEXT:    ldb <__rs0hi
+; O0-NEXT:    tfr b,a
+; O0-NEXT:    std 2,x
+; O0-NEXT:    std ,x
+; O0-NEXT:    rts
 ;
 ; O2-LABEL: ashr_i32_31:
 ; O2:       ; %bb.0:
-; O2-NEXT:    pshs u
-; O2-NEXT:    leas -10,s
-; O2-NEXT:    tfr x,u
-; O2-NEXT:    ldd 16,s
-; O2-NEXT:    ldx 14,s
-; O2-NEXT:    std 2,s
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,s
-; O2-NEXT:    ldd #31
-; O2-NEXT:    std 4,s
-; O2-NEXT:    leax 6,s
-; O2-NEXT:    lbsr __ashrsi3
-; O2-NEXT:    ldd 8,s
-; O2-NEXT:    ldx 6,s
-; O2-NEXT:    std 2,u
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,u
-; O2-NEXT:    leas 10,s
-; O2-NEXT:    puls u,pc
+; O2-NEXT:    ldb 2,s
+; O2-NEXT:    sex
+; O2-NEXT:    tfr a,b
+; O2-NEXT:    tfr b,a
+; O2-NEXT:    std 2,x
+; O2-NEXT:    std ,x
+; O2-NEXT:    rts
   %r = ashr i32 %x, 31
   ret i32 %r
 }

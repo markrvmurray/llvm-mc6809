@@ -10,7 +10,8 @@
 ; looked no dearer than the same loop over a short, and was copied into
 ; every caller of a function built for size. The loop over a short is still
 ; inlined, and so is a long shifted by a whole number of bytes, which is
-; its bytes moved, and a long long shifted by a whole number of words.
+; its bytes moved, a long long shifted by a whole number of words, and a
+; long shifted right by 31, which is its sign.
 
 ; WIDTH-DAG: 'count_ones_ull' not inlined into 'a' because too costly to inline
 ; WIDTH-DAG: 'count_ones_ull' not inlined into 'b' because too costly to inline
@@ -20,6 +21,8 @@
 ; WIDTH-DAG: 'high_word' inlined into 'b'
 ; WIDTH-DAG: 'high_words' inlined into 'a'
 ; WIDTH-DAG: 'high_words' inlined into 'b'
+; WIDTH-DAG: 'signs' inlined into 'a'
+; WIDTH-DAG: 'signs' inlined into 'b'
 
 ; FLAT-DAG: 'count_ones_ull' inlined into 'a'
 ; FLAT-DAG: 'count_ones_ull' inlined into 'b'
@@ -32,10 +35,12 @@ entry:
   %c2 = call i16 @count_ones_us(i16 zeroext %w)
   %c3 = call i16 @high_word(i32 %l)
   %c4 = call i16 @high_words(i64 %v)
+  %c5 = call i16 @signs(i32 %l, i32 %l)
   %s1 = add i16 %c1, %c2
   %s2 = add i16 %s1, %c3
   %s3 = add i16 %s2, %c4
-  ret i16 %s3
+  %s4 = add i16 %s3, %c5
+  ret i16 %s4
 }
 
 define i16 @b(i64 %v, i16 zeroext %w, i32 %l) optsize {
@@ -47,10 +52,12 @@ entry:
   %z = xor i32 %l, 1
   %c3 = call i16 @high_word(i32 %z)
   %c4 = call i16 @high_words(i64 %x)
+  %c5 = call i16 @signs(i32 %z, i32 %l)
   %s1 = add i16 %c1, %c2
   %s2 = add i16 %s1, %c3
   %s3 = add i16 %s2, %c4
-  ret i16 %s3
+  %s4 = add i16 %s3, %c5
+  ret i16 %s4
 }
 
 define internal i16 @count_ones_ull(i64 %value) optsize {
@@ -126,5 +133,16 @@ entry:
   %th = trunc i64 %h to i16
   %tt = trunc i64 %top to i16
   %r = xor i16 %th, %tt
+  ret i16 %r
+}
+
+define internal i16 @signs(i32 %p, i32 %q) optsize {
+entry:
+  %ps = ashr i32 %p, 31
+  %qs = ashr i32 %q, 31
+  %pb = lshr i32 %p, 31
+  %m = xor i32 %ps, %qs
+  %n = xor i32 %m, %pb
+  %r = trunc i32 %n to i16
   ret i16 %r
 }

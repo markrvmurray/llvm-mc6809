@@ -2926,6 +2926,26 @@ bool MC6809LegalizerInfo::legalizeShiftRotate(LegalizerHelper &Helper, MachineRe
           MI.eraseFromParent();
           return true;
         }
+      // A long shifted right by 31 is its sign: every bit of the result a
+      // copy of it, or the one bit at the bottom. Both come from the high
+      // word alone, shifted by 15. It is how a compare is turned into a
+      // number without a branch (isinf and isnan end with one), and it was
+      // a call to __ashrsi3 or __lshrsi3.
+      if (Ty == LLT::scalar(32) && MI.getOpcode() != G_SHL)
+        if (auto Amt = getIConstantVRegValWithLookThrough(AmtReg, MRI); Amt && Amt->Value == 31) {
+          LLT S16 = LLT::scalar(16);
+          Register Hi = Builder.buildUnmerge(S16, Src).getReg(1);
+          auto Fifteen = Builder.buildConstant(S8, 15);
+          if (MI.getOpcode() == G_ASHR) {
+            Register Sign = Builder.buildAShr(S16, Hi, Fifteen).getReg(0);
+            Builder.buildMergeLikeInstr(Dst, {Sign, Sign});
+          } else {
+            Register Bit = Builder.buildLShr(S16, Hi, Fifteen).getReg(0);
+            Builder.buildMergeLikeInstr(Dst, {Bit, Builder.buildConstant(S16, 0).getReg(0)});
+          }
+          MI.eraseFromParent();
+          return true;
+        }
       LLT AmtTy = MRI.getType(AmtReg);
       if (AmtTy != S8)
         MI.getOperand(2).setReg(Builder.buildTrunc(S8, AmtReg).getReg(0));

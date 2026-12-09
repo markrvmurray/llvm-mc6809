@@ -299,6 +299,12 @@ now checks that a file is open for writing.
   by 44%, the `stdbit` leading-zero tests by 46%, `test-catan` by 37%). The
   6309 floating-point C library is 14 KB smaller at -Os, and eight more
   floating-point tests fit in memory.
+* **A `long` shifted right by 31 is its sign, taken from the top byte.**
+  `x >> 31` called `__ashrsi3` or `__lshrsi3`; it is how `isinf`, `isnan`
+  and a signed division by a power of two turn a sign into a number. It is
+  now `ldb ; sex` and two stores. The 6309 floating-point tests at -Os run
+  5% faster in total (`test-casin` and `test-catan` 9%), and
+  `test-malloc-stress` 4% to 8% faster at every level.
 
 ### Calls in tail position
 
