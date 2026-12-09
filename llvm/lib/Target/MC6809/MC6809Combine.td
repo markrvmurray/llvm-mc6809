@@ -26,20 +26,6 @@ def fold_global_offset_int : GICombineRule<
           [{ return matchFoldGlobalOffsetInt(*${root}, ${matchinfo}); }]),
   (apply [{ applyFoldGlobalOffset(*${root}, ${matchinfo});}])>;
 
-def unmerge_high_from_load_matchdata : GIDefMatchData<"MachineOperand *">;
-def unmerge_high_from_load : GICombineRule<
-  (defs root:$root, unmerge_high_from_load_matchdata:$matchinfo),
-  (match (wip_match_opcode G_UNMERGE_VALUES):$root,
-          [{ return matchUnmergeHighFromLoad(*${root}, ${matchinfo}); }]),
-  (apply [{ applyUnmergeHighFromLoad(*${root}, ${matchinfo});}])>;
-
-def unmerge_low_from_load_matchdata : GIDefMatchData<"MachineOperand *">;
-def unmerge_low_from_load : GICombineRule<
-  (defs root:$root, unmerge_low_from_load_matchdata:$matchinfo),
-  (match (wip_match_opcode G_UNMERGE_VALUES):$root,
-          [{ return matchUnmergeLowFromLoad(*${root}, ${matchinfo}); }]),
-  (apply [{ applyUnmergeLowFromLoad(*${root}, ${matchinfo});}])>;
-
 def extract_low_bit_matchdata : GIDefMatchData<"MachineInstr*">;
 def extract_low_bit : GICombineRule<
   (defs root:$root, extract_low_bit_matchdata:$matchinfo),
@@ -153,8 +139,6 @@ def MC6809Combiner : GICombiner<"MC6809CombinerImpl", [
     // integer-accumulation loop under LTO (sscanf("18","%d") -> 8).
     // narrow_i16_eq_ne_icmp,
     narrow_mul_i64_trunc_to_i32,
-    // unmerge_high_from_load,
-    // unmerge_low_from_load,
     fold_global_offset,
     fold_global_offset_int,
     load_address_into_accumulator,
