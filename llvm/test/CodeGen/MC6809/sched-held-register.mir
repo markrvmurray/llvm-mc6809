@@ -1,0 +1,139 @@
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=machine-scheduler -verify-machineinstrs -o - %s | FileCheck %s
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -start-before=machine-scheduler -verify-machineinstrs -o - %s | FileCheck %s --check-prefix=ASM
+#
+# A value copied to a register by name holds it until the instruction it was
+# copied for, and an instruction that must have that register cannot be
+# allocated in between. The scheduler keeps such an instruction out: by an
+# order in its graph where the instruction has only one side to go to, and
+# by refusing the candidate that would leave it inside where it has both.
+--- |
+  target triple = "mc6809"
+  @table = external global [4 x i16]
+  define void @before_the_copy() { ret void }
+  define void @either_side() { ret void }
+  define void @free_to_move() { ret void }
+...
+
+# The copy to W reads only %1, and of the instructions ready at the top of
+# the block it is the one preferred: above the 32-bit sign extension, which
+# needs Q, of which W is half. It stays below what needs Q.
+# CHECK-LABEL: name: before_the_copy
+# CHECK:      bb.1:
+# CHECK-NOT:  $aw = COPY
+# CHECK:      SEX32Implicit
+# CHECK-NOT:  $aw = COPY
+# CHECK:      Extract16_i32_hi
+# CHECK:      $aw = COPY %1
+# CHECK:      DIVQ_Imm 400
+---
+name: before_the_copy
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $iy
+
+    %0:index16 = COPY $iy
+    %1:acc16 = COPY $ix
+
+  bb.1:
+    $ix = COPY %0
+    %2:acc16 = Load_i16_Mem $ix, 8, implicit-def dead $nz, implicit-def dead $v
+    %3:acc32 = SEX32Implicit %1, implicit-def dead $nz, implicit-def dead $v
+    %4:adc = Extract16_i32_hi %3, implicit-def dead $nz, implicit-def dead $v
+    $ad = COPY %4
+    $aw = COPY %1
+    DIVQ_Imm 400, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def dead $aa, implicit-def dead $ab, implicit-def $ad, implicit-def dead $ae, implicit-def dead $af, implicit-def dead $aw, implicit-def dead $aq, implicit $ad, implicit $aw
+    %5:acc16 = COPY $ad
+    $ix = Lea_iPtr_Sym @table, implicit-def dead $z
+    %6:acc16 = COPY $ix
+    %7:acc16 = Load_i16_Imm 0, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    Store_i16_Mem %5, %0, 0, implicit-def dead $nz, implicit-def dead $v
+    Store_i16_Mem %2, %0, 2, implicit-def dead $nz, implicit-def dead $v
+    Store_i16_Mem %6, %0, 4, implicit-def dead $nz, implicit-def dead $v
+    Store_i16_Mem %7, %0, 6, implicit-def dead $nz, implicit-def dead $v
+    RTSr
+...
+
+# Here the sign extension has nothing to do with the divide, and may go above
+# the copy to W or below the divide. Left to its preferences the scheduler
+# takes the copy to W for the top of the block and the sign extension next,
+# and no register is left for it. It goes below, which the block began with.
+# CHECK-LABEL: name: either_side
+# CHECK:      bb.1:
+# CHECK-NOT:  SEX32Implicit
+# CHECK:      $aw = COPY %1
+# CHECK-NOT:  SEX32Implicit
+# CHECK:      DIVQ_Imm 400
+# CHECK-NEXT: COPY $ad
+# CHECK:      SEX32Implicit
+#
+# ASM-LABEL: either_side:
+# ASM:       tfr x,w
+# ASM-NEXT:  divq #400
+# ASM:       sexw
+# ASM:       rts
+---
+name: either_side
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $iy, $ad
+
+    %0:index16 = COPY $iy
+    %1:acc16 = COPY $ix
+    %2:acc16 = COPY $ad
+
+  bb.1:
+    $ix = COPY %0
+    $ad = COPY %2
+    $aw = COPY %1
+    DIVQ_Imm 400, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def dead $aa, implicit-def dead $ab, implicit-def $ad, implicit-def dead $ae, implicit-def dead $af, implicit-def dead $aw, implicit-def dead $aq, implicit $ad, implicit $aw
+    %5:acc16 = COPY $ad
+    %3:acc32 = SEX32Implicit %1, implicit-def dead $nz, implicit-def dead $v
+    %8:adc = Extract16_i32_hi %3, implicit-def dead $nz, implicit-def dead $v
+    Store_i16_Mem %8, $ix, 4, implicit-def dead $nz, implicit-def dead $v
+    Store_i16_Mem %5, $ix, 6, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    RTSr
+...
+
+# The same block with nothing in it that needs Q: the copy to W goes to the
+# top, as it would have above.
+# CHECK-LABEL: name: free_to_move
+# CHECK:      bb.1:
+# CHECK-NOT:  $ix = COPY
+# CHECK:      $aw = COPY %1
+# CHECK-NEXT: $ix = COPY %0
+# CHECK:      DIVQ_Imm 400
+---
+name: free_to_move
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $iy
+
+    %0:index16 = COPY $iy
+    %1:acc16 = COPY $ix
+
+  bb.1:
+    $ix = COPY %0
+    %2:acc16 = Load_i16_Mem $ix, 8, implicit-def dead $nz, implicit-def dead $v
+    %4:acc16 = Load_i16_Mem $ix, 10, implicit-def dead $nz, implicit-def dead $v
+    $ad = COPY %4
+    $aw = COPY %1
+    DIVQ_Imm 400, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def dead $aa, implicit-def dead $ab, implicit-def $ad, implicit-def dead $ae, implicit-def dead $af, implicit-def dead $aw, implicit-def dead $aq, implicit $ad, implicit $aw
+    %5:acc16 = COPY $ad
+    $ix = Lea_iPtr_Sym @table, implicit-def dead $z
+    %6:acc16 = COPY $ix
+    %7:acc16 = Load_i16_Imm 0, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    Store_i16_Mem %5, %0, 0, implicit-def dead $nz, implicit-def dead $v
+    Store_i16_Mem %2, %0, 2, implicit-def dead $nz, implicit-def dead $v
+    Store_i16_Mem %6, %0, 4, implicit-def dead $nz, implicit-def dead $v
+    Store_i16_Mem %7, %0, 6, implicit-def dead $nz, implicit-def dead $v
+    RTSr
+...
