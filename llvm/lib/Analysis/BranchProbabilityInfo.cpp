@@ -28,6 +28,7 @@
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/PassManager.h"
@@ -110,6 +111,18 @@ static constexpr BranchProbability
     PtrTakenProb(PH_TAKEN_WEIGHT, PH_TAKEN_WEIGHT + PH_NONTAKEN_WEIGHT);
 static constexpr BranchProbability
     PtrUntakenProb(PH_NONTAKEN_WEIGHT, PH_TAKEN_WEIGHT + PH_NONTAKEN_WEIGHT);
+
+/// Variadic Call Heuristics (VCH)
+///
+/// The weights are the 78% that Ball and Larus measured for their call
+/// heuristic ("Branch Prediction for Free", PLDI 1993), of which this is the
+/// part that concerns calls to variadic functions.
+static const uint32_t VCH_TAKEN_WEIGHT = 25;
+static const uint32_t VCH_NONTAKEN_WEIGHT = 7;
+static constexpr BranchProbability
+    VCTakenProb(VCH_TAKEN_WEIGHT, VCH_TAKEN_WEIGHT + VCH_NONTAKEN_WEIGHT);
+static constexpr BranchProbability
+    VCUntakenProb(VCH_NONTAKEN_WEIGHT, VCH_TAKEN_WEIGHT + VCH_NONTAKEN_WEIGHT);
 
 /// Zero Heuristics (ZH)
 static const uint32_t ZH_TAKEN_WEIGHT = 20;
@@ -236,6 +249,8 @@ private:
   bool calcEstimatedHeuristics(const BasicBlock *BB);
   bool calcMetadataWeights(const BasicBlock *BB);
   bool calcPointerHeuristics(const BasicBlock *BB);
+  bool calcVariadicCallHeuristics(const BasicBlock *BB,
+                                  const PostDominatorTree *PDT);
   bool calcZeroHeuristics(const BasicBlock *BB, const TargetLibraryInfo *TLI);
   bool calcFloatingPointHeuristics(const BasicBlock *BB);
 
@@ -420,6 +435,51 @@ bool BPIConstruction::calcPointerHeuristics(const BasicBlock *BB) {
   default:
     return false;
   }
+}
+
+// Calculate Edge Weights using "Variadic Call Heuristics". Predict that a
+// successor which calls a variadic function, and which control need not pass
+// through, is not taken.
+//
+// A variadic function is nearly always one that formats a message, and a
+// message printed on one side of a branch only is nearly always the report of
+// an error or of something else out of the ordinary:
+//
+//   if (got != expected)
+//     report("%s: expected %d, got %d\n", name, expected, got);
+//
+// Without this the branch is an even one, or by the zero heuristic a likely
+// one, and the code generator lays out and allocates the surrounding loop for
+// a message printed on every other pass. When the prediction is wrong the
+// cost is small beside that of the call, which formats and writes a message.
+// A call to any other function is left alone, because it is as likely to be
+// the work the loop is there to do.
+bool BPIConstruction::calcVariadicCallHeuristics(const BasicBlock *BB,
+                                                 const PostDominatorTree *PDT) {
+  const CondBrInst *BI = dyn_cast<CondBrInst>(BB->getTerminator());
+  if (!BI)
+    return false;
+
+  auto CallsVariadic = [&](const BasicBlock *Succ) {
+    if (PDT->dominates(Succ, BB))
+      return false;
+    return any_of(*Succ, [](const Instruction &I) {
+      const auto *CB = dyn_cast<CallBase>(&I);
+      return CB && !isa<IntrinsicInst>(CB) && !CB->isInlineAsm() &&
+             CB->getFunctionType()->isVarArg();
+    });
+  };
+
+  bool Calls0 = CallsVariadic(BI->getSuccessor(0));
+  bool Calls1 = CallsVariadic(BI->getSuccessor(1));
+  if (Calls0 == Calls1)
+    return false;
+
+  if (Calls0)
+    BPI.setEdgeProbability(BB, {VCUntakenProb, VCTakenProb});
+  else
+    BPI.setEdgeProbability(BB, {VCTakenProb, VCUntakenProb});
+  return true;
 }
 
 // Compute the unlikely successors to the block BB in the cycle C, specifically
@@ -989,6 +1049,8 @@ void BPIConstruction::calculate(const Function &F, const CycleInfo &CycleI,
     if (calcEstimatedHeuristics(BB))
       continue;
     if (calcPointerHeuristics(BB))
+      continue;
+    if (calcVariadicCallHeuristics(BB, PDT))
       continue;
     if (calcZeroHeuristics(BB, TLI))
       continue;

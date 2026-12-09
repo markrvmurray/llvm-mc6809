@@ -651,8 +651,9 @@ MC6809InstrCost MC6809RegisterInfo::copyCost(Register DestReg, Register SrcReg, 
 // call and loaded back into __rs0 after it, on every pass.
 //
 // An edge counts as two uses. By the cycles it should count for more, but
-// the block frequencies the count rests on are estimates, and they take the
-// error path in a loop (a call that reports a mismatch) to run on half the
-// passes. Two is what measured best over the C library's tests; at four the
-// pieces spilled for such paths cost more than the edges saved.
+// the block frequencies the count rests on are estimates: a branch that
+// nothing is known about is an even one. Two is what measured best over the
+// C library's tests. At four, pieces are spilled for paths that seldom run:
+// more of the short tests are faster, the long ones are slower and the
+// library is larger.
 unsigned MC6809RegisterInfo::getCostlyRegEdgeWeight(const MachineFunction &MF) const { return 2; }

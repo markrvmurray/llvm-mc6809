@@ -81,7 +81,19 @@ tag with no section here is not published.
   library is 0.7 to 2.9 KB smaller without floating point and 1.9 to 8.2 KB
   smaller with it, the tests run 0.7% to 1.7% faster in total at the 6809
   levels without floating point, and `test-iconv` with LTO is 23% faster.
-  One test is slower: newlib's `memcpy-1`, by 1.4% to 10%, most on the 6309.
+* **A message printed on one side of a branch is taken to be unlikely.** A
+  call to a variadic function made on one side of a branch only, as in
+  `if (got != want) fprintf(stderr, ...)`, was given even odds, or better
+  than even when the test was against zero. A loop that checks its data and
+  reports what is wrong was laid out, and its registers given out, for a
+  message printed on every other pass: values the message needed were kept
+  where the call would not disturb them rather than where the loop was
+  quickest. Such a branch is now predicted not to go to the call, 78 to 22.
+  newlib's `memcpy-1`, which checks 1024 bytes after each copy and can
+  report a mismatch from four places, is 2.3% to 13% faster at thirteen of
+  the fourteen levels measured and 1.6% slower at one, and the C library is
+  within 30 bytes of its size before. A call to any other function predicts
+  nothing, as it may be the work the loop is there to do.
 * **D saved less often.** A value kept in a direct-page register is now
   tested, compared with a constant and stepped by a constant in a free index
   register (`ldx <__rs3 ; leax 1,x ; stx <__rs3 ; cmpx #1024`) where D used

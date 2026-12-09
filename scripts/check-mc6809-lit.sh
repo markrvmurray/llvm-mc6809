@@ -53,6 +53,7 @@ $lit --no-progress-bar -v \
   llvm/test/LTO/Resolution/MC6809 \
   llvm/test/tools/llvm-objdump/MC6809 \
   llvm/test/tools/mc6809-cfi \
+  llvm/test/Analysis/BranchProbabilityInfo \
   llvm/test/Transforms/Inline/mc6809-*.ll \
   llvm/test/Transforms/InstCombine/mc6809-*.ll \
   llvm/test/Transforms/LoopIdiom/mc6809-*.ll \
