@@ -2115,17 +2115,23 @@ bool MC6809InstructionSelector::select(MachineInstr &MI) {
           CmpInst::Predicate UsePred = Pred;
           unsigned UseMemOpc = 0;
           std::optional<std::pair<Register, int64_t>> Fold;
+          // A loaded value compared with a constant is loaded and compared
+          // with an immediate (`ldb 3,x ; cmpb #5`), and against zero the
+          // load's own flags answer. Loading the constant to compare memory
+          // with it (`clrb ; cmpb 3,x`) is never shorter.
+          const MachineInstr *RhsValue = MRI->getVRegDef(RhsReg);
+          const bool RhsConstant = RhsValue && RhsValue->getOpcode() == TargetOpcode::G_CONSTANT;
           if ((Fold = TryFoldIndirect(RhsReg))) {
             SrcReg = LhsReg;
             UseMemOpc = CmpMemIndOpc;
-          } else if ((Fold = TryFoldIndirect(LhsReg))) {
+          } else if (!RhsConstant && (Fold = TryFoldIndirect(LhsReg))) {
             SrcReg = RhsReg;
             UsePred = CmpInst::getSwappedPredicate(Pred);
             UseMemOpc = CmpMemIndOpc;
           } else if ((Fold = TryFoldLoad(RhsReg))) {
             SrcReg = LhsReg;
             UseMemOpc = CmpMemOpc;
-          } else if ((Fold = TryFoldLoad(LhsReg))) {
+          } else if (!RhsConstant && (Fold = TryFoldLoad(LhsReg))) {
             SrcReg = RhsReg;
             UsePred = CmpInst::getSwappedPredicate(Pred);
             UseMemOpc = CmpMemOpc;
