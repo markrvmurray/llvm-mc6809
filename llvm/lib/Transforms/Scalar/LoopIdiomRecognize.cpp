@@ -60,6 +60,7 @@
 #include "llvm/IR/Constant.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
+#include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Dominators.h"
@@ -2065,6 +2066,7 @@ public:
     LoadInst *LoopLoad = dyn_cast<LoadInst>(LoopCond);
     if (!LoopLoad || LoopLoad->getPointerAddressSpace() != 0)
       return false;
+    Load = LoopLoad;
 
     OperandType = LoopLoad->getType();
     if (!OperandType || !OperandType->isIntegerTy())
@@ -2151,6 +2153,8 @@ public:
   ConstantInt *StepSizeCI;
   const SCEV *LoadBaseEv;
   Type *OperandType;
+  /// The load of the character that is compared with the terminator.
+  const LoadInst *Load = nullptr;
 };
 
 } // namespace
@@ -2242,8 +2246,22 @@ bool LoopIdiomRecognize::recognizeAndInsertStrLen() {
       return false;
   }
 
+  // The call must have a location whenever the function has debug info: the
+  // verifier rejects a call without one to a function that could be inlined,
+  // which strlen can be once its body is in the module, as with LTO. The
+  // loop's start has none when neither the preheader's terminator nor the
+  // header's has one, as in a loop cloned by unswitching whose branches the
+  // front end gave no line. Then the call takes the location of the load
+  // whose characters it counts, and failing that line 0 of the function.
+  DebugLoc CallLoc = CurLoop->getStartLoc();
+  if (!CallLoc)
+    CallLoc = Verifier.Load->getDebugLoc();
+  if (!CallLoc)
+    if (DISubprogram *SP = Preheader->getParent()->getSubprogram())
+      CallLoc = DILocation::get(SP->getContext(), 0, 0, SP);
+
   IRBuilder<> Builder(Preheader->getTerminator());
-  Builder.SetCurrentDebugLocation(CurLoop->getStartLoc());
+  Builder.SetCurrentDebugLocation(CallLoc);
   SCEVExpander Expander(*SE, "strlen_idiom");
   Value *MaterialzedBase = Expander.expandCodeFor(
       Verifier.LoadBaseEv, Verifier.LoadBaseEv->getType(),

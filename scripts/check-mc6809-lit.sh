@@ -55,6 +55,7 @@ $lit --no-progress-bar -v \
   llvm/test/tools/mc6809-cfi \
   llvm/test/Transforms/Inline/mc6809-*.ll \
   llvm/test/Transforms/InstCombine/mc6809-*.ll \
+  llvm/test/Transforms/LoopIdiom/mc6809-*.ll \
   clang/test/CodeGen/MC6809 \
   clang/test/Driver/mc6809*.c \
   clang/test/Preprocessor/mc6809*.c \

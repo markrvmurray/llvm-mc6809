@@ -423,6 +423,14 @@ with none larger.
   for the 6809 is unchanged; on the 6309 the C library with floating point
   at `-Os` is 52 bytes smaller.
 
+* **"Broken module" at link with `-g`, `-flto` and `-O3`.** A loop that
+  counts characters up to a zero is compiled as a call of `strlen`. When the
+  loop had been duplicated for the case where a pointer is null, the call
+  had no source line, and with the C library linked in by `-flto` the
+  link stopped: "inlinable function call in a function with debug info
+  must have a !dbg location". The call now has the line of the load it
+  replaces. `mbstowcs` in the C library was one such loop.
+
 * **`ldexp` and `frexp` as builtins.** `__builtin_frexp` and
   `__builtin_frexpf` stopped the compiler at every optimization level with
   "unable to legalize instruction", and so did `__builtin_ldexp`, and with
