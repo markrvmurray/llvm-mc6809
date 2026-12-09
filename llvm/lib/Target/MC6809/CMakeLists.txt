@@ -72,6 +72,7 @@ add_llvm_target(MC6809CodeGen
   MC6809ShiftRotateChain.cpp
   MC6809Subtarget.cpp
   MC6809TargetMachine.cpp
+  MC6809TargetTransformInfo.cpp
   MC6809TargetObjectFile.cpp
   MC6809DirectPageAlloc.cpp
   MC6809StaticStackAlloc.cpp

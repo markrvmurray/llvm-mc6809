@@ -12,6 +12,16 @@ tag with no section here is not published.
 
 ### Faster and smaller
 
+* **The inliner counts a `long long` as four words.** It charged every
+  operation it could not simplify the same, so a helper looping over the
+  bits of a `long long` (each step a call to `__ashldi3` and `__ucmpdi2`
+  with its operands passed in memory) looked as cheap as one over a byte,
+  and was copied into every caller even at `-Os`. An operation now counts
+  for the 16-bit words it works on, and one that becomes a library call
+  counts as a call. At `-Os` the `stdc_count_ones` and `stdc_has_single_bit`
+  tests run 6.7% and 6.6% faster and are 17% and 16% smaller; the C library
+  is smaller at every level but `-O0`, which is unchanged (170 bytes at
+  `-Os`, 3,079 at `-O2`).
 * **A byte multiply stays in the accumulator.** `a * 5` on a byte was
   `lda #5 ; std <__rs0 ; mul ; std <__rs0 ; ldx <__rs0`: the product could
   never be given D, so every MUL went by way of a direct-page register. It

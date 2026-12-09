@@ -1,0 +1,114 @@
+; RUN: opt -mtriple=mc6809 -passes='cgscc(inline)' -pass-remarks=inline -pass-remarks-missed=inline -disable-output %s 2>&1 | FileCheck %s --check-prefix=WIDTH
+; RUN: opt -mtriple=mc6809 -mcpu=hd6309 -passes='cgscc(inline)' -pass-remarks=inline -pass-remarks-missed=inline -disable-output %s 2>&1 | FileCheck %s --check-prefix=WIDTH
+; RUN: opt -mtriple=mc6809 -passes='cgscc(inline)' -pass-remarks=inline -pass-remarks-missed=inline -disable-output -mc6809-inline-cost-by-width=false %s 2>&1 | FileCheck %s --check-prefix=FLAT
+; REQUIRES: mc6809-registered-target
+
+; The inliner charges a flat cost for each instruction it cannot simplify
+; away. On the 6809 an operation on a long long is four 16-bit operations,
+; and its shift and compare are library calls with every operand passed in
+; memory. Counted a flat one each, a loop over the bits of a long long
+; looked no dearer than the same loop over a short, and was copied into
+; every caller of a function built for size. The loop over a short is still
+; inlined, and so is a long shifted by a whole number of bytes, which is
+; its bytes moved.
+
+; WIDTH-DAG: 'count_ones_ull' not inlined into 'a' because too costly to inline
+; WIDTH-DAG: 'count_ones_ull' not inlined into 'b' because too costly to inline
+; WIDTH-DAG: 'count_ones_us' inlined into 'a'
+; WIDTH-DAG: 'count_ones_us' inlined into 'b'
+; WIDTH-DAG: 'high_word' inlined into 'a'
+; WIDTH-DAG: 'high_word' inlined into 'b'
+
+; FLAT-DAG: 'count_ones_ull' inlined into 'a'
+; FLAT-DAG: 'count_ones_ull' inlined into 'b'
+; FLAT-DAG: 'count_ones_us' inlined into 'a'
+; FLAT-DAG: 'count_ones_us' inlined into 'b'
+
+define i16 @a(i64 %v, i16 zeroext %w, i32 %l) optsize {
+entry:
+  %c1 = call i16 @count_ones_ull(i64 %v)
+  %c2 = call i16 @count_ones_us(i16 zeroext %w)
+  %c3 = call i16 @high_word(i32 %l)
+  %s1 = add i16 %c1, %c2
+  %s2 = add i16 %s1, %c3
+  ret i16 %s2
+}
+
+define i16 @b(i64 %v, i16 zeroext %w, i32 %l) optsize {
+entry:
+  %x = xor i64 %v, 1
+  %c1 = call i16 @count_ones_ull(i64 %x)
+  %y = xor i16 %w, 1
+  %c2 = call i16 @count_ones_us(i16 zeroext %y)
+  %z = xor i32 %l, 1
+  %c3 = call i16 @high_word(i32 %z)
+  %s1 = add i16 %c1, %c2
+  %s2 = add i16 %s1, %c3
+  ret i16 %s2
+}
+
+define internal i16 @count_ones_ull(i64 %value) optsize {
+entry:
+  br label %for.cond
+
+for.cond:
+  %count = phi i16 [ 0, %entry ], [ %next, %for.body ]
+  %bit = phi i64 [ 1, %entry ], [ %shl, %for.body ]
+  %done = icmp eq i64 %bit, 0
+  br i1 %done, label %for.end, label %for.body
+
+for.body:
+  %and = and i64 %value, %bit
+  %clear = icmp eq i64 %and, 0
+  %inc = add nsw i16 %count, 1
+  %next = select i1 %clear, i16 %count, i16 %inc
+  %shl = shl i64 %bit, 1
+  br label %for.cond
+
+for.end:
+  ret i16 %count
+}
+
+define internal i16 @count_ones_us(i16 zeroext %value) optsize {
+entry:
+  br label %for.cond
+
+for.cond:
+  %count = phi i16 [ 0, %entry ], [ %next, %for.body ]
+  %bit = phi i16 [ 1, %entry ], [ %shl, %for.body ]
+  %done = icmp eq i16 %bit, 0
+  br i1 %done, label %for.end, label %for.body
+
+for.body:
+  %and = and i16 %value, %bit
+  %clear = icmp eq i16 %and, 0
+  %inc = add nsw i16 %count, 1
+  %next = select i1 %clear, i16 %count, i16 %inc
+  %shl = shl i16 %bit, 1
+  br label %for.cond
+
+for.end:
+  ret i16 %count
+}
+
+define internal i16 @high_word(i32 %l) optsize {
+entry:
+  %h = lshr i32 %l, 16
+  %t = trunc i32 %h to i16
+  %m = and i16 %t, 255
+  %s = shl i16 %m, 2
+  %r = xor i16 %s, %t
+  %r0 = add i16 %r, 3
+  %r1 = xor i16 %r0, 4
+  %r2 = or i16 %r1, 5
+  %r3 = sub i16 %r2, 6
+  %r4 = and i16 %r3, 7
+  %r5 = add i16 %r4, 8
+  %r6 = xor i16 %r5, 9
+  %r7 = or i16 %r6, 10
+  %r8 = sub i16 %r7, 11
+  %r9 = and i16 %r8, 12
+  %r10 = add i16 %r9, 13
+  %r11 = xor i16 %r10, 14
+  ret i16 %r11
+}

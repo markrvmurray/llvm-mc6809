@@ -26,6 +26,7 @@ namespace llvm {
 
 extern cl::opt<bool> MC6809LSRCostModel;
 extern cl::opt<bool> MC6809LSRFormulaRegsFirst;
+extern cl::opt<bool> MC6809InlineCostByWidth;
 
 class MC6809TTIImpl : public BasicTTIImplBase<MC6809TTIImpl> {
   typedef BasicTTIImplBase<MC6809TTIImpl> BaseT;
@@ -48,6 +49,13 @@ public:
   /// would inline one that is not, and no sooner. Twelve copies of qsort's
   /// two swap helpers were 1,261 bytes for under 2% of its time.
   bool inlineHintRaisesThresholdAtOptSize() const override { return false; }
+
+  /// An operation on a long is two 16-bit operations and on a long long
+  /// four, and a multiply, divide, shift or compare that the legalizer makes
+  /// a call is a call with its operands marshalled. Charged a flat one each,
+  /// a helper that loops over a long long looked as cheap as one over a
+  /// byte, and was inlined into every caller.
+  unsigned getInliningInstructionCostUnits(const Instruction &I) const override;
 
   /// With one 16-bit accumulator and two index registers, a loop's register
   /// count is what decides whether it spills into imaginary registers: when

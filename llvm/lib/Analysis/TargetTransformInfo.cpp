@@ -241,6 +241,11 @@ bool TargetTransformInfo::inlineHintRaisesThresholdAtOptSize() const {
   return TTIImpl->inlineHintRaisesThresholdAtOptSize();
 }
 
+unsigned TargetTransformInfo::getInliningInstructionCostUnits(
+    const Instruction &I) const {
+  return TTIImpl->getInliningInstructionCostUnits(I);
+}
+
 unsigned TargetTransformInfo::getCallerAllocaCost(const CallBase *CB,
                                                   const AllocaInst *AI) const {
   return TTIImpl->getCallerAllocaCost(CB, AI);

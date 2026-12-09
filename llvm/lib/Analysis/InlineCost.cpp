@@ -357,7 +357,7 @@ protected:
 
   /// Called to account for any other instruction not specifically accounted
   /// for.
-  virtual void onMissedSimplification() {}
+  virtual void onMissedSimplification(const Instruction &I) {}
 
   /// Account for inline assembly instructions.
   virtual void onInlineAsm(const InlineAsm &Arg) {}
@@ -832,7 +832,9 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
     addCost(InlineAsmInstrCount * InlineAsmInstrCost);
   }
 
-  void onMissedSimplification() override { addCost(InstrCost); }
+  void onMissedSimplification(const Instruction &I) override {
+    addCost(InstrCost * TTI.getInliningInstructionCostUnits(I));
+  }
 
   void onInitializeSROAArg(AllocaInst *Arg) override {
     assert(Arg != nullptr &&
@@ -1369,7 +1371,7 @@ private:
     increment(InlineCostFeatureIndex::switch_penalty, SwitchCost);
   }
 
-  void onMissedSimplification() override {
+  void onMissedSimplification(const Instruction &I) override {
     increment(InlineCostFeatureIndex::unsimplified_common_instructions,
               InstrCost);
   }
@@ -2777,7 +2779,7 @@ CallAnalyzer::analyzeBlock(BasicBlock *BB,
     if (Base::visit(&I))
       ++NumInstructionsSimplified;
     else
-      onMissedSimplification();
+      onMissedSimplification(I);
 
     onInstructionAnalysisFinish(&I);
     using namespace ore;

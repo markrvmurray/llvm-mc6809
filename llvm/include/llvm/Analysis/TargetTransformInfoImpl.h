@@ -104,6 +104,9 @@ public:
     return 0;
   }
   virtual bool inlineHintRaisesThresholdAtOptSize() const { return true; }
+  virtual unsigned getInliningInstructionCostUnits(const Instruction &I) const {
+    return 1;
+  }
   virtual unsigned getCallerAllocaCost(const CallBase *CB,
                                        const AllocaInst *AI) const {
     return 0;

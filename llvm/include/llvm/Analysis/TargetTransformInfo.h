@@ -468,6 +468,12 @@ public:
   /// terms of an unhinted one.
   LLVM_ABI bool inlineHintRaisesThresholdAtOptSize() const;
 
+  /// \returns How many of the inliner's per-instruction costs an instruction
+  /// it cannot simplify away counts for. One everywhere unless a target says
+  /// otherwise: where an operation on a wide type is several instructions or
+  /// a call to a library routine, it is several.
+  LLVM_ABI unsigned getInliningInstructionCostUnits(const Instruction &I) const;
+
   /// \returns The cost of having an Alloca in the caller if not inlined, to be
   /// added to the threshold
   LLVM_ABI unsigned getCallerAllocaCost(const CallBase *CB,

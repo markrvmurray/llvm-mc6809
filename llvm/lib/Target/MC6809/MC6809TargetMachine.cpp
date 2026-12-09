@@ -63,6 +63,7 @@
 
 using namespace llvm;
 
+cl::opt<bool> llvm::MC6809InlineCostByWidth("mc6809-inline-cost-by-width", cl::init(true), cl::Hidden, cl::desc("Charge the inliner for an instruction by the 16-bit words it works on, and for one that becomes a library call as a call"));
 cl::opt<bool> llvm::MC6809LSRCostModel("mc6809-lsr-cost-model", cl::init(true), cl::Hidden, cl::desc("Weigh the loop strength reducer's solutions for the 6809's four 16-bit registers and its lack of a register-plus-word address"));
 cl::opt<bool> llvm::MC6809LSRFormulaRegsFirst("mc6809-lsr-formula-regs-first", cl::init(true), cl::Hidden, cl::desc("Weigh a loop strength reduction formula rated alone as though the loop's registers were all in use"));
 
