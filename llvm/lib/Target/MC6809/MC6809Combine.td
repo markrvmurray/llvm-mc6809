@@ -130,6 +130,14 @@ def load_address_into_accumulator : GICombineRule<
           [{ return matchLoadAddressIntoAccumulator(*${root}); }]),
   (apply [{ applyLoadAddressIntoAccumulator(*${root}); }])>;
 
+// A part of a value loaded only for that part is loaded by itself:
+// `ldx 4,s` for the low word of a long, not `ldq 2,s ; tfr w,d ; tfr d,x`.
+def load_part_of_value : GICombineRule<
+  (defs root:$root, build_fn_matchinfo:$matchinfo),
+  (match (wip_match_opcode G_TRUNC, G_UNMERGE_VALUES):$root,
+          [{ return matchLoadPartOfValue(*${root}, ${matchinfo}); }]),
+  (apply [{ Helper.applyBuildFn(*${root}, ${matchinfo}); }])>;
+
 def MC6809Combiner : GICombiner<"MC6809CombinerImpl", [
     mc6809_all_combines,
     // Bug #333: narrow_i16_eq_ne_icmp removed. It rewrote `icmp eq/ne
@@ -142,6 +150,7 @@ def MC6809Combiner : GICombiner<"MC6809CombinerImpl", [
     fold_global_offset,
     fold_global_offset_int,
     load_address_into_accumulator,
+    load_part_of_value,
     // extract_low_bit,
     // uaddo_1,
     // load_store_to_memcpy,

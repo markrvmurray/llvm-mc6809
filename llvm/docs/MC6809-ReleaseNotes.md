@@ -274,6 +274,16 @@ now checks that a file is open for writing.
   (`leas -8,s ; stx 2,s ; ldx 4,s ; leas 8,s ; rts`), in frames small
   enough for a one-byte offset. The C library is 0.7 to 2.2 KB smaller on
   the 6809 and the tests run 0.4% to 0.5% faster.
+* **Part of a value in memory is loaded by itself.** `(int)l` for a
+  `long l` in memory read all four bytes on the 6309 and moved the low
+  word twice, `ldq 2,s ; tfr w,d ; tfr d,x`; it is now `ldx 4,s`. The same
+  goes for a byte of a word or of a long on either processor, and for a
+  part taken with a shift: `l >> 16` is a load of the high word, and
+  `(unsigned)(ll >> 48)`, which called `__lshrdi3`, is one load. The 6309
+  C library is 0.8 KB smaller at -Os (3.0 KB with floating point) and its
+  tests run 0.3% faster; the 6809 library is 30 to 54 bytes smaller with
+  cycles unchanged, one test apart (`memrchr` at -Os is 10% slower: its
+  byte argument is now loaded inside the loop).
 
 ### Calls in tail position
 

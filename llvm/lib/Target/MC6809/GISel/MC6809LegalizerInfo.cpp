@@ -3140,6 +3140,34 @@ bool MC6809LegalizerInfo::legalizeLshrEShlE(LegalizerHelper &Helper, MachineRegi
 
 bool MC6809LegalizerInfo::legalizeLshrEShlE(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI, LostDebugLocObserver &LocObserver) const { return legalizeLshrEShlE(Helper, MRI, MI); }
 
+// Load, an extending load, stands inside a call sequence -- it reads a
+// result the callee left in memory, which has to be read before the
+// sequence ends -- and nothing before the end of the sequence reads the
+// extended value but truncations of it back to what was loaded: the place
+// just after the sequence, and those truncations.
+struct AfterCallSequence {
+  MachineBasicBlock::iterator Where;
+  SmallVector<MachineInstr *, 2> BackToLoaded;
+};
+static std::optional<AfterCallSequence> afterCallSequence(MachineInstr &Load, Register Dst, LLT Loaded, const MachineRegisterInfo &MRI, const TargetInstrInfo &TII) {
+  MachineBasicBlock &MBB = *Load.getParent();
+  AfterCallSequence After;
+  for (auto It = std::next(Load.getIterator()); It != MBB.end(); ++It) {
+    if (It->getOpcode() == TII.getCallFrameDestroyOpcode()) {
+      After.Where = std::next(It);
+      return After;
+    }
+    if (It->getOpcode() == TII.getCallFrameSetupOpcode())
+      break;
+    if (!It->readsRegister(Dst, /*TRI=*/nullptr))
+      continue;
+    if (It->getOpcode() != TargetOpcode::G_TRUNC || MRI.getType(It->getOperand(0).getReg()) != Loaded)
+      break;
+    After.BackToLoaded.push_back(&*It);
+  }
+  return std::nullopt;
+}
+
 // Load pointers by loading a 16-bit integer, then converting to pointer. This
 // allows the 16-bit loads to be reduced to a pair of 8-bit loads.
 bool MC6809LegalizerInfo::legalizeLoad(LegalizerHelper &Helper, MachineRegisterInfo &MRI, GAnyLoad &MI, LostDebugLocObserver &LocObserver) const {
@@ -3151,6 +3179,21 @@ bool MC6809LegalizerInfo::legalizeLoad(LegalizerHelper &Helper, MachineRegisterI
   switch (MI.getOpcode()) {
   case G_SEXTLOAD:
     Tmp = MRI.createGenericVirtualRegister(MMO.getType());
+    // Sign extension is made with a branch, and a branch inside a call
+    // sequence splits the sequence over blocks. The load stays where the
+    // value has to be read; the extension goes after the sequence.
+    // A truncation of the extended value back to what was loaded is the
+    // loaded value.
+    if (auto After = afterCallSequence(MI, MI.getDstReg(), MMO.getType(), MRI, Builder.getTII())) {
+      for (MachineInstr *Trunc : After->BackToLoaded) {
+        Register Part = Trunc->getOperand(0).getReg();
+        Helper.Observer.changingAllUsesOfReg(MRI, Part);
+        MRI.replaceRegWith(Part, Tmp);
+        Helper.Observer.finishedChangingAllUsesOfReg();
+        Trunc->eraseFromParent();
+      }
+      Builder.setInsertPt(Builder.getMBB(), After->Where);
+    }
     Builder.buildSExt(MI.getDstReg(), Tmp);
     break;
   case G_ZEXTLOAD:

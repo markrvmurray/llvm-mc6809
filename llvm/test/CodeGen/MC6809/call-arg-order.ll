@@ -19,7 +19,7 @@
 ; CHECK-NOT:   pshs
 ; CHECK:       ldd 6,s
 ; CHECK-NEXT:  std ,s
-; CHECK-NEXT:  ldd 4,s
+; CHECK-NEXT:  ldb 5,s
 ; CHECK-NEXT:  lbsr __memset
 ; CHECK-NEXT:  leas 2,s
 ; CHECK-NEXT:  rts
@@ -37,7 +37,7 @@
 ; CHECK:       ldd 6,s
 ; CHECK-NEXT:  std ,s
 ; CHECK-NEXT:  leax d,x
-; CHECK-NEXT:  ldd 4,s
+; CHECK-NEXT:  ldb 5,s
 ; CHECK-NEXT:  lbsr __memset
 
 define ptr @f(ptr returned %p, i16 %c, i16 %n) #0 {

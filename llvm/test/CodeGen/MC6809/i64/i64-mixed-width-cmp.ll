@@ -188,8 +188,7 @@ define i1 @ult_i64_zext_i16(i64 %a, i16 %b) {
 ; O2-NEXT:    std 8,s
 ; O2-NEXT:    leax 16,s
 ; O2-NEXT:    lbsr __ucmpdi2
-; O2-NEXT:    ldd 18,s
-; O2-NEXT:    tstb
+; O2-NEXT:    ldb 19,s
 ; O2-NEXT:    beq .LBB1_2
 ; O2-NEXT:  ; %bb.1:
 ; O2-NEXT:    clrb
@@ -303,7 +302,7 @@ define i1 @sgt_i64_sext_i8(i64 %a, i8 %b) {
 ; O2-NEXT:    std 8,s
 ; O2-NEXT:    leax 17,s
 ; O2-NEXT:    lbsr __cmpdi2
-; O2-NEXT:    ldd 19,s
+; O2-NEXT:    ldb 20,s
 ; O2-NEXT:    cmpb #2
 ; O2-NEXT:    beq .LBB2_5
 ; O2-NEXT:  ; %bb.4:

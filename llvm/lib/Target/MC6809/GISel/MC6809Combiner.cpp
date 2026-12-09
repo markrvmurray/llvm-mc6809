@@ -52,6 +52,7 @@
 
 #define DEBUG_TYPE "mc6809-combiner"
 
+
 using namespace llvm;
 
 namespace {
@@ -86,6 +87,8 @@ public:
 
   bool matchLoadAddressIntoAccumulator(MachineInstr &MI) const;
   void applyLoadAddressIntoAccumulator(MachineInstr &MI) const;
+
+  bool matchLoadPartOfValue(MachineInstr &MI, BuildFnTy &MatchInfo) const;
 
   bool matchExtractLowBit(MachineInstr &MI, MachineInstr *&Shift) const;
   void applyExtractLowBit(MachineInstr &MI, MachineInstr *&Shift) const;
@@ -277,6 +280,78 @@ void MC6809CombinerImpl::applyLoadAddressIntoAccumulator(MachineInstr &MI) const
   Load.setMemRefs(MF, {MF.getMachineMemOperand(MMO, MMO->getPointerInfo(), LLT::scalar(16))});
   Observer.changedInstr(Load);
   MI.eraseFromParent();
+}
+
+// G_TRUNC (G_LOAD), G_TRUNC (G_LSHR (G_LOAD), 8n) and a G_UNMERGE_VALUES
+// (G_LOAD) of which one part is used => a load of that part alone, where the
+// load has no other use. Otherwise all of the value is read and the part
+// moved out of it: on the 6309, where a long is one register, `ldq 2,s ;
+// tfr w,d ; tfr d,x` for a low word that is `ldx 4,s`; on either CPU a byte
+// of a word through D. The narrow load stands where the wide one did, so
+// what it reads is what that read.
+bool MC6809CombinerImpl::matchLoadPartOfValue(MachineInstr &MI, BuildFnTy &MatchInfo) const {
+  Register Dst, Whole;
+  unsigned ShiftBits = 0;
+  SmallVector<Register, 8> UnusedParts;
+  if (MI.getOpcode() == TargetOpcode::G_TRUNC) {
+    Dst = MI.getOperand(0).getReg();
+    Whole = MI.getOperand(1).getReg();
+    // Through a right shift by whole bytes, of either kind: the bits kept
+    // are all the value's own.
+    const MachineInstr *Shift = MRI.getVRegDef(Whole);
+    if (Shift && (Shift->getOpcode() == TargetOpcode::G_LSHR || Shift->getOpcode() == TargetOpcode::G_ASHR) && MRI.hasOneNonDBGUse(Whole)) {
+      auto Amount = getIConstantVRegValWithLookThrough(Shift->getOperand(2).getReg(), MRI);
+      if (!Amount)
+        return false;
+      ShiftBits = Amount->Value.getZExtValue();
+      Whole = Shift->getOperand(1).getReg();
+    }
+  } else {
+    // The one part of an unmerge that is used; part 0 is the lowest.
+    const unsigned NumParts = MI.getNumOperands() - 1;
+    Whole = MI.getOperand(NumParts).getReg();
+    for (unsigned I = 0; I != NumParts; ++I) {
+      Register Part = MI.getOperand(I).getReg();
+      if (MRI.use_nodbg_empty(Part)) {
+        UnusedParts.push_back(Part);
+        continue;
+      }
+      if (Dst)
+        return false;
+      Dst = Part;
+      ShiftBits = I * MRI.getType(Part).getSizeInBits();
+    }
+    if (!Dst)
+      return false;
+  }
+  const LLT DstTy = MRI.getType(Dst), WholeTy = MRI.getType(Whole);
+  if (!DstTy.isScalar() || !WholeTy.isScalar())
+    return false;
+  const unsigned DstBits = DstTy.getSizeInBits(), WholeBits = WholeTy.getSizeInBits();
+  if ((DstBits != 8 && DstBits != 16 && DstBits != 32) || ShiftBits % 8 || WholeBits % 8 || ShiftBits + DstBits > WholeBits)
+    return false;
+  // Not a volatile load, whose width is part of what it does, nor one
+  // through a direct-page pointer, a byte that takes no offset.
+  auto *Load = dyn_cast_or_null<GLoad>(MRI.getVRegDef(Whole));
+  if (!Load || !Load->isSimple() || !MRI.hasOneNonDBGUse(Whole) || Load->getMemSizeInBits().getValue() != WholeBits || MRI.getType(Load->getPointerReg()).getAddressSpace() != 0)
+    return false;
+  // After the legalizer the narrow load must be one the target has.
+  if (!Helper.isPreLegalize() && DstBits == 32 && !MI.getMF()->getSubtarget<MC6809Subtarget>().has6309())
+    return false;
+  const bool BigEndian = MI.getMF()->getDataLayout().isBigEndian();
+  const int64_t Offset = (BigEndian ? WholeBits - ShiftBits - DstBits : ShiftBits) / 8;
+  MatchInfo = [=](MachineIRBuilder &B) {
+    B.setInstrAndDebugLoc(*Load);
+    Register Ptr = Load->getPointerReg();
+    if (Offset)
+      Ptr = B.buildPtrAdd(MRI.getType(Ptr), Ptr, B.buildConstant(LLT::scalar(16), Offset)).getReg(0);
+    MachineFunction &MF = B.getMF();
+    B.buildLoad(Dst, Ptr, *MF.getMachineMemOperand(&Load->getMMO(), Offset, DstTy));
+    // The unmerge goes, and with it the parts only debug values named.
+    for (Register Part : UnusedParts)
+      MRI.markUsesInDebugValueAsUndef(Part);
+  };
+  return true;
 }
 
 bool MC6809CombinerImpl::matchExtractLowBit(MachineInstr &MI, MachineInstr *&Shift) const {
