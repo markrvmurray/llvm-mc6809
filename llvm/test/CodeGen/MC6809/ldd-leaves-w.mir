@@ -1,0 +1,57 @@
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# A 16-bit load of D writes D and leaves W, the other half of Q, as it was.
+# It is not marked as writing Q, so what is asked of W after register
+# allocation -- whether it is live, what wrote it last -- gets the same
+# answer above a load of D as below it.
+
+# The decrement of W is the last thing to write it before the test of W,
+# the load of D between them notwithstanding: it moves down to the test,
+# whose flags it sets itself.
+# CHECK-LABEL: name: decrement_meets_its_test
+# CHECK:      LDDd killed $rs1
+# CHECK-NEXT: ADDDi16 1
+# CHECK-NEXT: STDd undef $rs1
+# CHECK-NEXT: ADDWi16 -1
+# CHECK-NEXT: Bbc_OnlyZ 6, %bb.0
+---
+name: decrement_meets_its_test
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.0
+    liveins: $aw, $rs1
+    ADDWi16 -1, implicit-def $aw, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $ae, implicit-def $af, implicit-def $aw, implicit killed $aw, implicit-def $aw
+    LDDd killed $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    ADDDi16 1, implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit killed $ad, implicit-def $ad
+    STDd undef $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad, implicit-def $rs1
+    TSTWa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $aw
+    Bbc_OnlyZ 6, %bb.0, implicit $z
+
+  bb.1:
+    RTSr
+...
+
+# W is read on both sides of a load of D that goes, D holding the number
+# already. Both reads are of the one value, live throughout.
+# CHECK-LABEL: name: read_either_side_of_a_removed_load
+# CHECK:      CLRDa
+# CHECK-NEXT: STDi_o0 $ix
+# CHECK-NEXT: $iy = TFRp $aw
+# CHECK-NEXT: STDi_o0 killed $iy
+# CHECK-NEXT: $ix = TFRp killed $aw
+# CHECK-NEXT: RTSr implicit $ix
+---
+name: read_either_side_of_a_removed_load
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aw, $ix
+    CLRDa implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    STDi_o0 $ix, implicit $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z
+    $iy = TFRp $aw
+    LDDi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    STDi_o0 killed $iy, implicit killed $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z
+    $ix = TFRp killed $aw
+    RTSr implicit $ix
+...

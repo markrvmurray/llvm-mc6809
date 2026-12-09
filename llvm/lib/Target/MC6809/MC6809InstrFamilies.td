@@ -138,17 +138,14 @@ defm LDB : Load8Concrete<"ldb", Opcode<0xC6,1>, Opcode<0xD6,1>,
 
 // 16-bit loads: LDD/LDX/LDU (6809 Page 1)
 //
-// Bug #299 (2026-05-15): LDD's Defs lists AQ because AD is the
-// sub_hi_word of AQ.  Without AQ in Defs the regalloc may keep
-// an i32 live in AQ (Phase B LDQ-loaded) across an unrelated LDD,
-// silently corrupting AQ's high half (the i32's high 16 bits).
-// Bug #272 Phase B Scope A previously dropped AQ from this list as
-// an over-claim — correct pre-Phase-B (no i32-in-AQ live ranges),
-// undercoverage post-Phase-B.  Re-add the conservative AQ claim
-// to force regalloc to evict any vreg currently in AQ before LDD.
+// LDD writes D and nothing else. Q is not among its defs: W, the other half
+// of Q, keeps its value, and a def of Q here would tell every liveness
+// query made after register allocation that W dies at each LDD above its
+// reader. (The allocator never sees this instruction: it works on the
+// Load_i16 pseudos, whose register operand is the def.)
 defm LDD : Load16Concrete<"ldd", Opcode<0xCC,1>, Opcode<0xDC,1>,
                            Opcode<0xEC,1>, Opcode<0xFC,1>,
-                           [NZ,N,Z,V,AA,AB,AD,AQ], AD>;
+                           [NZ,N,Z,V,AA,AB,AD], AD>;
 defm LDX : Load16Concrete<"ldx", Opcode<0x8E,1>, Opcode<0x9E,1>,
                            Opcode<0xAE,1>, Opcode<0xBE,1>,
                            [NZ,N,Z,V,IX], IX>;
