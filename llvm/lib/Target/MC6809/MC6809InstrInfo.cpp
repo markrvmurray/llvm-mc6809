@@ -3637,6 +3637,17 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
     int64_t SOff = ReadOff(1);
     Register DBase = MI.getOperand(2).getReg();
     int64_t DOff = ReadOff(3);
+    // With all of Q free the four bytes go in one move (`ldq ; stq`): two
+    // instructions for the four that two words through D take.
+    if (!stagingRegLiveAcross(*MI.getParent(), std::next(MI.getIterator()), MC6809::AQ, *MI.getMF()->getSubtarget().getRegisterInfo())) {
+      unsigned LoadQ = getIdxLoadStoreOpcode(MC6809::AQ, /*IsStore=*/false, SOff), StoreQ = getIdxLoadStoreOpcode(MC6809::AQ, /*IsStore=*/true, DOff);
+      if (LoadQ && StoreQ) {
+        Builder.buildInstr(LoadQ).addDef(MC6809::AQ, RegState::Implicit).addImm(SOff).addReg(SBase);
+        Builder.buildInstr(StoreQ).addImm(DOff).addReg(DBase);
+        MI.eraseFromParent();
+        return true;
+      }
+    }
     // With D live, an index register that is free carries the words as
     // well and needs no saving.
     if (stagingRegLiveAcross(*MI.getParent(), std::next(MI.getIterator()), MC6809::AD, *MI.getMF()->getSubtarget().getRegisterInfo()))

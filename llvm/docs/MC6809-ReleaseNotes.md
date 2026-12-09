@@ -257,6 +257,14 @@ now checks that a file is open for writing.
   now one `subd`/`addd` (`subr`/`addr` on the 6309): the 6309 library at
   -Os has 23 such byte pairs where it had 84, and each library is 2.1 to
   3.6 KB smaller.
+* **6309: a `long` moves between two places in memory as one.** A 32-bit
+  value copied from one stack slot to another, as an argument put in place
+  for a call is, went a word at a time through D
+  (`ldd 26,s ; std ,s ; ldd 28,s ; std 2,s`). With Q free it is now
+  `ldq 26,s ; stq ,s`. The C library is 1.9 to 3.1 KB smaller and its
+  floating-point builds 70 to 73 KB (8%) smaller, the tests run 0.7% to
+  1.3% faster with none slower, and up to nine more of the floating-point
+  tests that were too big for the memory now fit.
 
 ### Calls in tail position
 

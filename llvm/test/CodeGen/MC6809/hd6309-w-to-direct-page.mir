@@ -55,3 +55,45 @@ body: |
     Store_i32_SlotToMem $ss, 8, $ss, 2, implicit-def dead $nz, implicit-def dead $v
     RTSr implicit $ix, implicit $ad, implicit $iy, implicit $su
 ...
+
+# The same copy with all of Q free is one load and one store of Q.
+# CHECK-LABEL: name: slot_copy_through_q
+# CHECK:      bb.0:
+# CHECK-NOT:  LDD
+# CHECK:      LDQi_o8 8, $ss
+# CHECK-NEXT: STQi_o8 2, $ss
+# CHECK-NEXT: RTSr
+---
+name: slot_copy_through_q
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $ss
+    Store_i32_SlotToMem $ss, 8, $ss, 2, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ix
+...
+
+# Negative: W is read after the copy, below a load of D. The load of D
+# leaves W alone, so W is live across the copy and Q is not free: the words
+# go through D.
+# CHECK-LABEL: name: slot_copy_w_live_past_load_of_d
+# CHECK:      bb.0:
+# CHECK-NOT:  LDQ
+# CHECK:      LDDi_o8 8, $ss
+# CHECK-NEXT: STDi_o8 2, $ss
+# CHECK-NEXT: LDDi_o8 10, $ss
+# CHECK-NEXT: STDi_o8 4, $ss
+# CHECK-NOT:  LDQ
+# CHECK:      RTSr
+---
+name: slot_copy_w_live_past_load_of_d
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aw, $ss
+    Store_i32_SlotToMem $ss, 8, $ss, 2, implicit-def dead $nz, implicit-def dead $v
+    renamable $ad = Load_i16_Mem $ss, 20, implicit-def dead $nz, implicit-def dead $v
+    Store_i16_Mem killed renamable $ad, $ss, 22, implicit-def dead $nz, implicit-def dead $v
+    $ix = COPY killed $aw
+    RTSr implicit $ix
+...

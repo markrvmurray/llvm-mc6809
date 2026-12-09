@@ -53,10 +53,12 @@ define float @frexp_f32(float %x, ptr %e) {
   ret float %m
 }
 
+; The exponent is stored through the pointer, held in a register or still
+; in its slot.
 ; CHECK-LABEL: frexp_f64:
 ; CHECK: lbsr frexp{{$}}
 ; CHECK: ld{{[dxyu]}} {{[0-9]*}},s
-; CHECK: st{{[dxyu]}} ,{{[xyu]}}
+; CHECK: st{{[dxyu]}} {{,[xyu]|\[[0-9]+,s\]}}
 define double @frexp_f64(double %x, ptr %e) {
   %r = call { double, i16 } @llvm.frexp.f64.i16(double %x)
   %m = extractvalue { double, i16 } %r, 0
