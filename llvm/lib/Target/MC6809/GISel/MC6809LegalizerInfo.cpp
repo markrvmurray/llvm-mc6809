@@ -317,6 +317,10 @@ MC6809LegalizerInfo::MC6809LegalizerInfo(const MC6809Subtarget &STI) : Subtarget
   // multiply by the reciprocal on the 6809 where speed is wanted (see
   // legalizeDivRem); the rest are calls.
   getActionDefinitionsBuilder({G_SDIV, G_UDIV, G_SREM, G_UREM}).customFor({S16}).libcallFor(LegalLibcallScalars).clampScalar(0, S16, S32);
+  // A quotient and a remainder of the same operands, which the combiner
+  // pairs: one DIVQ on the 6309 where it can, else the quotient and the
+  // remainder made from it (see legalizeDivRemPair).
+  getActionDefinitionsBuilder({G_SDIVREM, G_UDIVREM}).customFor({S16, S32, S64}).minScalar(0, S16);
 
   // Bitwise AND/OR/XOR: s8 and s16 legal on all targets.
   // On 6809, i16 pseudos expand post-RA into ANDA+ANDB byte pairs.
@@ -583,7 +587,7 @@ MC6809LegalizerInfo::MC6809LegalizerInfo(const MC6809Subtarget &STI) : Subtarget
   // inner block at any level). Each is a copy from or to S.
   getActionDefinitionsBuilder({G_STACKSAVE, G_STACKRESTORE}).lower();
 
-  getActionDefinitionsBuilder({G_SDIVREM, G_UDIVREM, G_DYN_STACKALLOC, G_SMULO, G_SMIN, G_SMAX, G_UMIN, G_UMAX, G_UADDSAT, G_SADDSAT, G_USUBSAT, G_SSUBSAT, G_USHLSAT, G_SSHLSAT, G_FPOWI}).lower();
+  getActionDefinitionsBuilder({G_DYN_STACKALLOC, G_SMULO, G_SMIN, G_SMAX, G_UMIN, G_UMAX, G_UADDSAT, G_SADDSAT, G_USUBSAT, G_SSUBSAT, G_USHLSAT, G_SSHLSAT, G_FPOWI}).lower();
 
   // CTTZ / CTLZ / CTPOP all go to hand-written runtime libcalls
   // (compiler-rt/lib/builtins/mc6809/{ctz,clz,popcount}{qi,hi}2.S for the
@@ -687,6 +691,9 @@ bool MC6809LegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &
   case G_SREM:
   case G_UREM:
     return legalizeDivRem(Helper, MRI, MI, LocObserver);
+  case G_SDIVREM:
+  case G_UDIVREM:
+    return legalizeDivRemPair(Helper, MRI, MI);
   case G_UMULH:
     return legalizeUMulH16(Helper, MRI, MI);
   case G_SEXT_INREG: {
@@ -1779,6 +1786,42 @@ bool MC6809LegalizerInfo::legalizeDivRem(LegalizerHelper &Helper, MachineRegiste
   else
     B.buildInstr(MC6809::G_DIVQ_IMM, {Quot, Rem}, {B.buildConstant(S16, 0), X, B.buildConstant(S16, *K)});
   B.buildCopy(Dst, (Opc == G_SDIV || Opc == G_UDIV) ? Quot : Rem);
+  MI.eraseFromParent();
+  return true;
+}
+
+// A quotient and a remainder of the same operands. On the 6309 a 16-bit
+// pair by a constant DIVQ takes is that one DIVQ, which leaves both: the
+// quotient in W, the remainder in D. Every other pair is the quotient, by
+// whatever its own rule makes of it (a DIVQ or a call), and the remainder
+// x - q * y, a multiply where a second divide would be a second DIVQ or a
+// second call. (On the 6809 the IR pass that pairs them has already done
+// this, as the target says it has no instruction that gives both.)
+bool MC6809LegalizerInfo::legalizeDivRemPair(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI) const {
+  MachineIRBuilder &B = Helper.MIRBuilder;
+  LLT S16 = LLT::scalar(16);
+  bool Signed = MI.getOpcode() == G_SDIVREM;
+  Register Quot = MI.getOperand(0).getReg(), Rem = MI.getOperand(1).getReg();
+  Register X = MI.getOperand(2).getReg(), Y = MI.getOperand(3).getReg();
+  LLT Ty = MRI.getType(Quot);
+  if (Ty == S16 && Subtarget.has6309())
+    if (auto V = getIConstantVRegValWithLookThrough(Y, MRI)) {
+      int64_t K = Signed ? V->Value.getSExtValue() : int64_t(V->Value.getZExtValue() & 0xffff);
+      if (Signed ? ((K >= 2 && K <= 32767) || (K >= -32768 && K <= -2)) : (K >= 2 && K <= 32767)) {
+        if (Signed)
+          B.buildInstr(MC6809::G_SDIVQ_IMM, {Quot, Rem}, {X, B.buildConstant(S16, K)});
+        else
+          B.buildInstr(MC6809::G_DIVQ_IMM, {Quot, Rem}, {B.buildConstant(S16, 0), X, B.buildConstant(S16, K)});
+        MI.eraseFromParent();
+        return true;
+      }
+    }
+  // Into new registers, copied across last: Quot and Rem are still defined
+  // by the pair until it goes.
+  Register Q = B.buildInstr(Signed ? G_SDIV : G_UDIV, {Ty}, {X, Y}).getReg(0);
+  Register R = B.buildSub(Ty, X, B.buildMul(Ty, Q, Y)).getReg(0);
+  B.buildCopy(Quot, Q);
+  B.buildCopy(Rem, R);
   MI.eraseFromParent();
   return true;
 }

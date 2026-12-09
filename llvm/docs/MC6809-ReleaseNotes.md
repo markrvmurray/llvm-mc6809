@@ -12,6 +12,12 @@ tag with no section here is not published.
 
 ### Faster and smaller
 
+* **6309: `x / k` and `x % k` together are one DIVQ.** DIVQ leaves the
+  quotient in W and the remainder in D, but a quotient and a remainder of
+  the same operands were each given a DIVQ of their own. With a variable
+  divisor the 6309 called both `__divhi3` and `__modhi3`; it now calls the
+  first and makes the remainder as `x - q * y` with MULD (and a `long`, as
+  `__divsi3` and a multiply, not `__modsi3`). The 6809 already did this.
 * **A `long long` tested for equality is inline.** `x == y` and `x != 0`
   on a `long long` built a frame, copied both operands into it and called
   `__ucmpdi2`; they are now the OR of the four words' differences, as a

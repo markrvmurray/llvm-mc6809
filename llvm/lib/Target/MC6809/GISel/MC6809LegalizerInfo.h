@@ -44,6 +44,7 @@ private:
   // bool legalizeAddSub(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI, LostDebugLocObserver &LocObserver) const;
   bool legalizeMul(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI, LostDebugLocObserver &LocObserver) const;
   bool legalizeDivRem(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI, LostDebugLocObserver &LocObserver) const;
+  bool legalizeDivRemPair(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI) const;
   bool legalizeUMulH16(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI) const;
   bool divRemByReciprocal(MachineIRBuilder &B, MachineRegisterInfo &MRI, MachineInstr &MI, std::optional<int64_t> K) const;
   bool legalizeBitwise(LegalizerHelper &Helper, MachineRegisterInfo &MRI, MachineInstr &MI, LostDebugLocObserver &LocObserver) const;
