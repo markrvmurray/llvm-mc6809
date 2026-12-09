@@ -15,6 +15,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LiveRangeEdit.h"
+#include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -31,6 +32,7 @@
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/BlockFrequency.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
@@ -43,6 +45,12 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
+
+static cl::opt<bool> InsertBeforeTerminatorInputs(
+    "split-before-terminator-inputs", cl::Hidden, cl::init(true),
+    cl::desc("Put what is inserted at the end of a block above the stretch "
+             "in which what its terminators read leaves it no register, not "
+             "inside it"));
 
 static cl::opt<bool>
     EnableLoopIVHeuristic("enable-split-loopiv-heuristic",
@@ -61,6 +69,101 @@ STATISTIC(NumRemats,   "Number of rematerialized defs for splitting");
 InsertPointAnalysis::InsertPointAnalysis(const LiveIntervals &lis,
                                          unsigned BBNum)
     : LIS(lis), LastInsertPoint(BBNum) {}
+
+SlotIndex InsertPointAnalysis::beforeTerminatorInputs(
+    const LiveInterval &CurLI, SlotIndex FirstTerm,
+    const MachineBasicBlock &MBB) const {
+  if (!InsertBeforeTerminatorInputs || FirstTerm == LIS.getMBBEndIdx(&MBB))
+    return FirstTerm;
+  const MachineInstr *Term = LIS.getInstructionFromIndex(FirstTerm);
+  if (!Term)
+    return FirstTerm;
+
+  const MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
+  const TargetRegisterInfo &TRI = *MRI.getTargetRegisterInfo();
+
+  // What is live just before the instruction reached and cannot give way:
+  // allocatable physical registers, and virtual ones that cannot be spilled.
+  LiveRegUnits Physical(TRI);
+  SmallVector<Register, 4> Virtual;
+
+  // Steps up over \p MI. False if it writes a virtual register that is not
+  // one of those: it is then more than a step towards what the terminators
+  // read, and the splitter cannot have its insert point above a definition
+  // of the value it is splitting.
+  auto Step = [&](const MachineInstr &MI, bool IsTerminator) {
+    for (const MachineOperand &MO : MI.operands()) {
+      if (MO.isRegMask()) {
+        Physical.removeRegsNotPreserved(MO.getRegMask());
+        continue;
+      }
+      if (!MO.isReg() || !MO.getReg() || !MO.isDef())
+        continue;
+      Register Reg = MO.getReg();
+      if (Reg.isPhysical()) {
+        Physical.removeReg(Reg.asMCReg());
+        continue;
+      }
+      if (!IsTerminator && (Reg == CurLI.reg() || !is_contained(Virtual, Reg)))
+        return false;
+      erase(Virtual, Reg);
+    }
+    for (const MachineOperand &MO : MI.operands()) {
+      if (!MO.isReg() || !MO.getReg() || !MO.readsReg())
+        continue;
+      Register Reg = MO.getReg();
+      if (Reg.isPhysical()) {
+        if (MRI.isAllocatable(Reg))
+          Physical.addReg(Reg.asMCReg());
+      } else if (LIS.hasInterval(Reg) && !LIS.getInterval(Reg).isSpillable() &&
+                 !is_contained(Virtual, Reg)) {
+        Virtual.push_back(Reg);
+      }
+    }
+    return true;
+  };
+
+  // Whether every register \p CurLI could have is taken there whatever the
+  // allocator does: by a physical register, or by a virtual one whose class
+  // leaves it nowhere to go that does not overlap.
+  const TargetRegisterClass *RC = MRI.getRegClass(CurLI.reg());
+  auto NoRegisterLeft = [&]() {
+    if (Physical.empty() && Virtual.empty())
+      return false;
+    for (MCPhysReg Reg : *RC) {
+      if (!MRI.isAllocatable(Reg))
+        continue;
+      bool Taken = !Physical.available(Reg);
+      for (unsigned I = 0, E = Virtual.size(); I != E && !Taken; ++I)
+        Taken = all_of(*MRI.getRegClass(Virtual[I]), [&](MCPhysReg Other) {
+          return !MRI.isAllocatable(Other) || TRI.regsOverlap(Reg, Other);
+        });
+      if (!Taken)
+        return false;
+    }
+    return true;
+  };
+
+  // Walk up from the end of the block to the first place, at or above the
+  // first terminator, where a register is left.
+  bool AmongTerminators = true;
+  for (MachineBasicBlock::const_iterator I = MBB.end(), B = MBB.begin();
+       I != B;) {
+    --I;
+    if (I->isDebugOrPseudoInstr())
+      continue;
+    // Nothing may be inserted above these.
+    if (I->isPHI() || I->isPosition())
+      break;
+    if (!Step(*I, AmongTerminators))
+      break;
+    if (&*I == Term)
+      AmongTerminators = false;
+    if (!AmongTerminators && !NoRegisterLeft())
+      return LIS.getInstructionIndex(*I);
+  }
+  return FirstTerm;
+}
 
 SlotIndex
 InsertPointAnalysis::computeLastInsertPoint(const LiveInterval &CurLI,
@@ -95,7 +198,7 @@ InsertPointAnalysis::computeLastInsertPoint(const LiveInterval &CurLI,
     // assume that if there are any, they will be after any other call
     // instructions in the block.
     if (ExceptionalSuccessors.empty())
-      return LIP.first;
+      return beforeTerminatorInputs(CurLI, LIP.first, MBB);
     for (const MachineInstr &MI : llvm::reverse(MBB)) {
       if ((EHPadSuccessor && MI.isCall()) ||
           MI.getOpcode() == TargetOpcode::INLINEASM_BR) {
@@ -108,17 +211,17 @@ InsertPointAnalysis::computeLastInsertPoint(const LiveInterval &CurLI,
   // If CurLI is live into a landing pad successor, move the last insert point
   // back to the call that may throw.
   if (!LIP.second)
-    return LIP.first;
+    return beforeTerminatorInputs(CurLI, LIP.first, MBB);
 
   if (none_of(ExceptionalSuccessors, [&](const MachineBasicBlock *EHPad) {
         return LIS.isLiveInToMBB(CurLI, EHPad);
       }))
-    return LIP.first;
+    return beforeTerminatorInputs(CurLI, LIP.first, MBB);
 
   // Find the value leaving MBB.
   const VNInfo *VNI = CurLI.getVNInfoBefore(MBBEnd);
   if (!VNI)
-    return LIP.first;
+    return beforeTerminatorInputs(CurLI, LIP.first, MBB);
 
   // The def of statepoint instruction is a gc relocation and it should be alive
   // in landing pad. So we cannot split interval after statepoint instruction.
@@ -131,7 +234,7 @@ InsertPointAnalysis::computeLastInsertPoint(const LiveInterval &CurLI,
   // really be live-in to the landing pad.  This can happen if the landing pad
   // has a PHI, and this register is undef on the exceptional edge.
   if (!SlotIndex::isEarlierInstr(VNI->def, LIP.second) && VNI->def < MBBEnd)
-    return LIP.first;
+    return beforeTerminatorInputs(CurLI, LIP.first, MBB);
 
   // Value is properly live-in to the landing pad.
   // Only allow inserts before the call.

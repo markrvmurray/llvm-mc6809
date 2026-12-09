@@ -60,6 +60,27 @@ private:
   SlotIndex computeLastInsertPoint(const LiveInterval &CurLI,
                                    const MachineBasicBlock &MBB);
 
+  /// Moves an insert point that is the first terminator of \p MBB up, when
+  /// what would be inserted there for \p CurLI could not have a register.
+  ///
+  /// A terminator often reads a register that cannot give way, written just
+  /// above it: the reload of a spilled operand, or the last step of a
+  /// condition computed for its branch. Such a register is a physical one,
+  /// or a virtual one that cannot be spilled. A copy of \p CurLI put inside
+  /// that stretch, and the reload that later feeds the copy, are live
+  /// together with it. When every register of \p CurLI's class overlaps it
+  /// wherever the allocator puts it, they cannot be allocated at all. The
+  /// nearest place above where a register is left is returned instead.
+  ///
+  /// Only instructions that write nothing but such registers are stepped
+  /// over, so the place found is never above a definition of \p CurLI or of
+  /// any other value that can be spilled. Returns \p FirstTerm when a
+  /// register is left there, and when there is no better place. Not cached
+  /// with the rest: reloads come and go as registers are spilled.
+  SlotIndex beforeTerminatorInputs(const LiveInterval &CurLI,
+                                   SlotIndex FirstTerm,
+                                   const MachineBasicBlock &MBB) const;
+
 public:
   InsertPointAnalysis(const LiveIntervals &lis, unsigned BBNum);
 
@@ -70,7 +91,7 @@ public:
     // Inline the common simple case.
     if (LastInsertPoint[Num].first.isValid() &&
         !LastInsertPoint[Num].second.isValid())
-      return LastInsertPoint[Num].first;
+      return beforeTerminatorInputs(CurLI, LastInsertPoint[Num].first, MBB);
     return computeLastInsertPoint(CurLI, MBB);
   }
 

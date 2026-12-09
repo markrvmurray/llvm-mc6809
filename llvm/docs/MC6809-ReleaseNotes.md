@@ -412,6 +412,17 @@ with none larger.
   pointers at once and has no form that takes one of them in D (none was
   met in the C library).
 
+* **"Ran out of registers" on the 6309 with a 32-bit value across a
+  branch.** At the end of a block the register allocator put the copy that
+  starts a new piece of a value immediately above the branch. Where the
+  branch tests something just loaded or computed for it (a 32-bit operand
+  reloaded into Q, a byte in A or B), the copy landed between the two, and
+  a 32-bit value has no register that avoids either. The C library's `y0`,
+  `y1` and `rootn` stopped the compiler that way when built with link-time
+  optimization and floating point. The copy now goes above the load. Code
+  for the 6809 is unchanged; on the 6309 the C library with floating point
+  at `-Os` is 52 bytes smaller.
+
 * **`ldexp` and `frexp` as builtins.** `__builtin_frexp` and
   `__builtin_frexpf` stopped the compiler at every optimization level with
   "unable to legalize instruction", and so did `__builtin_ldexp`, and with
