@@ -120,12 +120,14 @@ int MC6809SchedStrategy::registerClassPressureDiff(const TargetRegisterClass &RC
   // as ZEX16Implicit's result before the COPY that reads it out, occupies
   // both byte accumulators. Count it with them, or the copy drifts away
   // from its producer and D stays physically live across code that needs
-  // A and B.
-  bool CountsD = &RC == &MC6809::ACC8RegClass;
+  // A and B. The same goes for W, which holds E and F: uncounted, the copy
+  // that loads it for a divide is taken for the top of the block, and W,
+  // E, F and Q are out of use down to the divide.
+  bool CountsWide = &RC == &MC6809::ACC8RegClass;
   for (const MachineOperand &MO : MI->operands()) {
     if (!MO.isReg() || !MO.getReg().isPhysical())
       continue;
-    if (!RC.contains(MO.getReg()) && !(CountsD && TRI->regsOverlap(MO.getReg(), MC6809::AD)))
+    if (!RC.contains(MO.getReg()) && !(CountsWide && TRI->regsOverlap(MO.getReg(), MC6809::AQ)))
       continue;
     if (MO.isDef()) {
       PressureDiff += IsTop ? 1 : -1;

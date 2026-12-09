@@ -2399,9 +2399,13 @@ skip_globalvalue_fold:
       if (R.isValid() && !MRI->getRegClassOrNull(R))
         MRI->setRegClass(R, &MC6809::ACC16RegClass);
     MachineIRBuilder Builder(MI);
+    // W first: the low half is as a rule a value just computed, in D, and
+    // the high half zero. The scheduler keeps both copies by the divide in
+    // this order, and W then takes the value out of D (`tfr d,w ; clrd`);
+    // the other way round D is cleared with the value still in it.
+    Builder.buildCopy(Register(MC6809::AW), Lo);
     if (!Signed)
       Builder.buildCopy(Register(MC6809::AD), Hi);
-    Builder.buildCopy(Register(MC6809::AW), Lo);
     Builder.buildInstr(Signed ? MC6809::SDIVQ_Imm : MC6809::DIVQ_Imm).addImm(*K & 0xffff);
     Builder.buildCopy(Quot, Register(MC6809::AW));
     Builder.buildCopy(Rem, Register(MC6809::AD));

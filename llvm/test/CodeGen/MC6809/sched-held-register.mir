@@ -3,20 +3,22 @@
 #
 # A value copied to a register by name holds it until the instruction it was
 # copied for, and an instruction that must have that register cannot be
-# allocated in between. The scheduler keeps such an instruction out: by an
-# order in its graph where the instruction has only one side to go to, and
-# by refusing the candidate that would leave it inside where it has both.
+# allocated in between. The scheduler keeps the two together: a physical W,
+# like D, counts with the byte accumulators, so the copy is taken late from
+# the top of a block and early from the bottom. Where the block itself
+# keeps the copy and its reader apart, the scheduler refuses the candidate
+# that would leave an instruction needing the register between them.
 --- |
   target triple = "mc6809"
   @table = external global [4 x i16]
   define void @before_the_copy() { ret void }
   define void @either_side() { ret void }
-  define void @free_to_move() { ret void }
+  define void @by_the_divide() { ret void }
 ...
 
-# The copy to W reads only %1, and of the instructions ready at the top of
-# the block it is the one preferred: above the 32-bit sign extension, which
-# needs Q, of which W is half. It stays below what needs Q.
+# The copy to W reads only %1 and could go to the top of the block, above
+# the 32-bit sign extension, which needs Q, of which W is half. It stays
+# below what needs Q.
 # CHECK-LABEL: name: before_the_copy
 # CHECK:      bb.1:
 # CHECK-NOT:  $aw = COPY
@@ -56,23 +58,24 @@ body: |
     RTSr
 ...
 
-# Here the sign extension has nothing to do with the divide, and may go above
-# the copy to W or below the divide. Left to its preferences the scheduler
-# takes the copy to W for the top of the block and the sign extension next,
-# and no register is left for it. It goes below, which the block began with.
+# The copy to W must come before x + 1, which writes over what it reads,
+# and the divide after it, since D takes the sum: W is held across the add
+# whatever the order. The sign extension has nothing to do with either and
+# may go above the copy or below the divide. From the bottom of the block
+# the divide is taken first and then, by its place in the block, the sign
+# extension, with the copy to W still to come above it: no register is
+# left for it. That candidate is refused, and it goes above the copy.
 # CHECK-LABEL: name: either_side
 # CHECK:      bb.1:
-# CHECK-NOT:  SEX32Implicit
+# CHECK:      SEX32Implicit
 # CHECK:      $aw = COPY %1
 # CHECK-NOT:  SEX32Implicit
 # CHECK:      DIVQ_Imm 400
-# CHECK-NEXT: COPY $ad
-# CHECK:      SEX32Implicit
 #
 # ASM-LABEL: either_side:
-# ASM:       tfr x,w
-# ASM-NEXT:  divq #400
 # ASM:       sexw
+# ASM:       tfr x,w
+# ASM:       divq #400
 # ASM:       rts
 ---
 name: either_side
@@ -87,29 +90,30 @@ body: |
 
   bb.1:
     $ix = COPY %0
-    $ad = COPY %2
     $aw = COPY %1
-    DIVQ_Imm 400, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def dead $aa, implicit-def dead $ab, implicit-def $ad, implicit-def dead $ae, implicit-def dead $af, implicit-def dead $aw, implicit-def dead $aq, implicit $ad, implicit $aw
-    %5:acc16 = COPY $ad
-    %3:acc32 = SEX32Implicit %1, implicit-def dead $nz, implicit-def dead $v
-    %8:adc = Extract16_i32_hi %3, implicit-def dead $nz, implicit-def dead $v
-    Store_i16_Mem %8, $ix, 4, implicit-def dead $nz, implicit-def dead $v
-    Store_i16_Mem %5, $ix, 6, implicit-def dead $nz, implicit-def dead $v
+    %1:acc16 = Add_i16_Imm %1, 1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    $ad = COPY %1
+    DIVQ_Imm 400, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def dead $aa, implicit-def dead $ab, implicit-def dead $ad, implicit-def dead $ae, implicit-def dead $af, implicit-def dead $aw, implicit-def dead $aq, implicit $ad, implicit $aw
+    %3:acc32 = SEX32Implicit %2, implicit-def dead $nz, implicit-def dead $v
 
   bb.2:
+    %8:adc = Extract16_i32_hi %3, implicit-def dead $nz, implicit-def dead $v
+    Store_i16_Mem %8, %0, 4, implicit-def dead $nz, implicit-def dead $v
     RTSr
 ...
 
-# The same block with nothing in it that needs Q: the copy to W goes to the
-# top, as it would have above.
-# CHECK-LABEL: name: free_to_move
+# Nothing here needs Q, and nothing orders the copy to W but the divide. It
+# is not taken for the top of the block, where W would be held by name
+# across the two loads: it stays by the divide, as the copy to D does.
+# CHECK-LABEL: name: by_the_divide
 # CHECK:      bb.1:
-# CHECK-NOT:  $ix = COPY
-# CHECK:      $aw = COPY %1
-# CHECK-NEXT: $ix = COPY %0
-# CHECK:      DIVQ_Imm 400
+# CHECK-NOT:  $aw = COPY
+# CHECK:      Load_i16_Mem $ix, 10
+# CHECK-NEXT: $ad = COPY
+# CHECK-NEXT: $aw = COPY %1
+# CHECK-NEXT: DIVQ_Imm 400
 ---
-name: free_to_move
+name: by_the_divide
 tracksRegLiveness: true
 body: |
   bb.0:
