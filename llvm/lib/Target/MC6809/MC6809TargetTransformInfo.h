@@ -57,6 +57,13 @@ public:
   /// byte, and was inlined into every caller.
   unsigned getInliningInstructionCostUnits(const Instruction &I) const override;
 
+  /// An argument is passed a word at a time, so the call that inlining
+  /// removes is worth the words of its arguments, as the body that replaces
+  /// it is charged the words it works on. Credited one for each argument
+  /// whatever its width, a small function that takes a double or a long
+  /// long was dearer inline than the call it replaced only on paper.
+  unsigned getInliningCallArgumentCostUnits(const CallBase &Call, unsigned ArgNo) const override;
+
   /// With one 16-bit accumulator and two index registers, a loop's register
   /// count is what decides whether it spills into imaginary registers: when
   /// the loop strength reducer's own cost model says its solution is worse

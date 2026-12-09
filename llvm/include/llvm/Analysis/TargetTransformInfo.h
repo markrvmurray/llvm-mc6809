@@ -474,6 +474,14 @@ public:
   /// a call to a library routine, it is several.
   LLVM_ABI unsigned getInliningInstructionCostUnits(const Instruction &I) const;
 
+  /// \returns How many of the inliner's per-instruction costs passing
+  /// argument \p ArgNo of \p Call counts for. One everywhere unless a target
+  /// says otherwise: where a wide argument is passed in several pieces, it
+  /// is several, both for a call the inliner leaves in the callee's body and
+  /// for the call that inlining removes.
+  LLVM_ABI unsigned getInliningCallArgumentCostUnits(const CallBase &Call,
+                                                     unsigned ArgNo) const;
+
   /// \returns The cost of having an Alloca in the caller if not inlined, to be
   /// added to the threshold
   LLVM_ABI unsigned getCallerAllocaCost(const CallBase *CB,

@@ -107,6 +107,10 @@ public:
   virtual unsigned getInliningInstructionCostUnits(const Instruction &I) const {
     return 1;
   }
+  virtual unsigned getInliningCallArgumentCostUnits(const CallBase &Call,
+                                                    unsigned ArgNo) const {
+    return 1;
+  }
   virtual unsigned getCallerAllocaCost(const CallBase *CB,
                                        const AllocaInst *AI) const {
     return 0;

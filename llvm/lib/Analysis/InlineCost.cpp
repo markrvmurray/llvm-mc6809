@@ -720,10 +720,19 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
 
   void onMemAccess() override { addCost(MemAccessCost); }
 
+  /// The instructions that set up \p Call's arguments: one each, unless the
+  /// target passes a wide one in several pieces.
+  unsigned getCallArgumentSetupUnits(const CallBase &Call) const {
+    unsigned Units = 0;
+    for (unsigned I = 0, E = Call.arg_size(); I != E; ++I)
+      Units += TTI.getInliningCallArgumentCostUnits(Call, I);
+    return Units;
+  }
+
   void onCallArgumentSetup(const CallBase &Call) override {
     // Pay the price of the argument setup. We account for the average 1
     // instruction per call argument setup here.
-    addCost(Call.arg_size() * InstrCost);
+    addCost(getCallArgumentSetupUnits(Call) * InstrCost);
   }
   void onLoadRelativeIntrinsic() override {
     // This is normally lowered to 4 LLVM instructions.
@@ -732,7 +741,7 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
   void onLoweredCall(Function *F, CallBase &Call,
                      bool IsIndirectCall) override {
     // We account for the average 1 instruction per call argument setup here.
-    addCost(Call.arg_size() * InstrCost);
+    addCost(getCallArgumentSetupUnits(Call) * InstrCost);
 
     // If we have a constant that we are calling as a function, we can peer
     // through it and see the function target. This happens not infrequently
@@ -3129,8 +3138,8 @@ int llvm::getCallsiteCost(const TargetTransformInfo &TTI, const CallBase &Call,
       Cost += 2 * NumStores * InstrCost;
     } else {
       // For non-byval arguments subtract off one instruction per call
-      // argument.
-      Cost += InstrCost;
+      // argument, or as many as the target says passing it takes.
+      Cost += InstrCost * TTI.getInliningCallArgumentCostUnits(Call, I);
     }
   }
   // The call instruction also disappears after inlining.

@@ -246,6 +246,12 @@ unsigned TargetTransformInfo::getInliningInstructionCostUnits(
   return TTIImpl->getInliningInstructionCostUnits(I);
 }
 
+unsigned
+TargetTransformInfo::getInliningCallArgumentCostUnits(const CallBase &Call,
+                                                      unsigned ArgNo) const {
+  return TTIImpl->getInliningCallArgumentCostUnits(Call, ArgNo);
+}
+
 unsigned TargetTransformInfo::getCallerAllocaCost(const CallBase *CB,
                                                   const AllocaInst *AI) const {
   return TTIImpl->getCallerAllocaCost(CB, AI);

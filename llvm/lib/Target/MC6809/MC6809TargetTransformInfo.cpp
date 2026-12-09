@@ -13,11 +13,13 @@
 using namespace llvm;
 
 // The 16-bit words in a value of type Ty: one for a byte, a word or a
-// pointer, two for a long, four for a long long.
+// pointer, two for a long or a float, four for a long long or a double.
 static unsigned wordsIn(const Type *Ty) {
-  if (!Ty->isIntOrPtrTy())
-    return 1;
-  unsigned Bits = Ty->isPointerTy() ? 16 : Ty->getIntegerBitWidth();
+  unsigned Bits = 16;
+  if (Ty->isIntegerTy())
+    Bits = Ty->getIntegerBitWidth();
+  else if (Ty->isFloatingPointTy())
+    Bits = Ty->getPrimitiveSizeInBits().getFixedValue();
   return std::max(1u, (Bits + 15) / 16);
 }
 
@@ -99,4 +101,10 @@ unsigned MC6809TTIImpl::getInliningInstructionCostUnits(const Instruction &I) co
       return wordsIn(I.getType());
     return 1;
   }
+}
+
+unsigned MC6809TTIImpl::getInliningCallArgumentCostUnits(const CallBase &Call, unsigned ArgNo) const {
+  if (!MC6809InlineCostByWidth)
+    return 1;
+  return wordsIn(Call.getArgOperand(ArgNo)->getType());
 }
