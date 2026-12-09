@@ -67,6 +67,7 @@ STATISTIC(NumConstantReloadsElided, "Loads of a constant the register already ho
 STATISTIC(NumDirectPageLoadsOfConstants, "Loads from a direct-page register of known bytes turned into loads of a number");
 STATISTIC(NumConstantStoresElided, "Direct-page clears, stores and loads of a constant already in place removed");
 STATISTIC(NumConstantTransfersFolded, "ldd #k; tfr d,r folded to a load of r");
+STATISTIC(NumTransfersThroughDFolded, "Number of transfers through D made direct");
 STATISTIC(NumConstantLoadsNarrowed, "16-bit constant loads narrowed to the byte that differs");
 
 using namespace llvm;
@@ -3239,6 +3240,25 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
               ++NumConstantTransfersFolded;
               Changed = true;
               continue;
+            }
+            // `tfr w,d ; tfr d,x` with D wanted for nothing else is
+            // `tfr w,x`: the low word of a long in Q on its way to an index
+            // register. A transfer sets no flags.
+            if (Opc && Prev->getOpcode() == MC6809::TFRp && Prev->getOperand(0).getReg() == MC6809::AD) {
+              const MachineOperand &From = Prev->getOperand(1);
+              const Register Src = From.getReg();
+              if ((Src == MC6809::AW || MC6809::INDEX16RegClass.contains(Src)) && Src != MI.getOperand(0).getReg() && accumulatorDeadAfter(*MBB, At, TRI)) {
+                MI.getOperand(1).setReg(Src);
+                MI.getOperand(1).setIsKill(From.isKill());
+                Prev->eraseFromParent();
+                // D is as it was before the pair, which is not recorded.
+                K.Val[KA].reset();
+                K.Val[KB].reset();
+                stepKnownConstants(MI, K, TRI);
+                ++NumTransfersThroughDFolded;
+                Changed = true;
+                continue;
+              }
             }
           }
           stepKnownConstants(MI, K, TRI);

@@ -81,7 +81,7 @@ define ptr @ra_args(i16 %a, i16 %b, i16 %c) {
 ; BARE-NEXT: puls u,pc
 ; OS9:       pshs y
 ; OS9-NEXT:  tfr s,y
-; OS9:       tfr d,x
+; OS9-NEXT:  tfr y,x
 ; OS9-NEXT:  tfr y,s
 ; OS9-NEXT:  puls y,pc
 define ptr @fa() {
@@ -97,7 +97,7 @@ define ptr @fa() {
 ; BARE:  tfr u,s
 ; OS9:   tfr s,y
 ; OS9:   lbsr use
-; OS9:   tfr y,d
+; OS9:   tfr y,x
 ; OS9:   tfr y,s
 define ptr @fa_frame() {
   %x = alloca [8 x i8]

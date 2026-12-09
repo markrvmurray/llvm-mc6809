@@ -1,0 +1,73 @@
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# A word moved to D only to be moved on to an index register goes there
+# directly: `tfr w,d ; tfr d,x` is `tfr w,x`. This is the low word of a long
+# in Q returned as a 16-bit result.
+
+# CHECK-LABEL: name: w_to_x
+# CHECK:      bb.0:
+# CHECK-NOT:  $ad = TFRp
+# CHECK:      $ix = TFRp killed $aw
+# CHECK-NEXT: RTSr implicit $ix
+---
+name: w_to_x
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aw
+    $ad = TFRp killed $aw
+    $ix = TFRp killed $ad
+    RTSr implicit $ix
+...
+
+# The same between index registers, where D was the way round.
+# CHECK-LABEL: name: u_to_y
+# CHECK:      bb.0:
+# CHECK-NOT:  $ad = TFRp
+# CHECK:      $iy = TFRp $su
+# CHECK-NEXT: RTSr implicit $iy, implicit $su
+---
+name: u_to_y
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $su
+    $ad = TFRp $su
+    $iy = TFRp killed $ad
+    RTSr implicit $iy, implicit $su
+...
+
+# D is read afterwards: both transfers stay.
+# CHECK-LABEL: name: d_wanted_too
+# CHECK:      $ad = TFRp killed $aw
+# CHECK-NEXT: $ix = TFRp $ad
+# CHECK-NEXT: STDi_o0 $ix
+---
+name: d_wanted_too
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aw
+    $ad = TFRp killed $aw
+    $ix = TFRp $ad
+    STDi_o0 $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ad
+    RTSr
+...
+
+# D goes on into the next block: both transfers stay.
+# CHECK-LABEL: name: d_live_out
+# CHECK:      $ad = TFRp killed $aw
+# CHECK-NEXT: $ix = TFRp $ad
+---
+name: d_live_out
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aw
+    $ad = TFRp killed $aw
+    $ix = TFRp $ad
+
+  bb.1:
+    liveins: $ad, $ix
+    RTSr implicit $ix, implicit $ad
+...
