@@ -30,6 +30,10 @@ public:
 
   // Bug #199: validate MC6809-specific builtin calls (e.g. cwai constant arg).
   bool CheckMC6809BuiltinFunctionCall(unsigned BuiltinID, CallExpr *TheCall);
+
+  /// __builtin_frame_address and __builtin_return_address: refuses a level
+  /// other than 0. True if the call was refused.
+  bool checkFrameOrReturnAddress(unsigned BuiltinID, CallExpr *TheCall);
 };
 
 } // namespace clang

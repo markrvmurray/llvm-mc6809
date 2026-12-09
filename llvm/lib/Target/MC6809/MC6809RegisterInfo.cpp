@@ -283,10 +283,13 @@ bool MC6809RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II, int
   // is silently dropped and the load fetches the high byte instead.
   int Offset = MFI.getObjectOffset(FrameIndex) + MI.getOperand(FIOperandNum).getOffset();
 
-  // Fixed stack objects (args, positive offset) are above the return
-  // address on the stack. Local objects (spills, negative offset) are
-  // below it. Only args need the +2 PC skip.
-  const bool IsIncomingArg = Offset >= 0;
+  // A fixed object is where the caller, the call or the interrupt put it,
+  // and its offset is reckoned from the first byte beyond a call's return
+  // address, two above S at entry: the incoming arguments from 0 up, and
+  // the return address itself at -2 (getReturnAddressIndex). Every other
+  // object is a local, laid out below S at entry.
+  const bool IsIncomingArg = MFI.isFixedObjectIndex(FrameIndex);
+  assert((IsIncomingArg ? Offset >= 0 || FrameIndex == MF.getInfo<MC6809FunctionInfo>()->ReturnAddressIndex : Offset < 0) && "an argument below the return address, or a local above S at entry");
   if (IsIncomingArg)
     Offset += 2; // Skip the saved PC (return address)
 

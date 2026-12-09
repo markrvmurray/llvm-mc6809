@@ -2326,6 +2326,9 @@ def err_illegal_union_or_anon_struct_member : Error<
 def warn_frame_address : Warning<
   "calling '%0' with a nonzero argument is unsafe">,
   InGroup<FrameAddress>, DefaultIgnore;
+def err_mc6809_frame_address_level : Error<
+  "%0 with a level other than 0 is not supported on the MC6809: a function "
+  "keeps no link to its caller's frame">;
 
 def warn_cxx98_compat_nontrivial_union_or_anon_struct_member : Warning<
   "%select{anonymous struct|union}0 member %1 with a non-trivial "

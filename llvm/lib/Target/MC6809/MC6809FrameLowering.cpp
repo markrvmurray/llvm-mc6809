@@ -106,6 +106,23 @@ int64_t MC6809FrameLowering::entryCFAOffset(const MachineFunction &MF) const {
   return Bytes;
 }
 
+int MC6809FrameLowering::getReturnAddressIndex(MachineFunction &MF) const {
+  auto *FuncInfo = MF.getInfo<MC6809FunctionInfo>();
+  if (!FuncInfo->ReturnAddressIndex) {
+    // Fixed objects are placed as the incoming arguments are: offset 0 is
+    // the first byte beyond a call's return address, two above S at entry.
+    // The PC is the last thing in what was stacked before entry, so it is
+    // at -2 after a call and further on in an interrupt handler.
+    MachineFrameInfo &MFI = MF.getFrameInfo();
+    int FI = MFI.CreateFixedObject(2, entryCFAOffset(MF) - 4, /*IsImmutable=*/true);
+    // It is not this function's to lay out. Left on the default stack, an
+    // object below offset 0 would have the frame's locals start beneath it.
+    MFI.setStackID(FI, TargetStackID::NoAlloc);
+    FuncInfo->ReturnAddressIndex = FI;
+  }
+  return *FuncInfo->ReturnAddressIndex;
+}
+
 bool MC6809FrameLowering::enableShrinkWrapping(const MachineFunction &MF) const {
   // Shrink-wrapping moves the prologue (LEAS -n,S; PSHS U; TFR S,U) past
   // early-exit blocks. On the MC6809, frame-relative accesses (n,U) require

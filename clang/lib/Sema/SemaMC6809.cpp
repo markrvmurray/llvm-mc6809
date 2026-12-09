@@ -156,4 +156,22 @@ bool SemaMC6809::CheckMC6809BuiltinFunctionCall(unsigned BuiltinID,
   }
 }
 
+bool SemaMC6809::checkFrameOrReturnAddress(unsigned BuiltinID,
+                                           CallExpr *TheCall) {
+  // Only the current function's is known. Most functions have no frame
+  // pointer, and one that has does not save its caller's where it could be
+  // found, so there is no chain to follow to a frame further out.
+  Expr::EvalResult Level;
+  const Expr *Arg = TheCall->getArg(0);
+  if (Arg->isValueDependent() || !Arg->EvaluateAsInt(Level, getASTContext()) ||
+      Level.Val.getInt() == 0)
+    return false;
+  Diag(TheCall->getBeginLoc(), diag::err_mc6809_frame_address_level)
+      << (BuiltinID == Builtin::BI__builtin_return_address
+              ? "__builtin_return_address"
+              : "__builtin_frame_address")
+      << TheCall->getSourceRange();
+  return true;
+}
+
 } // namespace clang

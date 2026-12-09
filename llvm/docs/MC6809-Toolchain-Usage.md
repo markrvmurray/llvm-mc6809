@@ -599,6 +599,14 @@ the guard is more than 15 bytes into the frame.
   `-fno-omit-frame-pointer` does this to every function (the C library grows
   by about a sixth), so on OS-9 keep it for the files you are debugging.
   Inline assembly that uses Y is refused in such a function.
+* **A function knows its own return address and frame, and no other.**
+  `__builtin_return_address(0)` reads the return address from the stack; in
+  an interrupt handler it is the address the handler will return to.
+  `__builtin_frame_address(0)` is the frame pointer, and taking it gives the
+  function one (U, or Y on OS-9, at the cost described above): it points at
+  the lowest byte of the function's frame, where S was once the frame was
+  made.  Any other level is refused when the file is compiled, because a
+  function keeps no link to its caller's frame.
 * **Position-independent by default.** Code is PC-relative, which is what OS-9
   modules need; `-fno-pie` gives absolute addressing for a ROM at a fixed
   address.

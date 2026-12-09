@@ -37,6 +37,7 @@
 #include "llvm/IR/InstIterator.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
+#include "llvm/IR/Intrinsics.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Target/TargetMachine.h"
 #include <memory>
@@ -471,10 +472,27 @@ bool MC6809CallLowering::lowerReturn(MachineIRBuilder &MIRBuilder, const Value *
   return true;
 }
 
+/// Whether \p F calls llvm.frameaddress.
+static bool takesFrameAddress(const Function &F) {
+  // The lookup takes a module it could add a declaration to, and adds none.
+  const Function *Decl = Intrinsic::getDeclarationIfExists(const_cast<Module *>(F.getParent()), Intrinsic::frameaddress, {PointerType::get(F.getContext(), F.getDataLayout().getAllocaAddrSpace())});
+  return Decl && any_of(Decl->users(), [&](const User *U) {
+           const auto *Call = dyn_cast<CallBase>(U);
+           return Call && Call->getFunction() == &F;
+         });
+}
+
 bool MC6809CallLowering::lowerFormalArguments(MachineIRBuilder &MIRBuilder, const Function &F, ArrayRef<ArrayRef<Register>> VRegs, FunctionLoweringInfo &FLI) const {
   MachineFunction &MF = MIRBuilder.getMF();
   const DataLayout &DL = MF.getDataLayout();
   MachineRegisterInfo &MRI = MF.getRegInfo();
+
+  // A taken frame address gives the function a frame pointer (hasFP), and on
+  // OS-9 that leaves it one index register, which the legalizer must know
+  // from its first instruction. llvm.frameaddress is itself lowered only
+  // there, so say so now, before anything of the function is translated.
+  if (takesFrameAddress(F))
+    MF.getFrameInfo().setFrameAddressIsTaken(true);
 
   SmallVector<ArgInfo> SplitArgs;
   unsigned Idx = 0;

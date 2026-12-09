@@ -49,6 +49,11 @@ public:
   void emitPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
   void emitEpilogue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
   bool hasFP(const MachineFunction &MF) const;
+
+  /// The frame index of the return address: the fixed object the call left
+  /// below the incoming arguments, or in an interrupt handler the saved PC
+  /// at the end of the state the processor stacked. Made on first request.
+  int getReturnAddressIndex(MachineFunction &MF) const;
   // Whether the function has X as its only index register: on OS-9, where U
   // is the data-area base, a function with a frame pointer has it in Y.
   bool hasOneIndexRegister(const MachineFunction &MF) const;

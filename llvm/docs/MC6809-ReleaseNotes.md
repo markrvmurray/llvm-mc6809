@@ -423,6 +423,16 @@ with none larger.
   for the 6809 is unchanged; on the 6309 the C library with floating point
   at `-Os` is 52 bytes smaller.
 
+* **`__builtin_return_address` and `__builtin_frame_address`.** Both stopped
+  the compiler with "unable to legalize instruction", at every level and on
+  both targets, and so did `-finstrument-functions`, which passes each
+  function's return address to its hooks. With a level of 0 they now
+  compile: the return address is one load (`ldx ,s` in a function with no
+  frame), and in an interrupt handler it is the interrupted program's PC.
+  The frame address is the frame pointer, which taking it gives the
+  function. A level other than 0 is an error with the line it is on: a
+  function keeps no link to its caller's frame.
+
 * **"Broken module" at link with `-g`, `-flto` and `-O3`.** A loop that
   counts characters up to a zero is compiled as a call of `strlen`. When the
   loop had been duplicated for the case where a pointer is null, the call

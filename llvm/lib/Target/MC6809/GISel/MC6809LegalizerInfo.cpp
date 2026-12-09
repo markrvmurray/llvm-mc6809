@@ -2600,6 +2600,39 @@ bool MC6809LegalizerInfo::legalizeIntrinsic(LegalizerHelper &Helper, MachineInst
     MI.eraseFromParent();
     return true;
   }
+  case Intrinsic::returnaddress:
+  case Intrinsic::frameaddress: {
+    const bool IsReturn = cast<GIntrinsic>(MI).getIntrinsicID() == Intrinsic::returnaddress;
+    MachineFunction &MF = *MI.getMF();
+    MachineFrameInfo &MFI = MF.getFrameInfo();
+    Register Dst = MI.getOperand(0).getReg();
+    // Only this function's own. A function keeps no link to its caller's
+    // frame (most have no frame pointer at all), so there is nothing to
+    // follow to a frame further out.
+    if (MI.getOperand(2).getImm() != 0) {
+      const Function &F = MF.getFunction();
+      F.getContext().diagnose(DiagnosticInfoUnsupported(F, Twine(IsReturn ? "llvm.returnaddress" : "llvm.frameaddress") + " with a level other than 0: only the current function's is known", MI.getDebugLoc()));
+      Builder.buildUndef(Dst);
+      MI.eraseFromParent();
+      return true;
+    }
+    if (IsReturn) {
+      // Read from where the call left it, as an incoming stack argument is.
+      const auto &TFL = static_cast<const MC6809FrameLowering &>(*MF.getSubtarget().getFrameLowering());
+      int FI = TFL.getReturnAddressIndex(MF);
+      MFI.setReturnAddressIsTaken(true);
+      MachinePointerInfo MPO = MachinePointerInfo::getFixedStack(MF, FI);
+      Builder.buildLoad(Dst, Builder.buildFrameIndex(P, FI), *MF.getMachineMemOperand(MPO, MachineMemOperand::MOLoad | MachineMemOperand::MOInvariant, P, Align(1)));
+    } else {
+      // The frame pointer, which a function whose frame address is taken
+      // has (hasFP). Call lowering set the flag before the first
+      // instruction was legalized: see takesFrameAddress there.
+      assert(MFI.isFrameAddressTaken() && "frame address not seen when the function was translated");
+      Builder.buildCopy(Dst, MF.getSubtarget().getRegisterInfo()->getFrameRegister(MF));
+    }
+    MI.eraseFromParent();
+    return true;
+  }
   }
   return false;
 }

@@ -3851,6 +3851,10 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     if (BuiltinConstantArgRange(TheCall, 0, 0, 0xFFFF))
       return ExprError();
 
+    if (Context.getTargetInfo().getTriple().getArch() == llvm::Triple::mc6809 &&
+        MC6809().checkFrameOrReturnAddress(BuiltinID, TheCall))
+      return ExprError();
+
     // -Wframe-address warning if non-zero passed to builtin
     // return/frame address.
     Expr::EvalResult Result;
