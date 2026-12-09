@@ -45,6 +45,22 @@ using namespace MIPatternMatch;
 
 #define DEBUG_TYPE "mc6809-isel"
 
+// Give Reg the class RC, as narrowed by what its readers take. Selection
+// runs from the bottom of a block up, so a register's readers are selected
+// before the instruction that writes it, and one of them may have narrowed
+// the register to the class its own operand takes (the accumulator operand
+// of a byte OR with memory, say). Setting RC outright widens the register
+// again behind that reader's back, so the readers' requirements are put
+// back on it.
+static void giveClass(MachineRegisterInfo &MRI, Register Reg, const TargetRegisterClass *RC, const TargetInstrInfo &TII, const TargetRegisterInfo &TRI) {
+  MRI.setRegClass(Reg, RC);
+  for (const MachineOperand &MO : MRI.use_nodbg_operands(Reg)) {
+    const MachineInstr &Reader = *MO.getParent();
+    if (const TargetRegisterClass *Takes = Reader.getRegClassConstraint(Reader.getOperandNo(&MO), &TII, &TRI))
+      MRI.constrainRegClass(Reg, Takes);
+  }
+}
+
 
 // Bug #319 (2026-05-21): narrow a vreg's class to a tighter target
 // class when the producer (e.g. ConditionalImm / SEX8Implicit /
@@ -1960,7 +1976,7 @@ bool MC6809InstructionSelector::select(MachineInstr &MI) {
     if (DstTy == LLT::scalar(8) && SrcTy == LLT::scalar(1)) {
       if (!MRI->getRegClassOrNull(SrcReg))
         MRI->setRegClass(SrcReg, &MC6809::ACC8RegClass);
-      MRI->setRegClass(DstReg, &MC6809::ACC8RegClass);
+      giveClass(*MRI, DstReg, &MC6809::ACC8RegClass, TII, TRI);
       MachineIRBuilder B(MI);
       auto I = B.buildInstr(MC6809::SEX8Implicit).addDef(DstReg).addUse(SrcReg);
       constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
@@ -2119,7 +2135,7 @@ bool MC6809InstructionSelector::select(MachineInstr &MI) {
               MachineIRBuilder B(MI);
               if (!MRI->getRegClassOrNull(SrcReg))
                 MRI->setRegClass(SrcReg, LhsRC);
-              MRI->setRegClass(DstReg, &MC6809::ACC8RegClass);
+              giveClass(*MRI, DstReg, &MC6809::ACC8RegClass, TII, TRI);
               Register CCReg = MRI->createVirtualRegister(&MC6809::CCondRegClass);
               auto Cmp = B.buildInstr(UseMemOpc).addDef(CCReg).addImm(*UseCC).addUse(SrcReg).addUse(Fold->first).addImm(Fold->second);
               constrainSelectedInstRegOperands(*Cmp, TII, TRI, RBI);
@@ -2147,7 +2163,7 @@ bool MC6809InstructionSelector::select(MachineInstr &MI) {
             Cmp = B.buildInstr(CmpRegOpc).addDef(CCReg).addImm(*CCOpt).addUse(LhsReg).addUse(RhsReg);
           }
           constrainSelectedInstRegOperands(*Cmp, TII, TRI, RBI);
-          MRI->setRegClass(DstReg, &MC6809::ACC8RegClass);
+          giveClass(*MRI, DstReg, &MC6809::ACC8RegClass, TII, TRI);
           auto Sel = B.buildInstr(MC6809::ConditionalImm).addDef(DstReg).addImm(*CCOpt).addUse(CCReg).addImm(1).addImm(0);
           constrainSelectedInstRegOperands(*Sel, TII, TRI, RBI);
           MI.eraseFromParent();
@@ -2193,7 +2209,7 @@ bool MC6809InstructionSelector::select(MachineInstr &MI) {
       // Source is a real-byte i1 (G_ICMP, Load_i1_Imm, Seq/CondSet,
       // …): the byte's LSB already IS the boolean, so anyext s1→s8
       // is a plain COPY.
-      MRI->setRegClass(DstReg, &MC6809::ACC8RegClass);
+      giveClass(*MRI, DstReg, &MC6809::ACC8RegClass, TII, TRI);
       if (!MRI->getRegClassOrNull(SrcReg))
         MRI->setRegClass(SrcReg, &MC6809::ACC8RegClass);
       MI.setDesc(TII.get(TargetOpcode::COPY));
@@ -2212,7 +2228,7 @@ bool MC6809InstructionSelector::select(MachineInstr &MI) {
     Register DstReg = MI.getOperand(0).getReg();
     if (MRI->getType(DstReg) == LLT::scalar(1)) {
       int64_t Val = MI.getOperand(1).getCImm()->getSExtValue() & 1;
-      MRI->setRegClass(DstReg, &MC6809::ACC8RegClass);
+      giveClass(*MRI, DstReg, &MC6809::ACC8RegClass, TII, TRI);
       MachineIRBuilder B(MI);
       auto I = B.buildInstr(MC6809::Load_i8_Imm).addDef(DstReg).addImm(Val);
       constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
@@ -2579,7 +2595,7 @@ skip_globalvalue_fold:
     if (DstTy == LLT::scalar(1) && SrcTy == LLT::scalar(8)) {
       // Rewrite: %dst = G_TRUNC %src → %dst = AND_i8_Imm %src(tied), 1
       // The two-address pass will insert a COPY if dst != src.
-      MRI->setRegClass(DstReg, &MC6809::ACC8RegClass);
+      giveClass(*MRI, DstReg, &MC6809::ACC8RegClass, TII, TRI);
       if (!MRI->getRegClassOrNull(SrcReg))
         MRI->setRegClass(SrcReg, &MC6809::ACC8RegClass);
       MI.setDesc(TII.get(MC6809::AND_i8_Imm));
@@ -2601,7 +2617,7 @@ skip_globalvalue_fold:
     LLT DstTy = MRI->getType(DstReg);
     LLT SrcTy = MRI->getType(SrcReg);
     if (DstTy == LLT::scalar(8) && SrcTy == LLT::scalar(1)) {
-      MRI->setRegClass(DstReg, &MC6809::ACC8RegClass);
+      giveClass(*MRI, DstReg, &MC6809::ACC8RegClass, TII, TRI);
       if (!MRI->getRegClassOrNull(SrcReg))
         MRI->setRegClass(SrcReg, &MC6809::ACC8RegClass);
       MI.setDesc(TII.get(TargetOpcode::COPY));
@@ -2664,7 +2680,7 @@ skip_globalvalue_fold:
     // register, which would leave behind a 16-to-8-bit COPY that has no
     // lowering.
     if (IsDPGlobal && MRI->getType(DstReg).getSizeInBits() == 8) {
-      MRI->setRegClass(DstReg, &MC6809::ACC8RegClass);
+      giveClass(*MRI, DstReg, &MC6809::ACC8RegClass, TII, TRI);
       MI.setDesc(TII.get(MC6809::Load_i8_Imm));
       MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
       constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
