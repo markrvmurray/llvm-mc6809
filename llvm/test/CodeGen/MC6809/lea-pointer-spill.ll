@@ -42,8 +42,8 @@ define void @fold_through_y(i16 %v, i16 %w) {
 ; O0-NEXT:    leau ,s
 ; O0-NEXT:    std ,s
 ; O0-NEXT:    ldx <__rs0
-; O0-NEXT:    stx 2,u
-; O0-NEXT:    std 4,u
+; O0-NEXT:    stx 2,s
+; O0-NEXT:    std 4,s
 ; O0-NEXT:    tfr u,x
 ; O0-NEXT:    lbsr sink
 ; O0-NEXT:    leas 8,s
@@ -56,8 +56,8 @@ define void @fold_through_y(i16 %v, i16 %w) {
 ; O2-NEXT:    ldd 12,s
 ; O2-NEXT:    leau ,s
 ; O2-NEXT:    stx ,s
-; O2-NEXT:    std 2,u
-; O2-NEXT:    stx 4,u
+; O2-NEXT:    std 2,s
+; O2-NEXT:    stx 4,s
 ; O2-NEXT:    tfr u,x
 ; O2-NEXT:    lbsr sink
 ; O2-NEXT:    leas 8,s

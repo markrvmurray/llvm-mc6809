@@ -154,63 +154,61 @@ define void @modf_parts() {
 ; CHECK-LABEL: modf_parts:
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    pshs y
-; CHECK-NEXT:    leas -34,s
-; CHECK-NEXT:    leax mc6809_os9_data(d1),u
-; CHECK-NEXT:    ldd 6,x
-; CHECK-NEXT:    ldy 4,x
-; CHECK-NEXT:    sty <__rs0
-; CHECK-NEXT:    ldy 2,x
-; CHECK-NEXT:    ldx ,x
+; CHECK-NEXT:    leas -32,s
+; CHECK-NEXT:    leay mc6809_os9_data(d1),u
+; CHECK-NEXT:    ldd 6,y
+; CHECK-NEXT:    ldx 4,y
+; CHECK-NEXT:    stx <__rs0
+; CHECK-NEXT:    ldx 2,y
+; CHECK-NEXT:    stx <__rs1
+; CHECK-NEXT:    ldx ,y
 ; CHECK-NEXT:    std 6,s
 ; CHECK-NEXT:    ldd <__rs0
 ; CHECK-NEXT:    std 4,s
-; CHECK-NEXT:    tfr y,d
+; CHECK-NEXT:    ldd <__rs1
 ; CHECK-NEXT:    std 2,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    std ,s
-; CHECK-NEXT:    leax 26,s
-; CHECK-NEXT:    stx 10,s ; 2-byte Folded Spill
+; CHECK-NEXT:    leax 24,s
 ; CHECK-NEXT:    stx 8,s
-; CHECK-NEXT:    leay 18,s
-; CHECK-NEXT:    tfr y,x
+; CHECK-NEXT:    leax 16,s
 ; CHECK-NEXT:    lbsr modf
-; CHECK-NEXT:    ldd 6,y
+; CHECK-NEXT:    ldd 22,s
 ; CHECK-NEXT:    std <__rs3
-; CHECK-NEXT:    ldd 4,y
-; CHECK-NEXT:    std 16,s ; 2-byte Folded Spill
-; CHECK-NEXT:    ldd 2,y
+; CHECK-NEXT:    ldd 20,s
 ; CHECK-NEXT:    std 14,s ; 2-byte Folded Spill
 ; CHECK-NEXT:    ldd 18,s
 ; CHECK-NEXT:    std 12,s ; 2-byte Folded Spill
-; CHECK-NEXT:    ldx 10,s ; 2-byte Folded Reload
-; CHECK-NEXT:    ldd 6,x
-; CHECK-NEXT:    ldy 4,x
-; CHECK-NEXT:    ldx 2,x
-; CHECK-NEXT:    stx <__rs1
+; CHECK-NEXT:    ldd 16,s
+; CHECK-NEXT:    std 10,s ; 2-byte Folded Spill
+; CHECK-NEXT:    ldd 30,s
+; CHECK-NEXT:    ldx 28,s
+; CHECK-NEXT:    stx <__rs0
 ; CHECK-NEXT:    ldx 26,s
+; CHECK-NEXT:    stx <__rs1
+; CHECK-NEXT:    ldx 24,s
 ; CHECK-NEXT:    stx <__rs2
 ; CHECK-NEXT:    leax mc6809_os9_data(d2),u
 ; CHECK-NEXT:    std 6,x
-; CHECK-NEXT:    tfr y,d
+; CHECK-NEXT:    ldd <__rs0
 ; CHECK-NEXT:    std 4,x
 ; CHECK-NEXT:    ldd <__rs1
 ; CHECK-NEXT:    std 2,x
 ; CHECK-NEXT:    ldd <__rs2
 ; CHECK-NEXT:    std ,x
-; CHECK-NEXT:    leay mc6809_os9_data(d1),u
 ; CHECK-NEXT:    ldd <__rs3
 ; CHECK-NEXT:    std 6,y
-; CHECK-NEXT:    ldd 16,s ; 2-byte Folded Reload
-; CHECK-NEXT:    std 4,y
 ; CHECK-NEXT:    ldd 14,s ; 2-byte Folded Reload
-; CHECK-NEXT:    std 2,y
+; CHECK-NEXT:    std 4,y
 ; CHECK-NEXT:    ldd 12,s ; 2-byte Folded Reload
+; CHECK-NEXT:    std 2,y
+; CHECK-NEXT:    ldd 10,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    std ,y
 ; CHECK-NEXT:    stx ,s
 ; CHECK-NEXT:    leax mc6809_os9_data(d1),u
 ; CHECK-NEXT:    lbsr twoptr
 ; CHECK-NEXT:    stx mc6809_os9_data(slot),u
-; CHECK-NEXT:    leas 34,s
+; CHECK-NEXT:    leas 32,s
 ; CHECK-NEXT:    puls y,pc
 entry:
   %v = load volatile double, ptr @d1

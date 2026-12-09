@@ -32,10 +32,10 @@ target triple = "mc6809"
 define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-LABEL: atol_like:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    pshs u,y
+; CHECK-NEXT:    pshs u
 ; CHECK-NEXT:    leas -25,s
 ; CHECK-NEXT:    tfr x,u
-; CHECK-NEXT:    ldx 31,s
+; CHECK-NEXT:    ldx 29,s
 ; CHECK-NEXT:    ldb ,x
 ; CHECK-NEXT:    stb 12,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    cmpb #45
@@ -67,7 +67,7 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    ldd <__rs0
 ; CHECK-NEXT:    std 17,s ; 2-byte Folded Spill
-; CHECK-NEXT:    leay 21,s
+; CHECK-NEXT:    leax 21,s
 ; CHECK-NEXT:    ldd 17,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    std 2,s
 ; CHECK-NEXT:    ldd <__rs1
@@ -77,9 +77,8 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:    std 6,s
 ; CHECK-NEXT:    clrb
 ; CHECK-NEXT:    std 4,s
-; CHECK-NEXT:    tfr y,x
 ; CHECK-NEXT:    lbsr __mulsi3
-; CHECK-NEXT:    ldd 2,y
+; CHECK-NEXT:    ldd 23,s
 ; CHECK-NEXT:    stb 20,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    ldb 20,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    addd 15,s
@@ -158,7 +157,7 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:    stx 2,u
 ; CHECK-NEXT:    std ,u
 ; CHECK-NEXT:    leas 25,s
-; CHECK-NEXT:    puls u,y,pc
+; CHECK-NEXT:    puls u,pc
 entry:
   %first = load i8, ptr %s, align 1
   %is_neg = icmp eq i8 %first, 45

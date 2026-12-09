@@ -128,17 +128,17 @@ entry:
 define dso_local noundef zeroext i1 @mulo(i64 noundef %a, i64 noundef %b, ptr nofree noundef writeonly captures(none) initializes((0, 8)) %r) local_unnamed_addr {
 ; CHECK-LABEL: mulo:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    pshs u,y
+; CHECK-NEXT:    pshs u
 ; CHECK-NEXT:    leas -28,s
 ; CHECK-NEXT:    tfr x,u
-; CHECK-NEXT:    ldd 40,s
-; CHECK-NEXT:    ldx 38,s
-; CHECK-NEXT:    stx <__rs0
+; CHECK-NEXT:    ldd 38,s
 ; CHECK-NEXT:    ldx 36,s
-; CHECK-NEXT:    stx <__rs1
+; CHECK-NEXT:    stx <__rs0
 ; CHECK-NEXT:    ldx 34,s
+; CHECK-NEXT:    stx <__rs1
+; CHECK-NEXT:    ldx 32,s
 ; CHECK-NEXT:    stx <__rs2
-; CHECK-NEXT:    ldx 48,s
+; CHECK-NEXT:    ldx 46,s
 ; CHECK-NEXT:    std 6,s
 ; CHECK-NEXT:    ldd <__rs0
 ; CHECK-NEXT:    std 4,s
@@ -148,22 +148,21 @@ define dso_local noundef zeroext i1 @mulo(i64 noundef %a, i64 noundef %b, ptr no
 ; CHECK-NEXT:    std ,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    std 14,s
-; CHECK-NEXT:    ldd 46,s
-; CHECK-NEXT:    std 12,s
 ; CHECK-NEXT:    ldd 44,s
-; CHECK-NEXT:    std 10,s
+; CHECK-NEXT:    std 12,s
 ; CHECK-NEXT:    ldd 42,s
+; CHECK-NEXT:    std 10,s
+; CHECK-NEXT:    ldd 40,s
 ; CHECK-NEXT:    std 8,s
 ; CHECK-NEXT:    leax 26,s
 ; CHECK-NEXT:    stx 16,s
-; CHECK-NEXT:    leay 18,s
-; CHECK-NEXT:    tfr y,x
+; CHECK-NEXT:    leax 18,s
 ; CHECK-NEXT:    lbsr __umulodi4
-; CHECK-NEXT:    ldd 6,y
+; CHECK-NEXT:    ldd 24,s
 ; CHECK-NEXT:    std <__rs3
-; CHECK-NEXT:    ldd 4,y
+; CHECK-NEXT:    ldd 22,s
 ; CHECK-NEXT:    std <__rs0
-; CHECK-NEXT:    ldd 2,y
+; CHECK-NEXT:    ldd 20,s
 ; CHECK-NEXT:    std <__rs1
 ; CHECK-NEXT:    ldd 18,s
 ; CHECK-NEXT:    std <__rs2
@@ -178,7 +177,7 @@ define dso_local noundef zeroext i1 @mulo(i64 noundef %a, i64 noundef %b, ptr no
 ; CHECK-NEXT:    stx ,u
 ; CHECK-NEXT:    andb #1
 ; CHECK-NEXT:    leas 28,s
-; CHECK-NEXT:    puls u,y,pc
+; CHECK-NEXT:    puls u,pc
 entry:
   %0 = tail call { i64, i1 } @llvm.umul.with.overflow.i64(i64 %a, i64 %b)
   %1 = extractvalue { i64, i1 } %0, 1

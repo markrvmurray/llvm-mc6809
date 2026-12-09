@@ -9,13 +9,13 @@
 ; reachable after it.
 
 ; CHECK-LABEL: memrchr:
-; CHECK:       eora -4,y
+; CHECK:       eora -4,[[P:[xyu]]]
 ; CHECK-NOT:   {{[0-9]+}},s
 ; CHECK:       sbca <__rs2hi
 ; CHECK-NOT:   {{[0-9]+}},s
 ; CHECK:       sbca <__rs3hi
 ; CHECK-NOT:   {{[0-9]+}},s
-; CHECK:       leax -4,x
+; CHECK:       lea[[P]] -4,[[P]]
 
 target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
 target triple = "mc6809-unknown-unknown"

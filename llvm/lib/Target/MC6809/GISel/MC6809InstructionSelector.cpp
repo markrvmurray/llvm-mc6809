@@ -45,6 +45,7 @@ using namespace MIPatternMatch;
 
 #define DEBUG_TYPE "mc6809-isel"
 
+
 // Bug #319 (2026-05-21): narrow a vreg's class to a tighter target
 // class when the producer (e.g. ConditionalImm / SEX8Implicit /
 // ZEX8Implicit, post-BIT1-elimination) emits at the broader ACC8 but
@@ -204,6 +205,7 @@ private:
   ComplexRendererFns selectLSUnmergeIndexedImmOffset(MachineOperand &Root) const;
   ComplexRendererFns selectLSFrameIndex(MachineOperand &Root) const;
   ComplexRendererFns selectAMImmediate(MachineOperand &Root) const;
+  const MachineInstr *frameObjectBase(Register Base) const;
   ComplexRendererFns selectAMIndexedImmOffset(MachineOperand &Root) const;
   ComplexRendererFns selectAMIndexedIndirect(MachineOperand &Root) const;
   ComplexRendererFns selectAMUnmergeIndexedImmOffset(MachineOperand &Root) const;
@@ -804,6 +806,28 @@ std::optional<std::pair<Register, int64_t>> MC6809InstructionSelector::steppedPa
   return std::nullopt;
 }
 
+/// The G_FRAME_INDEX that defines the pointer Base, or null.
+const MachineInstr *MC6809InstructionSelector::frameObjectBase(Register Base) const {
+  const MachineInstr *Def = MRI->getVRegDef(Base);
+  if (!Def || Def->getOpcode() != TargetOpcode::G_FRAME_INDEX)
+    return nullptr;
+  // Only while the frame is small. An offset from S of up to 127 is one
+  // byte and one cycle; beyond that it is two bytes and four cycles at
+  // every access, and a base register pointing at the object (5-bit
+  // offsets, no bytes) is the better way to reach it. The frame is not
+  // laid out yet: go by the room its objects take now, and for an incoming
+  // argument its place above them, and leave room for the spill slots and
+  // saved registers it has yet to gain.
+  constexpr int64_t SmallFrame = 100;
+  const MachineFunction &MF = *Def->getMF();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  const int FI = Def->getOperand(1).getIndex();
+  int64_t Reach = MFI.estimateStackSize(MF);
+  if (MFI.isFixedObjectIndex(FI))
+    Reach += std::max<int64_t>(MFI.getObjectOffset(FI), 0) + MFI.getObjectSize(FI);
+  return Reach <= SmallFrame ? Def : nullptr;
+}
+
 /// Select a "frame_index plus offset" address.
 InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectAMIndexedImmOffset(MachineOperand &Root) const {
 
@@ -867,11 +891,17 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectAMIndex
     MachineInstr *AddrDef = MRI->getVRegDef(RootDef->getOperand(1).getReg());
     if (AddrDef && AddrDef->getOpcode() == TargetOpcode::G_PTR_ADD) {
       MachineInstr *OffDef = MRI->getVRegDef(AddrDef->getOperand(2).getReg());
-      if (OffDef && OffDef->getOpcode() == TargetOpcode::G_CONSTANT)
+      if (OffDef && OffDef->getOpcode() == TargetOpcode::G_CONSTANT) {
+        if (const MachineInstr *Frame = frameObjectBase(AddrDef->getOperand(1).getReg()))
+          return {{
+              [=](MachineInstrBuilder &MIB) { MIB.add(Frame->getOperand(1)); },
+              [=](MachineInstrBuilder &MIB) { MIB.addImm(OffDef->getOperand(1).getCImm()->getSExtValue()); },
+          }};
         return {{
             [=](MachineInstrBuilder &MIB) { MIB.add(AddrDef->getOperand(1)); },
             [=](MachineInstrBuilder &MIB) { MIB.add(OffDef->getOperand(1)); },
         }};
+      }
     } else if (AddrDef && AddrDef->getOpcode() != TargetOpcode::G_FRAME_INDEX && AddrDef->getOpcode() != TargetOpcode::G_GLOBAL_VALUE && AddrDef->getOpcode() != TargetOpcode::G_LOAD) {
       // Plain register pointer: cmp/add ,p. A pointer that is ITSELF loaded
       // from memory (G_LOAD) is left to am_indexed_indirect (P3b) -- folding it
@@ -1000,6 +1030,14 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectLSIndex
   if (RootDef->getOpcode() == TargetOpcode::G_PTR_ADD) {
     auto *OffsetDef = MRI->getVRegDef(RootDef->getOperand(2).getReg());
     if (OffsetDef->getOpcode() == TargetOpcode::G_CONSTANT) {
+      // A frame object plus a constant is addressed from the frame itself
+      // (`ldd 4,s`), as the object is: its address need not be made first
+      // in an index register, which for a local costs U and its save.
+      if (const MachineInstr *Frame = frameObjectBase(RootDef->getOperand(1).getReg()))
+        return {{
+            [=](MachineInstrBuilder &MIB) { MIB.add(Frame->getOperand(1)); },
+            [=](MachineInstrBuilder &MIB) { MIB.addImm(OffsetDef->getOperand(1).getCImm()->getSExtValue()); },
+        }};
       return {{
           [=](MachineInstrBuilder &MIB) { MIB.add(RootDef->getOperand(1)); },
           [=](MachineInstrBuilder &MIB) { MIB.add(OffsetDef->getOperand(1)); },

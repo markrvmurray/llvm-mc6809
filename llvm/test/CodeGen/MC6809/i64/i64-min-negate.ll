@@ -105,15 +105,15 @@ define i64 @neg_i64(i64 %x) {
 define i64 @mul_neg1(i64 %x) {
 ; O0-LABEL: mul_neg1:
 ; O0:       ; %bb.0:
-; O0-NEXT:    pshs u,y
+; O0-NEXT:    pshs u
 ; O0-NEXT:    leas -24,s
 ; O0-NEXT:    tfr x,u
-; O0-NEXT:    ldd 36,s
-; O0-NEXT:    ldx 34,s
-; O0-NEXT:    stx <__rs0
+; O0-NEXT:    ldd 34,s
 ; O0-NEXT:    ldx 32,s
-; O0-NEXT:    stx <__rs1
+; O0-NEXT:    stx <__rs0
 ; O0-NEXT:    ldx 30,s
+; O0-NEXT:    stx <__rs1
+; O0-NEXT:    ldx 28,s
 ; O0-NEXT:    std 6,s
 ; O0-NEXT:    ldd <__rs0
 ; O0-NEXT:    std 4,s
@@ -126,13 +126,12 @@ define i64 @mul_neg1(i64 %x) {
 ; O0-NEXT:    std 12,s
 ; O0-NEXT:    std 10,s
 ; O0-NEXT:    std 8,s
-; O0-NEXT:    leay 16,s
-; O0-NEXT:    tfr y,x
+; O0-NEXT:    leax 16,s
 ; O0-NEXT:    lbsr __muldi3
-; O0-NEXT:    ldd 6,y
-; O0-NEXT:    ldx 4,y
+; O0-NEXT:    ldd 22,s
+; O0-NEXT:    ldx 20,s
 ; O0-NEXT:    stx <__rs0
-; O0-NEXT:    ldx 2,y
+; O0-NEXT:    ldx 18,s
 ; O0-NEXT:    stx <__rs1
 ; O0-NEXT:    ldx 16,s
 ; O0-NEXT:    std 6,u
@@ -143,7 +142,7 @@ define i64 @mul_neg1(i64 %x) {
 ; O0-NEXT:    tfr x,d
 ; O0-NEXT:    std ,u
 ; O0-NEXT:    leas 24,s
-; O0-NEXT:    puls u,y,pc
+; O0-NEXT:    puls u,pc
 ;
 ; O2-LABEL: mul_neg1:
 ; O2:       ; %bb.0:

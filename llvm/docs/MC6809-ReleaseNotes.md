@@ -265,6 +265,15 @@ now checks that a file is open for writing.
   floating-point builds 70 to 73 KB (8%) smaller, the tests run 0.7% to
   1.3% faster with none slower, and up to nine more of the floating-point
   tests that were too big for the memory now fit.
+* **A member of a local array or structure is reached from the stack
+  pointer.** `a[1] = x; return a[2];` on a local array made the array's
+  address in U first, which also meant saving and restoring U:
+  `pshs u ; leas -8,s ; leau ,s ; stx 2,u ; ldx 4,u ; leas 8,s ; puls u,pc`.
+  A load, store or arithmetic operand at a constant offset into a frame
+  object is now addressed like the object itself
+  (`leas -8,s ; stx 2,s ; ldx 4,s ; leas 8,s ; rts`), in frames small
+  enough for a one-byte offset. The C library is 0.7 to 2.2 KB smaller on
+  the 6809 and the tests run 0.4% to 0.5% faster.
 
 ### Calls in tail position
 

@@ -64,27 +64,26 @@ define i32 @neg_i32(i32 %x) {
 define i32 @mul_neg1(i32 %x) {
 ; O0-LABEL: mul_neg1:
 ; O0:       ; %bb.0:
-; O0-NEXT:    pshs u,y
+; O0-NEXT:    pshs u
 ; O0-NEXT:    leas -12,s
 ; O0-NEXT:    tfr x,u
-; O0-NEXT:    ldd 20,s
-; O0-NEXT:    ldx 18,s
+; O0-NEXT:    ldd 18,s
+; O0-NEXT:    ldx 16,s
 ; O0-NEXT:    std 2,s
 ; O0-NEXT:    tfr x,d
 ; O0-NEXT:    std ,s
 ; O0-NEXT:    ldd #-1
 ; O0-NEXT:    std 6,s
 ; O0-NEXT:    std 4,s
-; O0-NEXT:    leay 8,s
-; O0-NEXT:    tfr y,x
+; O0-NEXT:    leax 8,s
 ; O0-NEXT:    lbsr __mulsi3
-; O0-NEXT:    ldd 2,y
+; O0-NEXT:    ldd 10,s
 ; O0-NEXT:    ldx 8,s
 ; O0-NEXT:    std 2,u
 ; O0-NEXT:    tfr x,d
 ; O0-NEXT:    std ,u
 ; O0-NEXT:    leas 12,s
-; O0-NEXT:    puls u,y,pc
+; O0-NEXT:    puls u,pc
 ;
 ; O2-LABEL: mul_neg1:
 ; O2:       ; %bb.0:

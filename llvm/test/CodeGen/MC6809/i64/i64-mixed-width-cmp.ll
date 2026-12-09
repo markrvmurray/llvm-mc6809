@@ -125,20 +125,22 @@ define i1 @eq_i64_sext_i32(i64 %a, i32 %b) {
 define i1 @ult_i64_zext_i16(i64 %a, i16 %b) {
 ; O0-LABEL: ult_i64_zext_i16:
 ; O0:       ; %bb.0:
-; O0-NEXT:    pshs u
 ; O0-NEXT:    leas -20,s
-; O0-NEXT:    ldd 30,s
-; O0-NEXT:    ldu 28,s
-; O0-NEXT:    stu <__rs0
-; O0-NEXT:    ldu 26,s
-; O0-NEXT:    stu <__rs1
-; O0-NEXT:    ldu 24,s
+; O0-NEXT:    ldd 28,s
+; O0-NEXT:    pshs d
+; O0-NEXT:    ldd 28,s
+; O0-NEXT:    std <__rs0
+; O0-NEXT:    ldd 26,s
+; O0-NEXT:    std <__rs1
+; O0-NEXT:    ldd 24,s
+; O0-NEXT:    std <__rs2
+; O0-NEXT:    puls d
 ; O0-NEXT:    std 6,s
 ; O0-NEXT:    ldd <__rs0
 ; O0-NEXT:    std 4,s
 ; O0-NEXT:    ldd <__rs1
 ; O0-NEXT:    std 2,s
-; O0-NEXT:    tfr u,d
+; O0-NEXT:    ldd <__rs2
 ; O0-NEXT:    std ,s
 ; O0-NEXT:    ldd #0
 ; O0-NEXT:    std 12,s
@@ -146,10 +148,9 @@ define i1 @ult_i64_zext_i16(i64 %a, i16 %b) {
 ; O0-NEXT:    std 8,s
 ; O0-NEXT:    tfr x,d
 ; O0-NEXT:    std 14,s
-; O0-NEXT:    leau 16,s
-; O0-NEXT:    tfr u,x
+; O0-NEXT:    leax 16,s
 ; O0-NEXT:    lbsr __ucmpdi2
-; O0-NEXT:    ldd 2,u
+; O0-NEXT:    ldd 18,s
 ; O0-NEXT:    tstb
 ; O0-NEXT:    beq .LBB1_2
 ; O0-NEXT:  ; %bb.1:
@@ -159,44 +160,45 @@ define i1 @ult_i64_zext_i16(i64 %a, i16 %b) {
 ; O0-NEXT:    ldb #1
 ; O0-NEXT:  .LBB1_3:
 ; O0-NEXT:    leas 20,s
-; O0-NEXT:    puls u,pc
+; O0-NEXT:    rts
 ;
 ; O2-LABEL: ult_i64_zext_i16:
 ; O2:       ; %bb.0:
-; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -20,s
-; O2-NEXT:    ldd 30,s
-; O2-NEXT:    ldu 28,s
-; O2-NEXT:    stu <__rs0
-; O2-NEXT:    ldu 26,s
-; O2-NEXT:    stu <__rs1
-; O2-NEXT:    ldu 24,s
+; O2-NEXT:    ldd 28,s
+; O2-NEXT:    pshs d
+; O2-NEXT:    ldd 28,s
+; O2-NEXT:    std <__rs0
+; O2-NEXT:    ldd 26,s
+; O2-NEXT:    std <__rs1
+; O2-NEXT:    ldd 24,s
+; O2-NEXT:    std <__rs2
+; O2-NEXT:    puls d
 ; O2-NEXT:    std 6,s
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    std 4,s
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    std 2,s
-; O2-NEXT:    tfr u,d
+; O2-NEXT:    ldd <__rs2
 ; O2-NEXT:    std ,s
 ; O2-NEXT:    stx 14,s
 ; O2-NEXT:    ldd #0
 ; O2-NEXT:    std 12,s
 ; O2-NEXT:    std 10,s
 ; O2-NEXT:    std 8,s
-; O2-NEXT:    leau 16,s
-; O2-NEXT:    tfr u,x
+; O2-NEXT:    leax 16,s
 ; O2-NEXT:    lbsr __ucmpdi2
-; O2-NEXT:    ldd 2,u
+; O2-NEXT:    ldd 18,s
 ; O2-NEXT:    tstb
 ; O2-NEXT:    beq .LBB1_2
 ; O2-NEXT:  ; %bb.1:
 ; O2-NEXT:    clrb
 ; O2-NEXT:    leas 20,s
-; O2-NEXT:    puls u,pc
+; O2-NEXT:    rts
 ; O2-NEXT:  .LBB1_2:
 ; O2-NEXT:    ldb #1
 ; O2-NEXT:    leas 20,s
-; O2-NEXT:    puls u,pc
+; O2-NEXT:    rts
   %nn = zext i16 %b to i64
   %c = icmp ult i64 %a, %nn
   ret i1 %c
@@ -205,15 +207,14 @@ define i1 @ult_i64_zext_i16(i64 %a, i16 %b) {
 define i1 @sgt_i64_sext_i8(i64 %a, i8 %b) {
 ; O0-LABEL: sgt_i64_sext_i8:
 ; O0:       ; %bb.0:
-; O0-NEXT:    pshs u
 ; O0-NEXT:    leas -20,s
-; O0-NEXT:    ldx 30,s
-; O0-NEXT:    stx <__rs0
 ; O0-NEXT:    ldx 28,s
-; O0-NEXT:    stx <__rs1
+; O0-NEXT:    stx <__rs0
 ; O0-NEXT:    ldx 26,s
-; O0-NEXT:    stx <__rs2
+; O0-NEXT:    stx <__rs1
 ; O0-NEXT:    ldx 24,s
+; O0-NEXT:    stx <__rs2
+; O0-NEXT:    ldx 22,s
 ; O0-NEXT:    stx <__rs3
 ; O0-NEXT:    tstb
 ; O0-NEXT:    blt .LBB2_2
@@ -250,10 +251,9 @@ define i1 @sgt_i64_sext_i8(i64 %a, i8 %b) {
 ; O0-NEXT:    ldx <__rs2
 ; O0-NEXT:    stx 10,s
 ; O0-NEXT:    std 8,s
-; O0-NEXT:    leau 16,s
-; O0-NEXT:    tfr u,x
+; O0-NEXT:    leax 16,s
 ; O0-NEXT:    lbsr __cmpdi2
-; O0-NEXT:    ldd 2,u
+; O0-NEXT:    ldd 18,s
 ; O0-NEXT:    cmpb #2
 ; O0-NEXT:    beq .LBB2_5
 ; O0-NEXT:  ; %bb.4:
@@ -263,19 +263,18 @@ define i1 @sgt_i64_sext_i8(i64 %a, i8 %b) {
 ; O0-NEXT:    ldb #1
 ; O0-NEXT:  .LBB2_6:
 ; O0-NEXT:    leas 20,s
-; O0-NEXT:    puls u,pc
+; O0-NEXT:    rts
 ;
 ; O2-LABEL: sgt_i64_sext_i8:
 ; O2:       ; %bb.0:
-; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -21,s
-; O2-NEXT:    ldx 31,s
-; O2-NEXT:    stx <__rs0
 ; O2-NEXT:    ldx 29,s
-; O2-NEXT:    stx <__rs1
+; O2-NEXT:    stx <__rs0
 ; O2-NEXT:    ldx 27,s
-; O2-NEXT:    stx <__rs2
+; O2-NEXT:    stx <__rs1
 ; O2-NEXT:    ldx 25,s
+; O2-NEXT:    stx <__rs2
+; O2-NEXT:    ldx 23,s
 ; O2-NEXT:    stx <__rs3
 ; O2-NEXT:    tstb
 ; O2-NEXT:    blt .LBB2_2
@@ -302,20 +301,19 @@ define i1 @sgt_i64_sext_i8(i64 %a, i8 %b) {
 ; O2-NEXT:    std 12,s
 ; O2-NEXT:    std 10,s
 ; O2-NEXT:    std 8,s
-; O2-NEXT:    leau 17,s
-; O2-NEXT:    tfr u,x
+; O2-NEXT:    leax 17,s
 ; O2-NEXT:    lbsr __cmpdi2
-; O2-NEXT:    ldd 2,u
+; O2-NEXT:    ldd 19,s
 ; O2-NEXT:    cmpb #2
 ; O2-NEXT:    beq .LBB2_5
 ; O2-NEXT:  ; %bb.4:
 ; O2-NEXT:    clrb
 ; O2-NEXT:    leas 21,s
-; O2-NEXT:    puls u,pc
+; O2-NEXT:    rts
 ; O2-NEXT:  .LBB2_5:
 ; O2-NEXT:    ldb #1
 ; O2-NEXT:    leas 21,s
-; O2-NEXT:    puls u,pc
+; O2-NEXT:    rts
   %nn = sext i8 %b to i64
   %c = icmp sgt i64 %a, %nn
   ret i1 %c
