@@ -1,0 +1,69 @@
+# RUN: llc -global-isel -global-isel-abort=1 -mtriple=mc6809 -run-pass=instruction-select -verify-machineinstrs -o - %s | FileCheck %s
+
+# A carry that the combiner has proved to be set comes from no instruction:
+# the add or subtract that would have made it has been folded away. The
+# add or subtract with carry that uses it read a flag nothing had written
+# (the machine verifier: "Using an undefined physical register"), which the
+# compare in isnan() came to once a long long shifted by 32 was no longer a
+# call and its low bytes were known. The flag is set from a byte, right
+# before its user.
+
+---
+name: borrow_known_set
+legalized: true
+regBankSelected: true
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aa, $ab
+    ; CHECK-LABEL: name: borrow_known_set
+    ; CHECK: [[BYTE:%[0-9]+]]:acc8_ab = Load_i8_Imm 1
+    ; CHECK-NEXT: MaterializeByteToCarry_i8 [[BYTE]], implicit-def $nz, implicit-def $v, implicit-def $c
+    ; CHECK-NEXT: SubSetCarryUse_i8_Reg {{.*}} implicit $c
+    %0:accum(s8) = COPY $aa
+    %1:accum(s8) = COPY $ab
+    %2:accum(s1) = G_CONSTANT i1 true
+    %3:accum(s8), %4:accum(s1) = G_USUBE %0, %1, %2
+    $ab = COPY %3(s8)
+    ReturnImplicit implicit $ab
+...
+
+---
+name: borrow_known_set_from_constant
+legalized: true
+regBankSelected: true
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aa
+    ; CHECK-LABEL: name: borrow_known_set_from_constant
+    ; CHECK: [[BYTE:%[0-9]+]]:acc8_ab = Load_i8_Imm 1
+    ; CHECK-NEXT: MaterializeByteToCarry_i8 [[BYTE]], implicit-def $nz, implicit-def $v, implicit-def $c
+    ; CHECK-NEXT: SubSetCarryUse_i8_Imm {{.*}} implicit $c
+    %0:accum(s8) = COPY $aa
+    %1:accum(s8) = G_CONSTANT i8 0
+    %2:accum(s1) = G_CONSTANT i1 true
+    %3:accum(s8), %4:accum(s1) = G_USUBE %0, %1, %2
+    $ab = COPY %3(s8)
+    ReturnImplicit implicit $ab
+...
+
+---
+name: carry_known_set
+legalized: true
+regBankSelected: true
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $aa, $ab
+    ; CHECK-LABEL: name: carry_known_set
+    ; CHECK: [[BYTE:%[0-9]+]]:acc8_ab = Load_i8_Imm 1
+    ; CHECK-NEXT: MaterializeByteToCarry_i8 [[BYTE]], implicit-def $nz, implicit-def $v, implicit-def $c
+    ; CHECK-NEXT: AddSetCarryUse_i8_Reg {{.*}} implicit $c
+    %0:accum(s8) = COPY $aa
+    %1:accum(s8) = COPY $ab
+    %2:accum(s1) = G_CONSTANT i1 true
+    %3:accum(s8), %4:accum(s1) = G_UADDE %0, %1, %2
+    $ab = COPY %3(s8)
+    ReturnImplicit implicit $ab
+...

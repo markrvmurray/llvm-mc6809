@@ -613,6 +613,20 @@ static bool ensureCarryChainIntegrity(MachineInstr &Consumer, Register CarryIn, 
     }
     break;
   }
+  // A carry the combiner has proved constant is set by no instruction: the
+  // add or subtract that made it is gone. Put it in the flag from a byte of
+  // its own, right before this consumer. (A carry known to be clear never
+  // gets here: the combiner makes its consumer an add or subtract without
+  // carry.)
+  if (MachineInstr *RootDef = Root.isVirtual() ? MRI.getVRegDef(Root) : nullptr; RootDef && RootDef->getOpcode() == TargetOpcode::G_CONSTANT) {
+    MachineIRBuilder ConsumerB(Consumer);
+    Register Byte = MRI.createVirtualRegister(&MC6809::ACC8_ABRegClass);
+    auto Load = ConsumerB.buildInstr(MC6809::Load_i8_Imm).addDef(Byte).addImm(RootDef->getOperand(1).getCImm()->isZero() ? 0 : 1);
+    constrainSelectedInstRegOperands(*Load, TII, TRI, RBI);
+    auto BtoC = ConsumerB.buildInstr(MC6809::MaterializeByteToCarry_i8).addUse(Byte);
+    constrainSelectedInstRegOperands(*BtoC, TII, TRI, RBI);
+    return true;
+  }
   if (const TargetRegisterClass *RootRC = Root.isVirtual() ? MRI.getRegClassOrNull(Root) : nullptr; RootRC && RootRC != &MC6809::PHANTOM_CARRYRegClass) {
     // Value byte: the producer captured the flag into it and clobbered CC
     // doing so; restore CC from the byte right before this consumer.
