@@ -414,6 +414,14 @@ MC6809LegalizerInfo::MC6809LegalizerInfo(const MC6809Subtarget &STI) : Subtarget
   // libcall path has no entry for them.
   getActionDefinitionsBuilder({G_FMINIMUM, G_FMAXIMUM}).customFor({S32, S64});
 
+  // ldexp and frexp, whose exponent is an int. The optimizer forms
+  // llvm.ldexp from a multiply by a power of two (x * exp2(n), pow(2, n))
+  // under fast-math, and the builtins give both directly. ldexp has an
+  // entry in the generic libcall path; frexp, with its result through a
+  // pointer, has none.
+  getActionDefinitionsBuilder(G_FLDEXP).minScalar(1, S16).libcallFor({{S32, S16}, {S64, S16}});
+  getActionDefinitionsBuilder(G_FFREXP).customFor({{S32, S16}, {S64, S16}});
+
   getActionDefinitionsBuilder(G_FABS).libcallFor({S32, S64});
   getActionDefinitionsBuilder(G_FNEG).libcallFor({S32, S64});
   // G_FCOPYSIGN remains on the standard bit-OR lowering — MC6839 has no
@@ -628,6 +636,24 @@ bool MC6809LegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &
     const char *Name = MI.getOpcode() == G_FMINIMUM ? (Is64 ? "fminimum" : "fminimumf") : (Is64 ? "fmaximum" : "fmaximumf");
     if (!Helper.createLibcall(Name, {Dst, Ty, 0}, {{MI.getOperand(1).getReg(), Ty, 0}, {MI.getOperand(2).getReg(), Ty, 1}}, CallingConv::C, LocObserver))
       return false;
+    MI.eraseFromParent();
+    return true;
+  }
+  case G_FFREXP: {
+    // frexp(x, &exponent): the exponent comes back through a temporary.
+    Register Fraction = MI.getOperand(0).getReg();
+    Register Exponent = MI.getOperand(1).getReg();
+    const LLT ExponentTy = MRI.getType(Exponent);
+    const bool Is64 = MRI.getType(Fraction).getSizeInBits() == 64;
+    MachineFunction &MF = *MI.getMF();
+    auto &Ctx = MF.getFunction().getContext();
+    Type *Ty = Is64 ? Type::getDoubleTy(Ctx) : Type::getFloatTy(Ctx);
+    MachinePointerInfo PtrInfo;
+    Register Temp = Helper.createStackTemporary(TypeSize::getFixed(ExponentTy.getSizeInBytes()), Align(1), PtrInfo).getReg(0);
+    Type *PtrTy = PointerType::get(Ctx, MF.getDataLayout().getAllocaAddrSpace());
+    if (!Helper.createLibcall(Is64 ? "frexp" : "frexpf", {Fraction, Ty, 0}, {{MI.getOperand(2).getReg(), Ty, 0}, {Temp, PtrTy, 1}}, CallingConv::C, LocObserver))
+      return false;
+    Helper.MIRBuilder.buildLoad(Exponent, Temp, PtrInfo, Align(1));
     MI.eraseFromParent();
     return true;
   }

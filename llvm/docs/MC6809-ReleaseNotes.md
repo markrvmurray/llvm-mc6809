@@ -412,6 +412,13 @@ with none larger.
   pointers at once and has no form that takes one of them in D (none was
   met in the C library).
 
+* **`ldexp` and `frexp` as builtins.** `__builtin_frexp` and
+  `__builtin_frexpf` stopped the compiler at every optimization level with
+  "unable to legalize instruction", and so did `__builtin_ldexp`, and with
+  `-ffast-math` (`-Ofast`) anything the optimizer turns into it: `x *
+  exp2(n)`, `pow(2.0, n)`, `exp2f(n)` with `n` an integer. All of them are
+  now calls of the C library's `ldexp`, `ldexpf`, `frexp` and `frexpf`.
+
 ### Direct-page allocation
 
 * **`-mlto-dp=N` works, and is no longer refused.** At link-time
