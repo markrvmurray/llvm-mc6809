@@ -46,12 +46,6 @@ static cl::opt<cl::boolOrDefault> EnableLocalReassignment(
              "may be compile time intensive"));
 
 namespace llvm {
-static cl::opt<bool> HintEvictsUnspillable(
-    "hint-evicts-unspillable", cl::Hidden, cl::init(false),
-    cl::desc("Let an interval evict an unspillable one to take its hinted "
-             "register even when the unspillable one has no other register "
-             "free to go to"));
-
 cl::opt<unsigned> EvictInterferenceCutoff(
     "regalloc-eviction-max-interference-cutoff", cl::Hidden,
     cl::desc("Number of interferences after which we declare "
@@ -382,9 +376,8 @@ bool DefaultEvictionAdvisor::canEvictInterferenceBasedOnCost(
       // a register. Taken out of this one to satisfy VirtReg's hint, it must
       // have another to go to, or it is left with none, though it could have
       // kept this one.
-      bool FollowHint = IsHint && (Intf->isSpillable() ||
-                                   HintEvictsUnspillable ||
-                                   canReassign(*Intf, PhysReg));
+      bool FollowHint =
+          IsHint && (Intf->isSpillable() || canReassign(*Intf, PhysReg));
 
       // Apply the eviction policy for non-urgent evictions.
       if (!shouldEvict(VirtReg, FollowHint, *Intf, BreaksHint))

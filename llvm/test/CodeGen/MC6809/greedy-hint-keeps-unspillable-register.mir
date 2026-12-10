@@ -1,5 +1,4 @@
 # RUN: llc -O2 -mcpu=hd6309 -start-before=greedy %s -o - | FileCheck %s
-# RUN: not llc -O2 -mcpu=hd6309 -start-before=greedy -hint-evicts-unspillable %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=OLD
 
 # picolibc's test-iconv main for the 6309, at -Os. A carry made into a byte
 # (CarryAsValue, A or B) lives for two instructions and is unspillable. A
@@ -12,7 +11,6 @@
 
 # CHECK-LABEL: main:
 # CHECK:       .Lfunc_end0:
-# OLD: ran out of registers during register allocation
 
 --- |
   ; ModuleID = 'test-iconv.c'
