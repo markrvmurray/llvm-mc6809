@@ -121,6 +121,20 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **Short of index registers, the least used value gives way, not all of them.**
+  A 16-bit value that is only loaded, stored, compared and stepped can live
+  in an index register, and is moved there when a loop or a stretch of
+  straight-line code has one to spare.  Where there were more such values
+  than registers, none was moved, and they queued for D through direct-page
+  registers and the stack.  Now the value the function uses least stays
+  behind, then the next, until the rest fit: `x << 16` on a `long` is
+  `ldd #0 ; std 2,x ; ldd 4,s ; std ,x`, two instructions fewer.  On the
+  6309, straight-line code whose values D and W hold between them is left
+  alone.  The C library is 233 bytes smaller at `-O2`, 295 at `-Os`, 176 at
+  `-Os` on the 6309 and 223 at `-Oz`.  All ten levels measured are faster in
+  total, by 0.004% to 0.064%; test-sprintf-time is 5.6% faster at `-Os` with
+  LTO and the qsort-r tests 2.3% to 3.5% at `-Os` with and without it, and
+  at `-Og` the qsort and bsearch tests are 2.0% to 2.8% slower.
 * **Debug information no longer decides which values get an index register.**
   The pass that moves a 16-bit value from the accumulator to an index
   register shares out the index registers of each loop and block, and it

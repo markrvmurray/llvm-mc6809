@@ -47,24 +47,20 @@ define i32 @select_i32(i1 %c, i32 %a, i32 %b) {
 ;
 ; O2-LABEL: select_i32:
 ; O2:       ; %bb.0:
+; O2-NEXT:    pshs u
 ; O2-NEXT:    andb #1
 ; O2-NEXT:    beq .LBB0_2
 ; O2-NEXT:  ; %bb.1:
-; O2-NEXT:    ldd 4,s
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd 2,s
+; O2-NEXT:    ldd 6,s
+; O2-NEXT:    ldu 4,s
 ; O2-NEXT:    bra .LBB0_3
 ; O2-NEXT:  .LBB0_2: ; %select.false
-; O2-NEXT:    ldd 8,s
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd 6,s
+; O2-NEXT:    ldd 10,s
+; O2-NEXT:    ldu 8,s
 ; O2-NEXT:  .LBB0_3: ; %select.end
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    puls d
-; O2-NEXT:    std ,x
-; O2-NEXT:    rts
+; O2-NEXT:    stu ,x
+; O2-NEXT:    puls u,pc
   %r = select i1 %c, i32 %a, i32 %b
   ret i32 %r
 }
@@ -220,37 +216,33 @@ define i32 @select_chain(i1 %c1, i1 %c2, i32 %a, i32 %b, i32 %d) {
 ;
 ; O2-LABEL: select_chain:
 ; O2:       ; %bb.0:
-; O2-NEXT:    lda 2,s
+; O2-NEXT:    pshs u
+; O2-NEXT:    lda 4,s
 ; O2-NEXT:    anda #1
 ; O2-NEXT:    andb #1
 ; O2-NEXT:    beq .LBB2_2
 ; O2-NEXT:  ; %bb.1:
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 7,s
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd 5,s
-; O2-NEXT:    bra .LBB2_3
-; O2-NEXT:  .LBB2_2: ; %select.false
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 11,s
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd 9,s
-; O2-NEXT:  .LBB2_3: ; %select.false
-; O2-NEXT:    std <__rs1
-; O2-NEXT:    puls d
+; O2-NEXT:    ldu 7,s
+; O2-NEXT:    stu <__rs0
+; O2-NEXT:    ldu 5,s
 ; O2-NEXT:    tsta
-; O2-NEXT:    bne .LBB2_5
-; O2-NEXT:  ; %bb.4: ; %select.false2
-; O2-NEXT:    ldd 13,s
+; O2-NEXT:    beq .LBB2_3
+; O2-NEXT:    bra .LBB2_4
+; O2-NEXT:  .LBB2_2: ; %select.false
+; O2-NEXT:    ldu 11,s
+; O2-NEXT:    stu <__rs0
+; O2-NEXT:    ldu 9,s
+; O2-NEXT:    tsta
+; O2-NEXT:    bne .LBB2_4
+; O2-NEXT:  .LBB2_3: ; %select.false2
+; O2-NEXT:    ldd 15,s
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd 11,s
-; O2-NEXT:    std <__rs1
-; O2-NEXT:  .LBB2_5: ; %select.end1
+; O2-NEXT:    ldu 13,s
+; O2-NEXT:  .LBB2_4: ; %select.end1
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    ldd <__rs1
-; O2-NEXT:    std ,x
-; O2-NEXT:    rts
+; O2-NEXT:    stu ,x
+; O2-NEXT:    puls u,pc
   %s1 = select i1 %c1, i32 %a, i32 %b
   %s2 = select i1 %c2, i32 %s1, i32 %d
   ret i32 %s2

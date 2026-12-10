@@ -226,11 +226,9 @@ define i32 @shl_i32_16(i32 %x) {
 ;
 ; O2-LABEL: shl_i32_16:
 ; O2:       ; %bb.0:
-; O2-NEXT:    ldd 4,s
-; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd #0
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    ldd 4,s
 ; O2-NEXT:    std ,x
 ; O2-NEXT:    rts
   %r = shl i32 %x, 16

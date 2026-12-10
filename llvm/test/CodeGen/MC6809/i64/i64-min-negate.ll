@@ -267,21 +267,17 @@ define i64 @double_neg(i64 %x) {
 ;
 ; O2-LABEL: double_neg:
 ; O2:       ; %bb.0:
-; O2-NEXT:    ldd 8,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 8,s
-; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd 6,s
-; O2-NEXT:    std <__rs1
+; O2-NEXT:    std <__rs0
 ; O2-NEXT:    ldd 4,s
-; O2-NEXT:    std <__rs2
-; O2-NEXT:    puls d
+; O2-NEXT:    std <__rs1
+; O2-NEXT:    ldd 8,s
 ; O2-NEXT:    std 6,x
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    std 4,x
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    ldd <__rs2
+; O2-NEXT:    ldd 2,s
 ; O2-NEXT:    std ,x
 ; O2-NEXT:    rts
   %n = sub i64 0, %x

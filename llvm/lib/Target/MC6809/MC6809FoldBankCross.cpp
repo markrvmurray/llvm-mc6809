@@ -41,6 +41,7 @@
 
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
@@ -66,6 +67,7 @@ public:
   StringRef getPassName() const override { return "MC6809 fold index->accumulator copy into store/compare"; }
   void getAnalysisUsage(AnalysisUsage &AU) const override {
     AU.addRequired<MachineLoopInfoWrapperPass>();
+    AU.addRequired<MachineBlockFrequencyInfoWrapperPass>();
     MachineFunctionPass::getAnalysisUsage(AU);
   }
 };
@@ -269,20 +271,23 @@ static unsigned indexSibling(const MachineInstr &MI, unsigned OpIdx, const Machi
   }
 }
 
-static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) {
+static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI, const MachineBlockFrequencyInfo &MBFI) {
   if (!EnableIndexPromotion)
     return false;
   MachineRegisterInfo &MRI = MF.getRegInfo();
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
 
+  // The 16-bit accumulator registers: D, and W on the 6309.
+  unsigned AccRegs;
+  {
+    const BitVector Reserved = MF.getSubtarget().getRegisterInfo()->getReservedRegs(MF);
+    AccRegs = !Reserved.test(MC6809::AD);
+    if (MF.getSubtarget<MC6809Subtarget>().has6309() && !Reserved.test(MC6809::AW))
+      ++AccRegs;
+  }
   // Loops short of accumulator registers (see indexSibling).
   SmallPtrSet<const MachineLoop *, 8> ShortLoops;
   {
-    const bool Has6309 = MF.getSubtarget<MC6809Subtarget>().has6309();
-    const BitVector Reserved = MF.getSubtarget().getRegisterInfo()->getReservedRegs(MF);
-    unsigned AccRegs = !Reserved.test(MC6809::AD);
-    if (Has6309 && !Reserved.test(MC6809::AW))
-      ++AccRegs;
     for (const MachineLoop *L : MLI.getLoopsInPreorder()) {
       unsigned Carried = 0;
       for (const MachineInstr &Phi : L->getHeader()->phis())
@@ -318,44 +323,44 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
     if (Ok)
       Cand.insert(R);
   }
-  // Fixed point: drop any candidate one of whose instructions has no index
-  // sibling for it, or that is linked to a value that is neither an index
-  // value nor a candidate.
-  bool Shrunk = true;
-  while (Shrunk) {
-    Shrunk = false;
-    for (Register R : SmallVector<Register, 32>(Cand.begin(), Cand.end())) {
-      bool Ok = true;
-      for (const MachineOperand &MO : MRI.reg_nodbg_operands(R)) {
-        const MachineInstr &MI = *MO.getParent();
-        SmallVector<Register, 4> Linked;
-        bool Rebuild;
-        if (!indexSibling(MI, MO.getOperandNo(), MRI, Linked, Rebuild, &MLI, &ShortLoops)) {
-          LLVM_DEBUG(dbgs() << "promote: " << printReg(R) << " blocked by " << MI);
-          Ok = false;
-          break;
-        }
-        for (Register L : Linked) {
-          if (L == R || !L.isVirtual())
-            continue;
-          const TargetRegisterClass *LRC = MRI.getRegClassOrNull(L);
-          if (LRC && MC6809::INDEX16RegClass.hasSubClassEq(LRC))
-            continue;
-          if (!Cand.count(L)) {
-            LLVM_DEBUG(dbgs() << "promote: " << printReg(R) << " linked to non-candidate " << printReg(L) << " in " << MI);
-            Ok = false;
-            break;
-          }
-        }
-        if (!Ok)
-          break;
-      }
-      if (!Ok) {
-        Cand.erase(R);
-        Shrunk = true;
+  // Whether the instruction of MO can take the candidate it names in an
+  // index register: it has an index sibling for that operand, and every
+  // value the sibling ties to it is an index value or a candidate.
+  auto Follows = [&](const MachineOperand &MO) {
+    const MachineInstr &MI = *MO.getParent();
+    SmallVector<Register, 4> Linked;
+    bool Rebuild;
+    if (!indexSibling(MI, MO.getOperandNo(), MRI, Linked, Rebuild, &MLI, &ShortLoops)) {
+      LLVM_DEBUG(dbgs() << "promote: " << printReg(MO.getReg()) << " has no index form in " << MI);
+      return false;
+    }
+    for (Register L : Linked) {
+      if (L == MO.getReg() || !L.isVirtual())
+        continue;
+      const TargetRegisterClass *LRC = MRI.getRegClassOrNull(L);
+      if (LRC && MC6809::INDEX16RegClass.hasSubClassEq(LRC))
+        continue;
+      if (!Cand.count(L)) {
+        LLVM_DEBUG(dbgs() << "promote: " << printReg(MO.getReg()) << " linked to non-candidate " << printReg(L) << " in " << MI);
+        return false;
       }
     }
-  }
+    return true;
+  };
+  // Fixed point: drop any candidate one of whose instructions cannot follow
+  // it into the index bank.
+  auto DropToFixedPoint = [&]() {
+    bool Shrunk = true;
+    while (Shrunk) {
+      Shrunk = false;
+      for (Register R : SmallVector<Register, 32>(Cand.begin(), Cand.end()))
+        if (any_of(MRI.reg_nodbg_operands(R), [&](const MachineOperand &MO) { return !Follows(MO); })) {
+          Cand.erase(R);
+          Shrunk = true;
+        }
+    }
+  };
+  DropToFixedPoint();
   if (Cand.empty())
     return false;
 
@@ -383,7 +388,6 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
       if (!Reserved.test(R))
         ++LoopIndexRegs;
   const unsigned IndexRegs = 2;
-  bool Dropped = false;
   // Union-find over the function's values: a phi and its inputs, a copy's
   // two sides and a tied source that dies at its instruction (a stepped
   // pointer) are one value for register purposes.
@@ -443,6 +447,16 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
           Union(MO.getReg(), MI.getOperand(Tied).getReg());
       }
     }
+  // What each group of candidates is worth to the function.
+  DenseMap<Register, double> GroupWeight;
+  for (MachineBasicBlock &MBB : MF) {
+    const double Freq = MBFI.getBlockFreqRelativeToEntryBlock(&MBB);
+    for (MachineInstr &MI : MBB)
+      if (!MI.isPHI() && !MI.isDebugInstr())
+        for (const MachineOperand &MO : MI.operands())
+          if (MO.isReg() && MO.getReg().isVirtual() && Cand.count(MO.getReg()))
+            GroupWeight[Find(MO.getReg())] += Freq;
+  }
   // Regions to budget: every loop (its counter competes with the loop's
   // pointers for the whole trip) and every block (a straight-line stretch
   // holding three 16-bit values at once cannot keep them all in X and Y).
@@ -571,68 +585,44 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
       continue;
     // A candidate group already merged with an index value (copied from a
     // pointer) costs nothing extra.
-    unsigned Extra = 0;
-    for (Register R : CandRoots)
-      if (!IndexRoots.count(R))
-        ++Extra;
-    if (IndexRoots.size() + Extra > Budget) {
+    auto Extra = [&]() { return count_if(CandRoots, [&](Register R) { return !IndexRoots.count(R); }); };
+    // Over the budget, the group the function uses least gives way, and
+    // what is tied to it follows; then the next, until the rest fit. The
+    // measure is the one the allocator will choose by among those left:
+    // uses and definitions, by how often their blocks run.
+    //
+    // Outside a loop, where the accumulator bank has a register for every
+    // group (D and W on the 6309), none is promoted to make room: the index
+    // register it took would be one the function must save and restore.
+    const bool AccHoldsAll = !InLoop && IndexRoots.size() + Extra() > Budget && Extra() <= AccRegs;
+    while (Extra() && (AccHoldsAll || IndexRoots.size() + Extra() > Budget)) {
+      Register Least;
+      for (Register R : CandRoots)
+        if (!IndexRoots.count(R) && (!Least || std::pair(GroupWeight.lookup(R), R.id()) < std::pair(GroupWeight.lookup(Least), Least.id())))
+          Least = R;
       LLVM_DEBUG({
         dbgs() << "promote: region ";
         if (Loop)
           dbgs() << "loop " << printMBBReference(*Loop->getHeader()) << " depth " << Loop->getLoopDepth();
         else
           dbgs() << printMBBReference(*Blocks.front());
-        dbgs() << " in " << MF.getName() << " with " << IndexRoots.size() << " index values and " << Extra << " candidate groups -- keeping candidates in the accumulator:";
-        for (Register R : IndexRoots)
-          dbgs() << " " << printReg(R);
-        dbgs() << " |";
-        for (Register R : CandRoots)
-          if (!IndexRoots.count(R))
-            dbgs() << " " << printReg(R);
-        dbgs() << "\n";
+        dbgs() << " in " << MF.getName() << " with " << IndexRoots.size() << " index values and " << Extra() << " candidate groups -- keeping the group of " << printReg(Least) << " (weight " << GroupWeight.lookup(Least) << ") in the accumulator\n";
       });
       for (Register R : InRegion)
-        Cand.erase(R);
-      Dropped = true;
-    }
-  }
-  if (Dropped) {
-    // Re-run the fixed point so linked values follow.
-    Shrunk = true;
-    while (Shrunk) {
-      Shrunk = false;
-      for (Register R : SmallVector<Register, 32>(Cand.begin(), Cand.end())) {
-        bool Ok = true;
-        for (const MachineOperand &MO : MRI.reg_nodbg_operands(R)) {
-          SmallVector<Register, 4> Linked;
-          bool Rebuild;
-          if (!indexSibling(*MO.getParent(), MO.getOperandNo(), MRI, Linked, Rebuild, &MLI, &ShortLoops)) {
-            Ok = false;
-            break;
-          }
-          for (Register L : Linked) {
-            if (L == R || !L.isVirtual())
-              continue;
-            const TargetRegisterClass *LRC = MRI.getRegClassOrNull(L);
-            if (LRC && MC6809::INDEX16RegClass.hasSubClassEq(LRC))
-              continue;
-            if (!Cand.count(L)) {
-              Ok = false;
-              break;
-            }
-          }
-          if (!Ok)
-            break;
-        }
-        if (!Ok) {
+        if (Find(R) == Least)
           Cand.erase(R);
-          Shrunk = true;
-        }
+      DropToFixedPoint();
+      CandRoots.clear();
+      for (Register R : SmallVector<Register, 16>(InRegion.begin(), InRegion.end())) {
+        if (Cand.count(R))
+          CandRoots.insert(Find(R));
+        else
+          InRegion.erase(R);
       }
     }
-    if (Cand.empty())
-      return false;
   }
+  if (Cand.empty())
+    return false;
 
   // Apply: re-class, then retarget every instruction on a promoted value
   // (each instruction once; phis and copies need no new opcode).
@@ -717,7 +707,7 @@ bool MC6809FoldBankCross::runOnMachineFunction(MachineFunction &MF) {
 
   MachineRegisterInfo &MRI = MF.getRegInfo();
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
-  bool Changed = promoteToIndexBank(MF, getAnalysis<MachineLoopInfoWrapperPass>().getLI());
+  bool Changed = promoteToIndexBank(MF, getAnalysis<MachineLoopInfoWrapperPass>().getLI(), getAnalysis<MachineBlockFrequencyInfoWrapperPass>().getMBFI());
 
   // Collect the INDEX->ACCUM copies first; rewriting erases them.
   SmallVector<MachineInstr *, 8> Copies;
@@ -786,6 +776,7 @@ char MC6809FoldBankCross::ID = 0;
 
 INITIALIZE_PASS_BEGIN(MC6809FoldBankCross, DEBUG_TYPE, "MC6809 fold index->accumulator copy into store/compare", false, false)
 INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
+INITIALIZE_PASS_DEPENDENCY(MachineBlockFrequencyInfoWrapperPass)
 INITIALIZE_PASS_END(MC6809FoldBankCross, DEBUG_TYPE, "MC6809 fold index->accumulator copy into store/compare", false, false)
 
 MachineFunctionPass *llvm::createMC6809FoldBankCrossPass() { return new MC6809FoldBankCross(); }

@@ -63,7 +63,7 @@ define i64 @signed_right_three_words(i64 %x) {
 define double @copy_sign(double %x, double %y) {
 ; CHECK-LABEL: copy_sign:
 ; CHECK-NOT:     lbsr
-; CHECK:         rts
+; CHECK:         {{rts|puls u,pc}}
   %xb = bitcast double %x to i64
   %xh = lshr i64 %xb, 32
   %xhi = trunc nuw i64 %xh to i32

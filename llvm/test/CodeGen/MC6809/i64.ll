@@ -1037,11 +1037,9 @@ define i64 @zext_i32_to_i64(i32 %v) {
 ;
 ; O1-LABEL: zext_i32_to_i64:
 ; O1:       ; %bb.0:
-; O1-NEXT:    ldd 4,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 4,s
+; O1-NEXT:    ldd 2,s
 ; O1-NEXT:    std <__rs0
-; O1-NEXT:    puls d
+; O1-NEXT:    ldd 4,s
 ; O1-NEXT:    std 6,x
 ; O1-NEXT:    ldd <__rs0
 ; O1-NEXT:    std 4,x
@@ -1052,11 +1050,9 @@ define i64 @zext_i32_to_i64(i32 %v) {
 ;
 ; O2-LABEL: zext_i32_to_i64:
 ; O2:       ; %bb.0:
-; O2-NEXT:    ldd 4,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 4,s
+; O2-NEXT:    ldd 2,s
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
+; O2-NEXT:    ldd 4,s
 ; O2-NEXT:    std 6,x
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    std 4,x
@@ -1067,11 +1063,9 @@ define i64 @zext_i32_to_i64(i32 %v) {
 ;
 ; O3-LABEL: zext_i32_to_i64:
 ; O3:       ; %bb.0:
-; O3-NEXT:    ldd 4,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 4,s
+; O3-NEXT:    ldd 2,s
 ; O3-NEXT:    std <__rs0
-; O3-NEXT:    puls d
+; O3-NEXT:    ldd 4,s
 ; O3-NEXT:    std 6,x
 ; O3-NEXT:    ldd <__rs0
 ; O3-NEXT:    std 4,x
@@ -1117,36 +1111,24 @@ define i32 @trunc_i64_to_i32(i64 %v) {
 ; O1-LABEL: trunc_i64_to_i32:
 ; O1:       ; %bb.0:
 ; O1-NEXT:    ldd 8,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 8,s
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    puls d
 ; O1-NEXT:    std 2,x
-; O1-NEXT:    ldd <__rs0
+; O1-NEXT:    ldd 6,s
 ; O1-NEXT:    std ,x
 ; O1-NEXT:    rts
 ;
 ; O2-LABEL: trunc_i64_to_i32:
 ; O2:       ; %bb.0:
 ; O2-NEXT:    ldd 8,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 8,s
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    ldd <__rs0
+; O2-NEXT:    ldd 6,s
 ; O2-NEXT:    std ,x
 ; O2-NEXT:    rts
 ;
 ; O3-LABEL: trunc_i64_to_i32:
 ; O3:       ; %bb.0:
 ; O3-NEXT:    ldd 8,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 8,s
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    puls d
 ; O3-NEXT:    std 2,x
-; O3-NEXT:    ldd <__rs0
+; O3-NEXT:    ldd 6,s
 ; O3-NEXT:    std ,x
 ; O3-NEXT:    rts
   %r = trunc i64 %v to i32
@@ -1262,60 +1244,57 @@ define void @takes_i64(i64 %x) {
 ;
 ; O1-LABEL: takes_i64:
 ; O1:       ; %bb.0:
-; O1-NEXT:    ldd 8,s
-; O1-NEXT:    ldx 6,s
+; O1-NEXT:    pshs u
+; O1-NEXT:    ldd 10,s
+; O1-NEXT:    ldx 8,s
 ; O1-NEXT:    stx <__rs0
-; O1-NEXT:    ldx 4,s
+; O1-NEXT:    ldx 6,s
 ; O1-NEXT:    stx <__rs1
-; O1-NEXT:    ldx 2,s
-; O1-NEXT:    stx <__rs2
-; O1-NEXT:    ldx #g
-; O1-NEXT:    std 6,x
+; O1-NEXT:    ldx 4,s
+; O1-NEXT:    ldu #g
+; O1-NEXT:    std 6,u
 ; O1-NEXT:    ldd <__rs0
-; O1-NEXT:    std 4,x
+; O1-NEXT:    std 4,u
 ; O1-NEXT:    ldd <__rs1
-; O1-NEXT:    std 2,x
-; O1-NEXT:    ldd <__rs2
-; O1-NEXT:    std g
-; O1-NEXT:    rts
+; O1-NEXT:    std 2,u
+; O1-NEXT:    stx g
+; O1-NEXT:    puls u,pc
 ;
 ; O2-LABEL: takes_i64:
 ; O2:       ; %bb.0:
-; O2-NEXT:    ldd 8,s
-; O2-NEXT:    ldx 6,s
+; O2-NEXT:    pshs u
+; O2-NEXT:    ldd 10,s
+; O2-NEXT:    ldx 8,s
 ; O2-NEXT:    stx <__rs0
-; O2-NEXT:    ldx 4,s
+; O2-NEXT:    ldx 6,s
 ; O2-NEXT:    stx <__rs1
-; O2-NEXT:    ldx 2,s
-; O2-NEXT:    stx <__rs2
-; O2-NEXT:    ldx #g
-; O2-NEXT:    std 6,x
+; O2-NEXT:    ldx 4,s
+; O2-NEXT:    ldu #g
+; O2-NEXT:    std 6,u
 ; O2-NEXT:    ldd <__rs0
-; O2-NEXT:    std 4,x
+; O2-NEXT:    std 4,u
 ; O2-NEXT:    ldd <__rs1
-; O2-NEXT:    std 2,x
-; O2-NEXT:    ldd <__rs2
-; O2-NEXT:    std g
-; O2-NEXT:    rts
+; O2-NEXT:    std 2,u
+; O2-NEXT:    stx g
+; O2-NEXT:    puls u,pc
 ;
 ; O3-LABEL: takes_i64:
 ; O3:       ; %bb.0:
-; O3-NEXT:    ldd 8,s
-; O3-NEXT:    ldx 6,s
+; O3-NEXT:    pshs u
+; O3-NEXT:    ldd 10,s
+; O3-NEXT:    ldx 8,s
 ; O3-NEXT:    stx <__rs0
-; O3-NEXT:    ldx 4,s
+; O3-NEXT:    ldx 6,s
 ; O3-NEXT:    stx <__rs1
-; O3-NEXT:    ldx 2,s
-; O3-NEXT:    stx <__rs2
-; O3-NEXT:    ldx #g
-; O3-NEXT:    std 6,x
+; O3-NEXT:    ldx 4,s
+; O3-NEXT:    ldu #g
+; O3-NEXT:    std 6,u
 ; O3-NEXT:    ldd <__rs0
-; O3-NEXT:    std 4,x
+; O3-NEXT:    std 4,u
 ; O3-NEXT:    ldd <__rs1
-; O3-NEXT:    std 2,x
-; O3-NEXT:    ldd <__rs2
-; O3-NEXT:    std g
-; O3-NEXT:    rts
+; O3-NEXT:    std 2,u
+; O3-NEXT:    stx g
+; O3-NEXT:    puls u,pc
   store volatile i64 %x, ptr @g
   ret void
 }
