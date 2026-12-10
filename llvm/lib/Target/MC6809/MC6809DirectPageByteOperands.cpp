@@ -97,17 +97,18 @@ static bool isSlotAt(const MachineInstr &MI, unsigned OpIdx, int FI) {
 }
 
 // Whether a store fills the slot's first byte, ending the life of what the
-// slot held there.
-static bool overwritesByte0(const MachineInstr &MI, int FI) {
-  unsigned Opc = MI.getOpcode();
-  return (Opc == MC6809::Store_i8_Mem || Opc == MC6809::Store_i16_Mem) && isSlotAt(MI, 1, FI);
+// slot held there: a store of any register, of any width (`sty` as much as
+// `stb`), to the slot's start, that reads nothing of the slot.
+static bool overwritesByte0(const MachineInstr &MI, int FI, const TargetInstrInfo &TII) {
+  int Slot;
+  return !MI.mayLoad() && TII.isStoreToStackSlot(MI, Slot) && Slot == FI && isSlotAt(MI, 1, FI);
 }
 
 // Whether the slot's first byte, as it stands at the end of MBB, can be read:
 // some block reachable from it refers to the slot before overwriting that
 // byte. Stack-slot colouring gives one slot to values whose lives do not
 // meet, so another block naming the slot need not read this value.
-static bool slotReadAfter(MachineBasicBlock &MBB, int FI) {
+static bool slotReadAfter(MachineBasicBlock &MBB, int FI, const TargetInstrInfo &TII) {
   SmallVector<MachineBasicBlock *, 8> Work(MBB.successors());
   SmallPtrSet<MachineBasicBlock *, 16> Seen;
   while (!Work.empty()) {
@@ -124,7 +125,7 @@ static bool slotReadAfter(MachineBasicBlock &MBB, int FI) {
       append_range(Work, B->successors());
       continue;
     }
-    if (!overwritesByte0(*First, FI))
+    if (!overwritesByte0(*First, FI, TII))
       return true;
   }
   return false;
@@ -185,7 +186,7 @@ bool MC6809DirectPageByteOperands::runOnMachineFunction(MachineFunction &MF) {
       MachineInstr *Last = nullptr;
       for (MachineBasicBlock::iterator J = std::next(MachineBasicBlock::iterator(Store)); J != MBB.end(); ++J) {
         bool Names = any_of(J->operands(), [&](const MachineOperand &MO) { return MO.isFI() && MO.getIndex() == FI; });
-        if (Names && overwritesByte0(*J, FI)) {
+        if (Names && overwritesByte0(*J, FI, TII)) {
           Covered = true;
           break;
         }
@@ -207,7 +208,7 @@ bool MC6809DirectPageByteOperands::runOnMachineFunction(MachineFunction &MF) {
       }
       if (!OK || Reads.empty())
         continue;
-      if (!Covered && slotReadAfter(MBB, FI))
+      if (!Covered && slotReadAfter(MBB, FI, TII))
         continue;
       // The register now lives to the last read: no kill before it.
       for (auto J = Extract->getIterator(); J != std::next(Last->getIterator()); ++J)
@@ -218,7 +219,12 @@ bool MC6809DirectPageByteOperands::runOnMachineFunction(MachineFunction &MF) {
         if (R->getOpcode() == MC6809::Load_i8_Mem) {
           BuildMI(MBB, R->getIterator(), R->getDebugLoc(), TII.get(TargetOpcode::COPY), R->getOperand(0).getReg()).addReg(Src);
         } else {
-          MachineInstrBuilder B = BuildMI(MBB, R->getIterator(), R->getDebugLoc(), TII.get(registerForm(R->getOpcode())));
+          // The read's own implicit operands are carried over, with what
+          // they say of the flags: the register form is made without its
+          // own, or it would name each of them twice.
+          MachineInstr *New = MF.CreateMachineInstr(TII.get(registerForm(R->getOpcode())), R->getDebugLoc(), /*NoImplicit=*/true);
+          MBB.insert(R->getIterator(), New);
+          MachineInstrBuilder B(MF, New);
           B.add(R->getOperand(0)).add(R->getOperand(1)).addReg(Src);
           for (unsigned I = R->getNumExplicitOperands(), E = R->getNumOperands(); I != E; ++I)
             B.add(R->getOperand(I));

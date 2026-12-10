@@ -121,6 +121,13 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A spilled direct-page byte is read in place more often.** A byte taken
+  from a direct-page register for a wide add, subtract or compare and
+  spilled is read where it is (`sbca <__rs1hi`) when nothing can still read
+  its stack slot. A later store of a pointer to the same slot (`sty 4,s`)
+  was not seen as ending the byte's life there, and the byte went through
+  the stack (`ldb <__rs1hi ; stb 4,s ; sbca 4,s`). The C library is 66 to
+  491 bytes smaller at every level but `-O0`.
 * **A string walked to its terminator keeps its test.** `while ((c = *s++))`
   with `c` used in the loop tests the byte with a branch alone, a load
   having set the flags (`ldb ,u+ ; beq`). Where the string is a constant

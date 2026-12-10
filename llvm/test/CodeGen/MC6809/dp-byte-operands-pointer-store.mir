@@ -1,0 +1,62 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-dp-byte-operands -verify-machineinstrs -o - %s | FileCheck %s
+
+# A byte extracted from a direct-page register and spilled is read where it
+# is, unless something reachable can still read the slot. Stack-slot
+# colouring gives the slot to other values too, and the first thing a later
+# block does with it may be to store one of them: that ends the byte's life
+# there whatever register is stored, a pointer in an index register as much
+# as a byte or a word in an accumulator.
+
+# The next block stores Y in the slot before anything reads it.
+# CHECK-LABEL: name: pointer_store_follows
+# CHECK:      bb.0:
+# CHECK-NOT:  EXTRACT_HI_i16
+# CHECK-NOT:  Store_i8_Mem
+# CHECK:      Sub_i8_Reg killed renamable $aa, $rs1hi
+# CHECK:      bb.1:
+# CHECK:      Store_iPtr_Mem killed renamable $iy, %stack.0, 0
+---
+name: pointer_store_follows
+tracksRegLiveness: true
+noVRegs: true
+stack:
+  - { id: 0, type: spill-slot, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $aa, $rs1, $iy
+    renamable $ab = EXTRACT_HI_i16 renamable $rs1, implicit-def dead $nz, implicit-def dead $v
+    Store_i8_Mem killed renamable $ab, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s8) into %stack.0)
+    renamable $aa = Sub_i8_Mem killed renamable $aa, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c :: (load (s8) from %stack.0)
+
+  bb.1:
+    liveins: $aa, $iy
+    Store_iPtr_Mem killed renamable $iy, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (p0) into %stack.0, align 1)
+    renamable $ix = Load_iPtr_Mem %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (load (p0) from %stack.0, align 1)
+    RTSr implicit $aa, implicit $ix
+...
+
+# The next block reads the slot's second byte and stores nothing: the slot
+# stays, and so does the spill.
+# CHECK-LABEL: name: read_follows
+# CHECK:      bb.0:
+# CHECK:      EXTRACT_HI_i16
+# CHECK-NEXT: Store_i8_Mem killed renamable $ab, %stack.0, 0
+# CHECK-NEXT: Sub_i8_Mem killed renamable $aa, %stack.0, 0
+---
+name: read_follows
+tracksRegLiveness: true
+noVRegs: true
+stack:
+  - { id: 0, type: spill-slot, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $aa, $rs1
+    renamable $ab = EXTRACT_HI_i16 renamable $rs1, implicit-def dead $nz, implicit-def dead $v
+    Store_i8_Mem killed renamable $ab, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s8) into %stack.0)
+    renamable $aa = Sub_i8_Mem killed renamable $aa, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c :: (load (s8) from %stack.0)
+
+  bb.1:
+    liveins: $aa
+    renamable $ix = Load_iPtr_Mem %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (load (p0) from %stack.0, align 1)
+    RTSr implicit $aa, implicit $ix
+...
