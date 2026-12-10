@@ -90,6 +90,8 @@ public:
 
   bool matchLoadPartOfValue(MachineInstr &MI, BuildFnTy &MatchInfo) const;
 
+  bool matchExtendThroughPhisWhereFolded(MachineInstr &MI, MachineInstr *&ExtMI) const;
+
   bool matchExtractLowBit(MachineInstr &MI, MachineInstr *&Shift) const;
   void applyExtractLowBit(MachineInstr &MI, MachineInstr *&Shift) const;
 
@@ -256,6 +258,20 @@ void MC6809CombinerImpl::applyFoldGlobalOffset(MachineInstr &MI, std::pair<const
   MI.setDesc(TII.get(TargetOpcode::G_GLOBAL_VALUE));
   MI.getOperand(1).ChangeToGA(GV, MatchInfo.second, Flags);
   Observer.changedInstr(MI);
+}
+
+// The generic match, refused where a phi input is a load and the extension
+// is a real one: there is no extending load for it to become.
+bool MC6809CombinerImpl::matchExtendThroughPhisWhereFolded(MachineInstr &MI, MachineInstr *&ExtMI) const {
+  if (!Helper.matchExtendThroughPhis(MI, ExtMI))
+    return false;
+  if (ExtMI->getOpcode() == TargetOpcode::G_ANYEXT)
+    return true;
+  const auto &Phi = cast<GPhi>(MI);
+  for (unsigned I = 0; I < Phi.getNumIncomingValues(); ++I)
+    if (getDefIgnoringCopies(Phi.getIncomingValue(I), MRI)->getOpcode() == TargetOpcode::G_LOAD)
+      return false;
+  return true;
 }
 
 // G_PTRTOINT (G_LOAD p0) => G_LOAD s16, when the load has no other use and

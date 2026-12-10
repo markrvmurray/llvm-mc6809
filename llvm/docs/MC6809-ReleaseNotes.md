@@ -121,6 +121,17 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A byte wanted wide after a loop is no longer widened inside it.** A
+  generic rule moves an extension from after a phi to the phi's inputs,
+  expecting each to take it in; it counts a load among those, for CPUs with
+  an extending load. Here the extension became an instruction after each
+  load, and a 16-bit value to keep, on every pass of a loop that compares
+  bytes and wants the last pair wide once, afterwards. The rule now leaves
+  loads alone (constants, truncations and other extensions still take the
+  extension in). test-setenv is 22.9% faster at `-O2`, 16.2% at `-Og` and
+  40.1% on the 6309 at `-Os`; test-strverscmp is 2.4% to 3.4% faster at nine
+  of ten levels measured. On the 6809 at `-Os` test-setenv is 5.0% slower:
+  strncmp's loop there keeps its two bytes and a flag in frame slots.
 * **A count beside a byte the loop only reads is stepped in an index
   register.** A loop that looks for a byte holds that byte in B all the way
   round, so D is not free for a 16-bit count. Such a loop was not seen as

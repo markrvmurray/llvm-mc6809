@@ -71,6 +71,19 @@ def shift_unused_carry_in : GICombineRule<
           [{ return matchShiftUnusedCarryIn(*${root}, ${matchinfo}); }]),
   (apply [{ Helper.applyBuildFnNoErase(*${root}, ${matchinfo}); }])>;
 
+// The generic extend_through_phis, less its case for loads. The rule moves an
+// extension from after a phi to each of the phi's inputs, where it expects
+// the extension to fold into them. A constant, a truncation and another
+// extension do take it in. The generic rule counts a load as well, for the
+// CPUs that have an extending load; this one has none, and the extension
+// would be an instruction of its own after every load, inside a loop if the
+// load is in one, where it was one instruction after the phi.
+def extend_through_phis_where_folded : GICombineRule<
+  (defs root:$root, extend_through_phis_matchdata:$matchinfo),
+  (match (G_PHI $dst, GIVariadic<>:$srcs):$root,
+          [{ return matchExtendThroughPhisWhereFolded(*${root}, ${matchinfo}); }]),
+  (apply [{ Helper.applyExtendThroughPhis(*${root}, ${matchinfo}); }])>;
+
 // Custom all_combines without hoist_logic_op_with_same_opcode_hands,
 // which causes an infinite loop on MC6809 (bug #10): the transformation
 // creates a pattern that re-matches the same rule.
@@ -78,7 +91,7 @@ def mc6809_all_combines : GICombineGroup<[integer_reassoc_combines,
     trivial_combines, vector_ops_combines, freeze_combines, cast_combines,
     insert_vec_elt_combines, extract_vec_elt_combines, combines_for_extload,
     combine_extracted_vector_load,
-    undef_combines, identity_combines, phi_combines,
+    undef_combines, identity_combines, extend_through_phis_where_folded,
     simplify_add_to_sub, /* hoist_logic_op_with_same_opcode_hands, */ shifts_too_big,
     reassocs, ptr_add_immed_chain, cmp_combines,
     shl_ashr_to_sext_inreg, neg_and_one_to_sext_inreg, sext_inreg_of_load,
