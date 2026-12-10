@@ -121,6 +121,13 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A branch on several conditions is a branch on each, with `||` or `&&`
+  among them too.** A branch on `c | (a || b)` built a 0/1 value for
+  `a || b` and tested it with `c`; in `strncmp`'s loop at `-Os` that value
+  was a flag stored on the stack every pass. It is now three branches and no
+  value. `strncmp` is 14 bytes smaller at `-Os` (21 on the 6309, 26 at
+  `-Oz`), and test-setenv, which spends its time there, is 22% faster at
+  `-Os` on the 6809 and 24% on the 6309.
 * **A byte compared in a loop and wanted again after it is compared from
   memory.** The 6809 cannot compare A with B, so a loop that loaded two
   bytes and compared them went through the stack every pass

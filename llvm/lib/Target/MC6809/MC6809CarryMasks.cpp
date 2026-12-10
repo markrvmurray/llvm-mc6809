@@ -37,7 +37,10 @@
 // on each, as the IRTranslator would split it, before CodeGenPrepare makes
 // the select a diamond of 0/1 values to test (`p >= lo && p < hi` in the
 // _chk functions). B is branched on only where the select would read it, so
-// nothing need be frozen. Likewise a select on one, choosing two other
+// nothing need be frozen. The same where the branch is on more conditions
+// of the same kind and the select is one of them (`c | (a || b)`, the way
+// out of strncmp's loop, where the 0/1 value was a flag stored every pass):
+// the first branch is on the rest with A in the select's place. Likewise a select on one, choosing two other
 // values, becomes a select on each compare (`select (a && b), x, y` is
 // `select a, (select b, x, y), y`), which CodeGenPrepare makes a branch on
 // each compare, where it would otherwise test a 0/1 value made from the
@@ -166,8 +169,45 @@ static bool turnToCarry(ICmpInst &C) {
   return true;
 }
 
-// Split each branch on `select i1 A, B, false` (A && B) or `select i1 A,
-// true, B` (A || B) into a branch on A and, in a new block, one on B.
+// The select to split a branch on Cond at, with its kind and operands:
+// Cond itself where it is `select i1 A, B, false` (A && B) or `select i1 A,
+// true, B` (A || B), or such a select among the conditions that plain
+// `and`s (for &&) or `or`s (for ||) join into Cond, the first of them in
+// order. Everything on the way is used only there, as the split rewrites
+// it.
+static SelectInst *logicalSelectIn(Value *Cond, bool &IsAnd, Value *&A, Value *&B) {
+  if (!Cond->hasOneUse() || !Cond->getType()->isIntegerTy(1))
+    return nullptr;
+  if (auto *S = dyn_cast<SelectInst>(Cond)) {
+    IsAnd = match(S, m_LogicalAnd(m_Value(A), m_Value(B)));
+    return IsAnd || match(S, m_LogicalOr(m_Value(A), m_Value(B))) ? S : nullptr;
+  }
+  auto *Op = dyn_cast<BinaryOperator>(Cond);
+  if (!Op || (Op->getOpcode() != Instruction::And && Op->getOpcode() != Instruction::Or))
+    return nullptr;
+  IsAnd = Op->getOpcode() == Instruction::And;
+  SmallVector<Value *, 4> Work{Op->getOperand(1), Op->getOperand(0)};
+  while (!Work.empty()) {
+    Value *V = Work.pop_back_val();
+    if (!V->hasOneUse())
+      continue;
+    if (auto *S = dyn_cast<SelectInst>(V)) {
+      if (IsAnd ? match(S, m_LogicalAnd(m_Value(A), m_Value(B))) : match(S, m_LogicalOr(m_Value(A), m_Value(B))))
+        return S;
+    } else if (auto *Inner = dyn_cast<BinaryOperator>(V); Inner && Inner->getOpcode() == Op->getOpcode()) {
+      Work.push_back(Inner->getOperand(1));
+      Work.push_back(Inner->getOperand(0));
+    }
+  }
+  return nullptr;
+}
+
+// Split each branch on A && B or A || B, written as a select, into a
+// branch on A and, in a new block, one on B. Where the select is one of
+// several conditions joined by plain `and`s or `or`s of its kind, the first
+// branch is on all of them with A in the select's place: for `or`, any of
+// them true settles it as before, and with all of them false the answer is
+// B's, which is read only then, as the select read it.
 static bool splitLogicalBranches(Function &F) {
   bool Changed = false;
   SmallVector<CondBrInst *, 16> Work;
@@ -176,16 +216,10 @@ static bool splitLogicalBranches(Function &F) {
       Work.push_back(Br);
   while (!Work.empty()) {
     CondBrInst *Br = Work.pop_back_val();
-    auto *S = dyn_cast<SelectInst>(Br->getCondition());
-    if (!S || !S->hasOneUse() || !S->getType()->isIntegerTy(1))
-      continue;
     Value *A, *B;
     bool IsAnd;
-    if (match(S, m_LogicalAnd(m_Value(A), m_Value(B))))
-      IsAnd = true;
-    else if (match(S, m_LogicalOr(m_Value(A), m_Value(B))))
-      IsAnd = false;
-    else
+    SelectInst *S = logicalSelectIn(Br->getCondition(), IsAnd, A, B);
+    if (!S)
       continue;
     BasicBlock *BB = Br->getParent(), *T = Br->getSuccessor(0), *E = Br->getSuccessor(1);
     if (T == E)
@@ -202,7 +236,9 @@ static bool splitLogicalBranches(Function &F) {
       P.addIncoming(P.getIncomingValueForBlock(BB), NB);
     for (PHINode &P : Moved->phis())
       P.replaceIncomingBlockWith(BB, NB);
-    auto *ABr = CondBrInst::Create(A, IsAnd ? NB : T, IsAnd ? E : NB, Br->getIterator());
+    // A takes the select's place, as the condition or among the others.
+    S->replaceAllUsesWith(A);
+    auto *ABr = CondBrInst::Create(Br->getCondition(), IsAnd ? NB : T, IsAnd ? E : NB, Br->getIterator());
     ABr->setDebugLoc(Br->getDebugLoc());
     Br->eraseFromParent();
     S->eraseFromParent();
