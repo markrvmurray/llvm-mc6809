@@ -1125,6 +1125,11 @@ public:
                                    /*AllowUndef=*/DstTy.isVector()))
           return false;
 
+        // A destination that cannot simply take the source's place (it has
+        // a register class the source lacks) is given a copy, and the copy
+        // belongs where the merge is: the builder is wherever the last
+        // instruction built left it, which may be another block.
+        MIB.setInstrAndDebugLoc(MI);
         replaceRegOrBuildCopy(Dst, UnmergeSrc, MRI, MIB, UpdatedDefs, Observer);
         DeadInsts.push_back(&MI);
         return true;
