@@ -1099,6 +1099,20 @@ public:
     return 0;
   }
 
+  /// \returns True if virtual register \p VirtReg costs more at each use in
+  /// \p PhysReg, a register with no per-use cost of its own, than in one of
+  /// its allocation hints. The greedy allocator then gives \p VirtReg a free
+  /// \p PhysReg only after it has looked for a hinted register to take from
+  /// a value of lower spill weight, none of whose own hints that breaks: what
+  /// it does for a register that has a per-use cost. False by default, and a
+  /// hint is then taken where it is free and forgone where it is not. For a
+  /// target where the registers of one class differ in what an instruction
+  /// on them does, and so in what a use costs.
+  virtual bool isCostlyOutsideHints(Register VirtReg, MCRegister PhysReg,
+                                    const MachineFunction &MF) const {
+    return false;
+  }
+
   /// Last chance recoloring has a high compile time cost especially for
   /// targets with a lot of registers.
   /// This method is used to decide whether or not \p VirtReg should

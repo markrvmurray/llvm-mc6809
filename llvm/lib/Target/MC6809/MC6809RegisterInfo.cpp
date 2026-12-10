@@ -377,6 +377,28 @@ bool MC6809RI::onlyComparedInPlace(Register Reg, const MachineRegisterInfo &MRI)
   return Any;
 }
 
+// A counter stepped by LEA and tested for zero by \p MI. LEAX and LEAY set Z
+// from their result, so the late pass can drop the test after them; LEAU sets
+// no flags, and U keeps `cmpu #0` (4 bytes, 5 cycles) every time round.
+static bool testsCountdownForZero(const MachineInstr &MI, Register Reg, const MachineRegisterInfo &MRI) {
+  if (MI.getOpcode() != MC6809::CompareBranch_ptr_Imm || MI.getOperand(1).getReg() != Reg || !MI.getOperand(2).isImm() || MI.getOperand(2).getImm() != 0)
+    return false;
+  int64_t CC = MI.getOperand(0).getImm();
+  if (CC != MC6809CC::EQ && CC != MC6809CC::NE)
+    return false;
+  return any_of(MRI.def_instructions(Reg), [](const MachineInstr &D) { return D.getOpcode() == MC6809::LEAPtrAdd_Imm; });
+}
+
+// Such a counter is hinted to X and Y. In U it pays the compare on every
+// pass, so U being free is no reason to leave Y to a value that is used less:
+// a pointer held across the loop and not used in it, say.
+bool MC6809RegisterInfo::isCostlyOutsideHints(Register VirtReg, MCRegister PhysReg, const MachineFunction &MF) const {
+  if (PhysReg == MC6809::IX || PhysReg == MC6809::IY)
+    return false;
+  const MachineRegisterInfo &MRI = MF.getRegInfo();
+  return any_of(MRI.use_nodbg_instructions(VirtReg), [&](const MachineInstr &MI) { return testsCountdownForZero(MI, VirtReg, MRI); });
+}
+
 bool MC6809RegisterInfo::getRegAllocationHints(Register VirtReg, ArrayRef<MCPhysReg> Order, SmallSetVector<MCPhysReg, 16> &Hints, const MachineFunction &MF, const VirtRegMap *VRM, const LiveRegMatrix *Matrix) const {
   const MC6809Subtarget &STI = MF.getSubtarget<MC6809Subtarget>();
   const auto &TRI = *STI.getRegisterInfo();
@@ -410,17 +432,10 @@ bool MC6809RegisterInfo::getRegAllocationHints(Register VirtReg, ArrayRef<MCPhys
     default:
       continue;
     case MC6809::CompareBranch_ptr_Imm: {
-      // A counter stepped by LEA and tested for zero. LEAX and LEAY set Z
-      // from their result, so the late pass can drop the test after them;
-      // LEAU sets no flags, and U keeps `cmpu #0` (4 bytes, 5 cycles) every
-      // time round. U is ahead of Y in the order, its loads and stores being
+      // A counter stepped by LEA and tested for zero wants a register whose
+      // LEA sets Z. U is ahead of Y in the order, its loads and stores being
       // a byte shorter, which suits a pointer and not a counter.
-      if (MI.getOperand(1).getReg() != VirtReg || !MI.getOperand(2).isImm() || MI.getOperand(2).getImm() != 0)
-        break;
-      int64_t CC = MI.getOperand(0).getImm();
-      if (CC != MC6809CC::EQ && CC != MC6809CC::NE)
-        break;
-      if (none_of(MRI.def_instructions(VirtReg), [](const MachineInstr &D) { return D.getOpcode() == MC6809::LEAPtrAdd_Imm; }))
+      if (!testsCountdownForZero(MI, VirtReg, MRI))
         break;
       for (MCPhysReg R : {MC6809::IX, MC6809::IY})
         if (OriginalIndex.count(R))

@@ -614,8 +614,21 @@ MCRegister RAGreedy::tryAssign(const LiveInterval &VirtReg,
   uint8_t Cost = RegCosts[PhysReg.id()];
 
   // Most registers have 0 additional cost.
-  if (!Cost)
-    return PhysReg;
+  if (!Cost) {
+    // To this value it may have one all the same, where the value is out of
+    // its hinted registers. Then a hinted one is worth taking from a lighter
+    // value, and only a hinted one: the others cost what PhysReg does.
+    if (!TRI->isCostlyOutsideHints(VirtReg.reg(), PhysReg, *MF))
+      return PhysReg;
+    MCRegister Hinted = EvictAdvisor->tryFindEvictionCandidate(
+        VirtReg, Order, /*CostPerUseLimit=*/1, FixedRegisters);
+    if (!Hinted.isValid() || !Order.isHint(Hinted))
+      return PhysReg;
+    LLVM_DEBUG(dbgs() << printReg(PhysReg, TRI) << " is free, hinted "
+                      << printReg(Hinted, TRI) << " costs less per use\n");
+    evictInterference(VirtReg, Hinted, NewVRegs);
+    return Hinted;
+  }
 
   LLVM_DEBUG(dbgs() << printReg(PhysReg, TRI) << " is available at cost "
                     << (unsigned)Cost << '\n');

@@ -84,6 +84,8 @@ public:
   Register getFrameRegister(const MachineFunction &MF) const override;
 
   unsigned getCostlyRegEdgeWeight(const MachineFunction &MF) const override;
+
+  bool isCostlyOutsideHints(Register VirtReg, MCRegister PhysReg, const MachineFunction &MF) const override;
   bool getRegAllocationHints(Register VirtReg, ArrayRef<MCPhysReg> Order, SmallSetVector<MCPhysReg, 16> &Hints, const MachineFunction &MF, const VirtRegMap *VRM = nullptr, const LiveRegMatrix *Matrix = nullptr) const override;
 
   void updateRegAllocHint(Register Reg, Register NewReg, MachineFunction &MF) const override;
