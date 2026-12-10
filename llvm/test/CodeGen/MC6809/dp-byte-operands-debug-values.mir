@@ -1,0 +1,88 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-dp-byte-operands -verify-machineinstrs -o - %s | FileCheck %s
+
+# A byte extracted from a direct-page register and spilled is read where it
+# is, and the spill goes. A debug value that names the slot is not a read
+# of it: with debug values or without, the code is the same.
+
+--- |
+  define void @debug_value_in_the_way() !dbg !4 {
+    ret void
+  }
+  define void @debug_value_in_a_later_block() !dbg !4 {
+    ret void
+  }
+  !llvm.dbg.cu = !{!0}
+  !llvm.module.flags = !{!2}
+  !0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)
+  !1 = !DIFile(filename: "t.c", directory: "/")
+  !2 = !{i32 2, !"Debug Info Version", i32 3}
+  !3 = !DISubroutineType(types: !{})
+  !4 = distinct !DISubprogram(name: "f", scope: !1, file: !1, line: 1, type: !3, unit: !0)
+  !5 = !DIBasicType(name: "char", size: 8, encoding: DW_ATE_signed_char)
+  !6 = !DILocalVariable(name: "v", scope: !4, file: !1, line: 1, type: !5)
+  !7 = !DILocation(line: 1, scope: !4)
+...
+
+# The debug value stands between the spill and its read. It finds its
+# variable in the direct-page register's byte from then on, and once the
+# register has been written it has no location. Nothing is left in the
+# slot, which goes.
+# CHECK-LABEL: name: debug_value_in_the_way
+# CHECK:      stack: []
+# CHECK:      bb.0:
+# CHECK-NOT:  EXTRACT_HI_i16
+# CHECK-NOT:  Store_i8_Mem
+# CHECK:      DBG_VALUE $rs1hi, $noreg
+# CHECK-NEXT: Sub_i8_Reg killed renamable $aa, $rs1hi
+# CHECK-NEXT: $rs1 = COPY killed $ix
+# CHECK-NEXT: DBG_VALUE $noreg, 0
+# CHECK-NEXT: RTSr
+---
+name: debug_value_in_the_way
+tracksRegLiveness: true
+noVRegs: true
+stack:
+  - { id: 0, type: spill-slot, size: 1, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $aa, $rs1, $ix
+    renamable $ab = EXTRACT_HI_i16 renamable $rs1, implicit-def dead $nz, implicit-def dead $v
+    Store_i8_Mem killed renamable $ab, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s8) into %stack.0)
+    DBG_VALUE %stack.0, 0, !6, !DIExpression(), debug-location !7
+    renamable $aa = Sub_i8_Mem killed renamable $aa, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c :: (load (s8) from %stack.0)
+    $rs1 = COPY killed $ix
+    DBG_VALUE %stack.0, 0, !6, !DIExpression(), debug-location !7
+    RTSr implicit $aa, implicit $rs1
+...
+
+# The slot holds another value in a later block, and a debug value there
+# names it before anything is stored: the slot stays for that value, and
+# the debug value is left alone. It was taken for a read of the byte.
+# CHECK-LABEL: name: debug_value_in_a_later_block
+# CHECK:      bb.0:
+# CHECK-NOT:  EXTRACT_HI_i16
+# CHECK-NOT:  Store_i8_Mem
+# CHECK:      Sub_i8_Reg killed renamable $aa, $rs1hi
+# CHECK:      bb.1:
+# CHECK:      DBG_VALUE %stack.0, 0
+# CHECK-NEXT: Store_iPtr_Mem killed renamable $iy, %stack.0, 0
+---
+name: debug_value_in_a_later_block
+tracksRegLiveness: true
+noVRegs: true
+stack:
+  - { id: 0, type: spill-slot, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $aa, $rs1, $iy
+    renamable $ab = EXTRACT_HI_i16 renamable $rs1, implicit-def dead $nz, implicit-def dead $v
+    Store_i8_Mem killed renamable $ab, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s8) into %stack.0)
+    renamable $aa = Sub_i8_Mem killed renamable $aa, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c :: (load (s8) from %stack.0)
+
+  bb.1:
+    liveins: $aa, $iy
+    DBG_VALUE %stack.0, 0, !6, !DIExpression(), debug-location !7
+    Store_iPtr_Mem killed renamable $iy, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (p0) into %stack.0, align 1)
+    renamable $ix = Load_iPtr_Mem %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (load (p0) from %stack.0, align 1)
+    RTSr implicit $aa, implicit $ix
+...

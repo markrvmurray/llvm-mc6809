@@ -41,6 +41,7 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
+#include "llvm/IR/DebugInfoMetadata.h"
 
 #define DEBUG_TYPE "mc6809-dp-byte-operands"
 
@@ -116,7 +117,7 @@ static bool slotReadAfter(MachineBasicBlock &MBB, int FI, const TargetInstrInfo 
     if (!Seen.insert(B).second)
       continue;
     const MachineInstr *First = nullptr;
-    for (const MachineInstr &MI : *B)
+    for (const MachineInstr &MI : instructionsWithoutDebug(B->begin(), B->end()))
       if (any_of(MI.operands(), [&](const MachineOperand &MO) { return MO.isFI() && MO.getIndex() == FI; })) {
         First = &MI;
         break;
@@ -131,6 +132,19 @@ static bool slotReadAfter(MachineBasicBlock &MBB, int FI, const TargetInstrInfo 
   return false;
 }
 
+// A debug value that found its variable in the slot finds it in Reg. Where
+// that cannot be said (no register given, an expression that works on the
+// slot's address, a list of locations) the variable has no location from
+// here on.
+static void moveDebugValueOffSlot(MachineInstr &Dbg, int FI, Register Reg) {
+  const bool Plain = Reg && Dbg.isNonListDebugValue() && Dbg.isDebugOffsetImm() && Dbg.getDebugOperand(0).isFI() && Dbg.getDebugExpression()->getNumElements() == 0;
+  for (MachineOperand &MO : Dbg.debug_operands())
+    if (MO.isFI() && MO.getIndex() == FI)
+      MO.ChangeToRegister(Plain ? Reg : Register(), /*isDef=*/false, /*isImp=*/false, /*isKill=*/false, /*isDead=*/false, /*isUndef=*/false, /*isDebug=*/true);
+  if (Plain)
+    Dbg.getDebugOffset().ChangeToRegister(Register(), /*isDef=*/false, /*isImp=*/false, /*isKill=*/false, /*isDead=*/false, /*isUndef=*/false, /*isDebug=*/true);
+}
+
 bool MC6809DirectPageByteOperands::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
@@ -138,13 +152,14 @@ bool MC6809DirectPageByteOperands::runOnMachineFunction(MachineFunction &MF) {
   const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
   MachineFrameInfo &MFI = MF.getFrameInfo();
 
-  // Every instruction that names each frame index.
-  DenseMap<int, SmallVector<MachineInstr *, 4>> Refs;
+  // Every instruction that names each frame index. Debug values are kept
+  // apart: they decide nothing here, or the code would depend on them.
+  DenseMap<int, SmallVector<MachineInstr *, 4>> Refs, DebugRefs;
   for (MachineBasicBlock &MBB : MF)
     for (MachineInstr &MI : MBB)
       for (const MachineOperand &MO : MI.operands())
         if (MO.isFI())
-          Refs[MO.getIndex()].push_back(&MI);
+          (MI.isDebugInstr() ? DebugRefs : Refs)[MO.getIndex()].push_back(&MI);
 
   bool Changed = false;
   for (MachineBasicBlock &MBB : MF) {
@@ -182,10 +197,18 @@ bool MC6809DirectPageByteOperands::runOnMachineFunction(MachineFunction &MF) {
       // direct-page register must not change before the last of them. With
       // no later store here, a reference elsewhere could read this value.
       SmallVector<MachineInstr *, 4> Reads;
+      // Debug values that find a variable in the stored byte, and whether
+      // the direct-page register still held it there.
+      SmallVector<std::pair<MachineInstr *, bool>, 2> DebugReads;
       bool OK = true, Covered = false, Changes = false;
       MachineInstr *Last = nullptr;
       for (MachineBasicBlock::iterator J = std::next(MachineBasicBlock::iterator(Store)); J != MBB.end(); ++J) {
         bool Names = any_of(J->operands(), [&](const MachineOperand &MO) { return MO.isFI() && MO.getIndex() == FI; });
+        if (J->isDebugInstr()) {
+          if (Names)
+            DebugReads.push_back({&*J, !Changes});
+          continue;
+        }
         if (Names && overwritesByte0(*J, FI, TII)) {
           Covered = true;
           break;
@@ -237,8 +260,20 @@ bool MC6809DirectPageByteOperands::runOnMachineFunction(MachineFunction &MF) {
       erase(FIRefs, &Store);
       Store.eraseFromParent();
       Extract->eraseFromParent();
-      if (FIRefs.empty())
+      // The byte is no longer in the slot: a debug value that looked for it
+      // there looks in the register while that holds it.
+      auto &FIDebugRefs = DebugRefs[FI];
+      for (auto [Dbg, InRegister] : DebugReads) {
+        moveDebugValueOffSlot(*Dbg, FI, InRegister ? Src : Register());
+        erase(FIDebugRefs, Dbg);
+      }
+      if (FIRefs.empty()) {
+        // Nothing else is kept in the slot, and it goes.
+        for (MachineInstr *Dbg : FIDebugRefs)
+          moveDebugValueOffSlot(*Dbg, FI, Register());
+        FIDebugRefs.clear();
         MFI.RemoveStackObject(FI);
+      }
       ++NumSlotsRemoved;
       Changed = true;
       It = MBB.begin(); // the iterator may have pointed at an erased read
