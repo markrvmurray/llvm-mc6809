@@ -1533,6 +1533,11 @@ bool TargetTransformInfo::isLegalIndexedStep(MemIndexedMode Mode,
   return TTIImpl->isLegalIndexedStep(Mode, AccessTy, Step);
 }
 
+bool TargetTransformInfo::shouldKeepLoopExitTest(const CmpInst &Cond,
+                                                 const Loop &L) const {
+  return TTIImpl->shouldKeepLoopExitTest(Cond, L);
+}
+
 unsigned TargetTransformInfo::getLoadStoreVecRegBitWidth(unsigned AS) const {
   return TTIImpl->getLoadStoreVecRegBitWidth(AS);
 }

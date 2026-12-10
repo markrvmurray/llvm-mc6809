@@ -2043,6 +2043,16 @@ public:
   LLVM_ABI bool isLegalIndexedStep(enum MemIndexedMode Mode, Type *AccessTy,
                                    int64_t Step) const;
 
+  /// \returns True if the exit test \p Cond of loop \p L is to stay as it
+  /// is written where the loop's trip count is known and induction variable
+  /// simplification would replace it with a test of an induction variable
+  /// against that count. False everywhere unless a target says otherwise:
+  /// one does where the test as written costs nothing, being read from
+  /// flags that an instruction the loop needs anyway has set, and its
+  /// replacement costs a compare or a counter and a register for it.
+  LLVM_ABI bool shouldKeepLoopExitTest(const CmpInst &Cond,
+                                       const Loop &L) const;
+
   /// \returns The bitwidth of the largest vector type that should be used to
   /// load/store in the given address space.
   LLVM_ABI unsigned getLoadStoreVecRegBitWidth(unsigned AddrSpace) const;

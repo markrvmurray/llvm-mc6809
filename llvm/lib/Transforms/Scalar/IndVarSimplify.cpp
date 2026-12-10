@@ -2125,6 +2125,12 @@ bool IndVarSimplify::run(Loop *L) {
       if (!needsLFTR(L, ExitingBB))
         continue;
 
+      // The test as written may cost the target nothing, where one of an
+      // induction variable costs a compare, or a counter kept for it.
+      if (const auto *Cond = dyn_cast<CmpInst>(Term->getCondition()))
+        if (TTI && TTI->shouldKeepLoopExitTest(*Cond, *L))
+          continue;
+
       const SCEV *ExitCount = SE->getExitCount(L, ExitingBB);
       if (isa<SCEVCouldNotCompute>(ExitCount))
         continue;

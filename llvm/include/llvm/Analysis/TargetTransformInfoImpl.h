@@ -1162,6 +1162,11 @@ public:
     return true;
   }
 
+  virtual bool shouldKeepLoopExitTest(const CmpInst &Cond,
+                                      const Loop &L) const {
+    return false;
+  }
+
   virtual unsigned getLoadStoreVecRegBitWidth(unsigned AddrSpace) const {
     return 128;
   }

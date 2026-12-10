@@ -121,6 +121,19 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A string walked to its terminator keeps its test.** `while ((c = *s++))`
+  with `c` used in the loop tests the byte with a branch alone, a load
+  having set the flags (`ldb ,u+ ; beq`). Where the string is a constant
+  the number of passes is known, which is what `puts("...")` becomes when
+  link-time optimization puts it inline, and the test was replaced by one
+  of a counter. With the pointer and the output routine in the two saved
+  index registers, the counter went to the stack and back round every call
+  (`std ,s ; ldb ,y+ ; ... ; ldd ,s ; addd #-1 ; bne`). The test now stays
+  as written when the loop uses what it loads, and the loop is the load,
+  its branch and the call. With link-time optimization at `-O2`, 44 of the
+  C library's 235 tests take fewer cycles, the ones that mostly print by up
+  to a fifth (`test-except` 18.5%), and 3 take more, `memmove1` by 0.18%.
+  Without link-time optimization nothing in the library changes.
 * **D saved less often.** A value kept in a direct-page register is now
   tested, compared with a constant and stepped by a constant in a free index
   register (`ldx <__rs3 ; leax 1,x ; stx <__rs3 ; cmpx #1024`) where D used

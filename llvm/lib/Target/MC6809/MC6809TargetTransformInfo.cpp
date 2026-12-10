@@ -113,3 +113,16 @@ unsigned MC6809TTIImpl::getInliningCallArgumentCostUnits(const CallBase &Call, u
     return 1;
   return wordsIn(Call.getArgOperand(ArgNo)->getType());
 }
+
+bool MC6809TTIImpl::shouldKeepLoopExitTest(const CmpInst &Cond, const Loop &L) const {
+  if (!Cond.isEquality())
+    return false;
+  const auto *Zero = dyn_cast<Constant>(Cond.getOperand(1));
+  const auto *Load = dyn_cast<LoadInst>(Cond.getOperand(0));
+  if (!Zero || !Zero->isNullValue() || !Load || !L.contains(Load))
+    return false;
+  // Only a value that fits a register is tested by its load's flags.
+  if (DL.getTypeSizeInBits(Load->getType()) > 16)
+    return false;
+  return !Load->hasOneUse();
+}

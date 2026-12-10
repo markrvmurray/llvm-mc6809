@@ -71,6 +71,16 @@ public:
   /// second register), keep the original.
   bool shouldDropLSRSolutionIfLessProfitable() const override { return true; }
 
+  /// A load sets N and Z by what it loads, so `while ((c = *s++))` with c
+  /// used in the loop tests c with a branch alone (`ldb ,u+ ; beq`). Where
+  /// the count is known all the same (the string is a constant, and the
+  /// loop has been inlined beside it), a test of the pointer or of a counter
+  /// in its place adds a compare or a decrement to every pass, and a counter
+  /// is one more value to keep in three index registers, or on the stack
+  /// across a call. The test stays. A load with no other use is different:
+  /// the replacement lets it go.
+  bool shouldKeepLoopExitTest(const CmpInst &Cond, const Loop &L) const override;
+
   /// A loop that walks memory does it best through `,x+` and `,x++`: the
   /// step costs no instruction and D is left alone. The loop strength
   /// reducer will not look for a pointer of its own for each access unless
