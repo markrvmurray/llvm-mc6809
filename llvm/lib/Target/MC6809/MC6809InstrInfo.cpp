@@ -3600,6 +3600,18 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
     Register LoReg = MI.getOperand(1).getReg();
     Register HiReg = MI.getOperand(2).getReg();
 
+    // A half that the merge reads undef has no value to bring: the register
+    // it names is only where the allocator happened to put nothing, and may
+    // hold some other live value. Nothing is copied from it. With both
+    // halves undef the result is undefined too, and there is no code.
+    bool LoUndef = MI.getOperand(1).isUndef();
+    bool HiUndef = MI.getOperand(2).isUndef();
+    if (LoUndef && HiUndef) {
+      Builder.buildInstr(TargetOpcode::IMPLICIT_DEF).addDef(DstReg);
+      MI.eraseFromParent();
+      return true;
+    }
+
     // With the low byte already in B, the high in A and D the destination,
     // everything below does nothing and the merge leaves no instruction: D
     // is its two halves. Nothing need mark the place. The instructions that
@@ -3617,11 +3629,33 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
     // dst regalloc may keep live values in A/B across the merge (strtol's
     // overflow flags were corrupted exactly this way).
     // Halves already in place (low in B, high in A) are not moved, so
-    // nothing needs saving: the merged value is simply D.
-    bool InPlace = LoReg == MC6809::AB && HiReg == MC6809::AA;
+    // nothing needs saving: the merged value is simply D. An undef half is
+    // in place wherever it is.
+    bool InPlace = (LoUndef || LoReg == MC6809::AB) && (HiUndef || HiReg == MC6809::AA);
     bool StageDst = !InPlace && (needsMaterialization(DstReg) || DstReg != MC6809::AD);
     unsigned StagePushed = (StageDst) ? pushStagingReg(Builder, MC6809::AD) : 0;
-    if (LoReg == MC6809::AA && HiReg == MC6809::AB) {
+    // An undef half of D is said to be defined where D is the merge's own
+    // (the destination, or saved round the staging), so that the read of D
+    // that follows is of a defined register. Where A and B are left as they
+    // are for another destination, the half may be some other value's, and
+    // nothing is said of it.
+    auto LoadHalf = [&](MCPhysReg Half, Register Src, bool Undef) {
+      if (!Undef)
+        loadByteInto(Builder, Half, Src, MF);
+      else if (StageDst || DstReg == MC6809::AD)
+        Builder.buildInstr(TargetOpcode::IMPLICIT_DEF).addDef(Half);
+    };
+    if (LoUndef || HiUndef) {
+      // The half that is there goes first: the other's place may be its
+      // source.
+      if (HiUndef) {
+        LoadHalf(MC6809::AB, LoReg, false);
+        LoadHalf(MC6809::AA, HiReg, true);
+      } else {
+        LoadHalf(MC6809::AA, HiReg, false);
+        LoadHalf(MC6809::AB, LoReg, true);
+      }
+    } else if (LoReg == MC6809::AA && HiReg == MC6809::AB) {
       // Full swap of the real pair. EXG A,B is the cheapest route.
       Builder.buildInstr(MC6809::EXGp).addDef(MC6809::AA).addDef(MC6809::AB).addUse(MC6809::AA).addUse(MC6809::AB);
     } else if (LoReg == MC6809::AA) {
@@ -3788,8 +3822,14 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
     if (BaseReg == MC6809::SS)
       Off += StagePushed;
     // Register half first (its source may be AA/AB and would otherwise be
-    // clobbered by the memory load into the other half).
-    loadByteInto(Builder, MemIsLo ? MC6809::AA : MC6809::AB, KeptReg, MF);
+    // clobbered by the memory load into the other half). Read undef, it has
+    // no value to bring (see MERGE_LOHI_i16): D is the merge's own here, the
+    // destination or saved round the staging, so its half is said to be
+    // defined and nothing is copied.
+    if (MI.getOperand(1).isUndef())
+      Builder.buildInstr(TargetOpcode::IMPLICIT_DEF).addDef(MemIsLo ? MC6809::AA : MC6809::AB);
+    else
+      loadByteInto(Builder, MemIsLo ? MC6809::AA : MC6809::AB, KeptReg, MF);
     bool Fits8 = (Off >= -128 && Off <= 127);
     unsigned LdOpc = MemIsLo ? (Fits8 ? MC6809::LDBi_o8 : MC6809::LDBi_o16) : (Fits8 ? MC6809::LDAi_o8 : MC6809::LDAi_o16);
     Builder.buildInstr(LdOpc).addDef(MemIsLo ? MC6809::AB : MC6809::AA, RegState::Implicit).addImm(Off).addReg(BaseReg);

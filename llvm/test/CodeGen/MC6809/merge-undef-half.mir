@@ -1,0 +1,162 @@
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=mc6809-expand-pseudos -verify-machineinstrs -o - %s | FileCheck %s
+
+# A 16-bit value merged from two bytes, one or both of them undef (the
+# bytes of a long that a shift by 31 moves out, for one). An undef half has
+# no value to bring, and the register it names may hold nothing at all: no
+# code copies from it.
+
+# Both halves undef: the result is undefined, and there is no code. D, which
+# holds something else, is not saved or touched.
+# CHECK-LABEL: name: both_undef
+# CHECK-NOT:  PSHSs
+# CHECK-NOT:  TFRp
+# CHECK:      $aw = IMPLICIT_DEF
+# CHECK-NEXT: RTSr
+---
+name: both_undef
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $ad
+    renamable $aw = MERGE_LOHI_i16 undef renamable $ab, undef renamable $ab, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad, implicit $aw
+...
+
+# High half undef, D the destination: only the low byte is loaded.
+# CHECK-LABEL: name: high_undef_to_d
+# CHECK:      LDBd $rc0
+# CHECK-NEXT: $aa = IMPLICIT_DEF
+# CHECK-NEXT: RTSr
+---
+name: high_undef_to_d
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $rc0
+    renamable $ad = MERGE_LOHI_i16 killed renamable $rc0, undef renamable $ab, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad
+...
+
+# High half undef and the low one already in B, for W: D is as it should be,
+# so it is not saved, and nothing is said of A, which may be another
+# value's.
+# CHECK-LABEL: name: high_undef_low_in_place_to_w
+# CHECK-NOT:  PSHSs
+# CHECK-NOT:  IMPLICIT_DEF
+# CHECK:      $aw = TFRp $ad
+# CHECK-NEXT: RTSr
+---
+name: high_undef_low_in_place_to_w
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $ad
+    renamable $aw = MERGE_LOHI_i16 renamable $ab, undef renamable $aa, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad, implicit $aw
+...
+
+# Low half undef, the high one in B: one copy.
+# CHECK-LABEL: name: low_undef_high_from_b
+# CHECK:      $aa = TFRp $ab
+# CHECK-NEXT: $ab = IMPLICIT_DEF
+# CHECK-NEXT: RTSr
+---
+name: low_undef_high_from_b
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $ab
+    renamable $ad = MERGE_LOHI_i16 undef renamable $aa, killed renamable $ab, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad
+...
+
+# The halves name each other's registers and one is undef: a copy, where two
+# real halves take an exchange.
+# CHECK-LABEL: name: crossed_one_undef
+# CHECK:      $ab = TFRp $aa
+# CHECK-NEXT: $aa = IMPLICIT_DEF
+# CHECK-NEXT: RTSr
+---
+name: crossed_one_undef
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $aa
+    renamable $ad = MERGE_LOHI_i16 killed renamable $aa, undef renamable $ab, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad
+...
+
+# For a direct-page register with D live: D is saved round the staging as
+# for any merge, and only the low byte is loaded inside.
+# CHECK-LABEL: name: high_undef_to_direct_page
+# CHECK:      PSHSs $ad
+# CHECK-NEXT: LDBd $rc0
+# CHECK-NEXT: $aa = IMPLICIT_DEF
+# CHECK-NEXT: STDd undef $rs0
+# CHECK-NEXT: $ad = PULSs
+---
+name: high_undef_to_direct_page
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $ad, $rc0
+    renamable $rs0 = MERGE_LOHI_i16 killed renamable $rc0, undef renamable $aa, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad, implicit $rs0
+...
+
+# One half from a stack slot, the other undef and naming a register that
+# holds nothing: this read of B was `tfr b,a`, a use of an undefined
+# register.
+# CHECK-LABEL: name: mem_low_kept_undef
+# CHECK:      bb.0:
+# CHECK-NEXT: $aa = IMPLICIT_DEF
+# CHECK-NEXT: LDBi_o8 20, $ss
+# CHECK-NEXT: RTSr
+---
+name: mem_low_kept_undef
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    renamable $ad = MERGE_LOHI_i16_MemLo undef renamable $ab, $ss, 20, implicit-def $nz, implicit-def $v
+    RTSr implicit $ad
+...
+
+# The same with the high half from the slot, for W with D live.
+# CHECK-LABEL: name: mem_high_kept_undef_to_w
+# CHECK:      PSHSs $ad
+# CHECK-NEXT: $ab = IMPLICIT_DEF
+# CHECK-NEXT: LDAi_o8 22, $ss
+# CHECK-NEXT: $aw = TFRp $ad
+# CHECK-NEXT: $ad = PULSs
+---
+name: mem_high_kept_undef_to_w
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $ad
+    renamable $aw = MERGE_LOHI_i16_MemHi undef renamable $aa, $ss, 20, implicit-def $nz, implicit-def $v
+    RTSr implicit $ad, implicit $aw
+...
+
+# Both halves real and crossed: the exchange, as before.
+# CHECK-LABEL: name: both_defined
+# CHECK:      $aa, $ab = EXGp $aa, $ab
+# CHECK-NEXT: RTSr
+---
+name: both_defined
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $ad
+    renamable $ad = MERGE_LOHI_i16 killed renamable $aa, killed renamable $ab, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad
+...
