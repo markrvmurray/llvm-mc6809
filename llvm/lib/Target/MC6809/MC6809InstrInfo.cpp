@@ -24,6 +24,7 @@
 #include "llvm/CodeGen/GlobalISel/MachineIRBuilder.h"
 #include "llvm/CodeGen/GlobalISel/Utils.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
+#include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -1218,17 +1219,47 @@ static bool stagingRegLiveAcross(MachineBasicBlock &MBB, MachineBasicBlock::iter
 static bool stagingRegReadLater(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, Register RealReg, const TargetRegisterInfo &TRI);
 static void stagingLiveAt(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, const TargetRegisterInfo &TRI, LivePhysRegs &Live);
 
+/// Whether any part of the real register R holds a value at MI: it, or a
+/// register overlapping it, is live into the block or is written between
+/// the block's start and MI with no call clobbering it since. Pseudos are
+/// expanded bottom-up, so the code before MI is mostly still pseudos, whose
+/// declared defs stand for what their expansions write. A def counts even
+/// when it is marked dead, and a kill is not taken for the end of a value:
+/// the answer may say that a register holds something when it does not,
+/// never the other way.
+static bool stagingRegHoldsValue(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, Register R, const TargetRegisterInfo &TRI) {
+  LiveRegUnits Held(TRI);
+  Held.addLiveIns(MBB);
+  for (auto It = MBB.begin(); It != MI; ++It) {
+    for (const MachineOperand &MO : It->operands())
+      if (MO.isRegMask())
+        Held.removeRegsNotPreserved(MO.getRegMask());
+    for (const MachineOperand &MO : It->operands())
+      if (MO.isReg() && MO.isDef() && MO.getReg().isPhysical())
+        Held.addReg(MO.getReg());
+  }
+  return !Held.available(R);
+}
+
 /// The register state for an expansion's read of a real register whose
 /// value it merely carries through (a staging push, the scratch side of an
-/// EXG cheat): a plain read when the value is read later, so liveness sees
-/// that it flows through the window; undef otherwise, so the verifier does
-/// not see a use of a register that may be (partly) undefined. Marking such reads undef unconditionally told
-/// liveness the value was dead when it was not: a dead-bracket cleanup then
-/// dropped the very save that kept it.
+/// EXG cheat): a plain read when the register holds a value here that is
+/// read later, so liveness sees that it flows through the window; undef
+/// otherwise, so the verifier does not see a use of an undefined register.
+/// Marking such reads undef unconditionally told liveness the value was dead
+/// when it was not: a dead-bracket cleanup then dropped the very save that
+/// kept it. "Read later" alone is not enough either. A second carry of the
+/// same register further down the block is itself a read of all of it: with
+/// B written between the two and A never written, the lower one makes A look
+/// wanted at the upper one, where the register holds nothing at all.
 static RegState carriedReadState(MachineIRBuilder &Builder, Register R) {
   MachineBasicBlock &MBB = Builder.getMBB();
   const TargetRegisterInfo &TRI = *MBB.getParent()->getSubtarget().getRegisterInfo();
-  return stagingRegReadLater(MBB, Builder.getInsertPt(), R, TRI) ? RegState::NoFlags : RegState::Undef;
+  if (!stagingRegReadLater(MBB, Builder.getInsertPt(), R, TRI))
+    return RegState::Undef;
+  if (MBB.getParent()->getRegInfo().tracksLiveness() && !stagingRegHoldsValue(MBB, Builder.getInsertPt(), R, TRI))
+    return RegState::Undef;
+  return RegState::NoFlags;
 }
 
 /// Bytes a pushStagingReg push moves S down by.

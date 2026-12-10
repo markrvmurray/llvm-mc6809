@@ -10,6 +10,7 @@
 --- |
   define void @carried() { ret void }
   define void @nothing_carried() { ret void }
+  define void @second_carry_below() { ret void }
 ...
 ---
 name:            carried
@@ -44,4 +45,30 @@ body:             |
     ; CHECK-NEXT: $aw, $ad = EXGp undef $aw, $ad
     $aw = OR_i16_Imm $aw, 32, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
     RTSr implicit $aw
+...
+---
+# Two carries in one block, with B written between them and A never. The
+# lower one reads all of D to carry B, which is wanted afterwards. That read
+# must not make D look wanted at the upper one, where D holds nothing: the
+# upper reads are undef, the lower ones real.
+name:            second_carry_below
+tracksRegLiveness: true
+noPhis:          true
+isSSA:           false
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $aw
+    ; CHECK-LABEL: name: second_carry_below
+    ; CHECK:      $ad, $aw = EXGp undef $ad, $aw
+    ; CHECK-NEXT: ORDi16 32
+    ; CHECK-NEXT: $aw, $ad = EXGp undef $aw, $ad
+    ; CHECK-NEXT: $ab = TFRp $af
+    ; CHECK-NEXT: $ad, $aw = EXGp $ad, $aw
+    ; CHECK-NEXT: ANDDi16 254
+    ; CHECK-NEXT: $aw, $ad = EXGp $aw, $ad
+    $aw = OR_i16_Imm $aw, 32, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    $ab = EXTRACT_LO_i16 $aw, implicit-def dead $nz, implicit-def dead $v
+    $aw = AND_i16_Imm $aw, 254, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    RTSr implicit $ab, implicit $aw
 ...
