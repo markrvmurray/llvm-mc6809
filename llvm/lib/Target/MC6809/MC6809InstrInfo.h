@@ -243,7 +243,6 @@ private:
   MachineInstr *foldLoadIntoUser(MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops, MachineInstr &LoadMI, LiveIntervals *LIS) const;
 
 public:
-
   bool reverseBranchCondition(SmallVectorImpl<MachineOperand> &Cond) const override;
 
   /// Bug #202: target-specific MIR verification. Catches structural

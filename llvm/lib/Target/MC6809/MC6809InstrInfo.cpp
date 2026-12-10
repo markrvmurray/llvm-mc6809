@@ -18,9 +18,9 @@
 #include "MC6809RegisterInfo.h"
 
 #include "MC6809Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/SparseBitVector.h"
+#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/GlobalISel/MachineIRBuilder.h"
 #include "llvm/CodeGen/GlobalISel/Utils.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
