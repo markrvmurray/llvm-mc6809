@@ -46,12 +46,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
 
-static cl::opt<bool> InsertBeforeTerminatorInputs(
-    "split-before-terminator-inputs", cl::Hidden, cl::init(true),
-    cl::desc("Put what is inserted at the end of a block above the stretch "
-             "in which what its terminators read leaves it no register, not "
-             "inside it"));
-
 static cl::opt<bool>
     EnableLoopIVHeuristic("enable-split-loopiv-heuristic",
                           cl::desc("Enable loop iv regalloc heuristic"),
@@ -73,7 +67,7 @@ InsertPointAnalysis::InsertPointAnalysis(const LiveIntervals &lis,
 SlotIndex InsertPointAnalysis::beforeTerminatorInputs(
     const LiveInterval &CurLI, SlotIndex FirstTerm,
     const MachineBasicBlock &MBB) const {
-  if (!InsertBeforeTerminatorInputs || FirstTerm == LIS.getMBBEndIdx(&MBB))
+  if (FirstTerm == LIS.getMBBEndIdx(&MBB))
     return FirstTerm;
   const MachineInstr *Term = LIS.getInstructionFromIndex(FirstTerm);
   if (!Term)
