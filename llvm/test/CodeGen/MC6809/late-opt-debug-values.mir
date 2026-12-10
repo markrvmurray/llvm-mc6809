@@ -1,0 +1,42 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# Debug values decide nothing in Late Optimizations: the code must be the
+# same with them and without. Each function here is one that an existing
+# rule improves, with a debug value where the rule used to trip on it.
+
+--- |
+  define void @reload_past_debug_value() !dbg !4 {
+    ret void
+  }
+  !llvm.dbg.cu = !{!0}
+  !llvm.module.flags = !{!2}
+  !0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)
+  !1 = !DIFile(filename: "t.c", directory: "/")
+  !2 = !{i32 2, !"Debug Info Version", i32 3}
+  !3 = !DISubroutineType(types: !{})
+  !4 = distinct !DISubprogram(name: "f", scope: !1, file: !1, line: 1, type: !3, unit: !0)
+  !5 = !DIBasicType(name: "int", size: 16, encoding: DW_ATE_signed)
+  !6 = !DILocalVariable(name: "v", scope: !4, file: !1, line: 1, type: !5)
+  !7 = !DILocation(line: 1, scope: !4)
+...
+
+# `std <__rs0 ; ldx <__rs0` is `tfr d,x` where nothing else reads the
+# direct-page register, and a debug value that names it is not a reader.
+# The store goes, so the debug value follows the value to D.
+# CHECK-LABEL: name: reload_past_debug_value
+# CHECK:      bb.0:
+# CHECK-NOT:    STDd
+# CHECK:        DBG_VALUE $ad, $noreg
+# CHECK-NEXT:   $ix = TFRp $ad
+# CHECK-NEXT:   RTSr
+---
+name: reload_past_debug_value
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    DBG_VALUE $rs0, $noreg, !6, !DIExpression(), debug-location !7
+    LDXd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit-def $ix
+    RTSr implicit $ix
+...

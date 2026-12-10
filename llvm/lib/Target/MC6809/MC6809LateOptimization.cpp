@@ -2233,8 +2233,8 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB, ArrayRef
   auto StoreFeedsOnly = [&](const MC6809ValueTracker::Mirror &W, Register Slot, MachineInstr &First, MachineInstr &Last) {
     if (!W.Est || !dpStoreValueReg(W.Est->getOpcode()))
       return false;
-    for (auto It = std::next(W.Est->getIterator()); It != First.getIterator(); ++It)
-      if (It->readsRegister(Slot, &TRI))
+    for (const MachineInstr &I : instructionsWithoutDebug(std::next(MachineBasicBlock::iterator(W.Est)), MachineBasicBlock::iterator(First)))
+      if (I.readsRegister(Slot, &TRI))
         return false;
     return FlagsDeadAfter(Last) && SlotDeadAfter(Last, Slot);
   };
@@ -2407,6 +2407,29 @@ bool MC6809LateOptimization::elideDeadDPStore(MachineBasicBlock &MBB) const {
       for (MCSuperRegIterator SI(Slot, &TRI); SI.isValid() && !Imaginary; ++SI)
         Imaginary = MC6809::Imag16RegClass.contains(*SI);
       if (Imaginary && !AnyLive(Slot) && !AnyLive(MC6809::N) && !AnyLive(MC6809::Z) && !AnyLive(MC6809::V) && !(IsClear && AnyLive(MC6809::C))) {
+        // No instruction reads the slot, but a debug value may name it: up
+        // to the next write of the slot it follows the register that was
+        // stored while that still holds the value, and is unknown after.
+        Register Value = IsClear ? Register() : dpStoreValueReg(MI.getOpcode());
+        for (MachineInstr &After : make_range(std::next(MachineBasicBlock::iterator(MI)), MBB.end())) {
+          if (!After.isDebugInstr()) {
+            if (After.modifiesRegister(Slot, &TRI))
+              break;
+            if (Value && After.modifiesRegister(Value, &TRI))
+              Value = Register();
+            continue;
+          }
+          if (!After.isDebugValue())
+            continue;
+          for (MachineOperand &MO : After.debug_operands()) {
+            if (!MO.isReg() || !MO.getReg().isPhysical() || !TRI.regsOverlap(MO.getReg(), Slot))
+              continue;
+            if (Value && MO.getReg() == Slot)
+              MO.setReg(Value);
+            else
+              After.setDebugValueUndef();
+          }
+        }
         MI.eraseFromParent();
         ++NumDeadDPStores;
         Changed = true;
