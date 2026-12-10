@@ -121,6 +121,14 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **The address of a place inside a local is one instruction.**
+  `&buf[7]`, or a member of a local struct handed to a function, was the
+  local's address and then an add (`leax ,s ; leax 7,x`).  It is
+  `leax 7,s`.  A struct with two members handed on no longer has its
+  address kept in U, saved and restored, for the second.  The address of
+  an aligned local, a place inside the room made for it, is an
+  instruction shorter too.  The C library is 93 bytes smaller at `-Os`,
+  97 at `-O2`, 273 for OS-9 and 451 at `-O0`.
 * **`-g` gives the same code as no `-g`.**
   Debug information is carried through the compiler as instructions of its
   own, and five passes counted them: as a reader of a direct-page register

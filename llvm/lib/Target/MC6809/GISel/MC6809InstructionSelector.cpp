@@ -152,6 +152,7 @@ private:
   bool loadedValueWillFold(Register Val) const;
   bool isKnownZeroOrOne(Register R) const;
   bool selectFrameIndex(MachineInstr &MI) const;
+  bool selectFrameAddressPlusConstant(MachineInstr &MI) const;
   bool selectLoadStackGuard(MachineInstr &MI);
   bool selectAddrSpaceCast(MachineInstr &MI);
   Register buildDirectPageAddress(MachineBasicBlock &BB, MachineInstr &Before, const DebugLoc &DL, Register InPageOff) const;
@@ -2555,6 +2556,8 @@ skip_globalvalue_fold:
   // access. Fuse from the access side.
   if ((MI.getOpcode() == TargetOpcode::G_LOAD || MI.getOpcode() == TargetOpcode::G_STORE) && tryFusePostIncAtAccess(MI))
     return true;
+  if (MI.getOpcode() == TargetOpcode::G_PTR_ADD && selectFrameAddressPlusConstant(MI))
+    return true;
 
   if (selectImpl(MI, *CoverageInfo))
     return true;
@@ -3678,6 +3681,31 @@ skip_globalvalue_fold:
     break;
   }
   return false;
+}
+
+/// A constant added to the address of a local (`&buf[7]`) is one LEA off
+/// the frame, `leax 7,s`: the constant goes with the frame index, as it does
+/// for a load or a store there. Left to the patterns it is the local's
+/// address and then an add, `leax ,s ; leax 7,x`.
+///
+/// Not in a large frame when the local's address is wanted for something
+/// else as well: it is then in a register, and a small offset from that
+/// (`leau 8,x`) is two bytes shorter than a large one from S.
+bool MC6809InstructionSelector::selectFrameAddressPlusConstant(MachineInstr &MI) const {
+  const Register Base = MI.getOperand(1).getReg();
+  const MachineInstr *Frame = getOpcodeDef(TargetOpcode::G_FRAME_INDEX, Base, *MRI);
+  if (!Frame)
+    return false;
+  if (!MRI->hasOneNonDBGUse(Frame->getOperand(0).getReg()) && !frameObjectBase(Frame->getOperand(0).getReg()))
+    return false;
+  auto Offset = getIConstantVRegSExtVal(MI.getOperand(2).getReg(), *MRI);
+  if (!Offset)
+    return false;
+  MachineIRBuilder Builder(MI);
+  auto Instr = Builder.buildInstr(MC6809::LEA_Ptr_Imm).add(MI.getOperand(0)).addFrameIndex(Frame->getOperand(1).getIndex()).addImm(*Offset);
+  constrainSelectedInstRegOperands(*Instr, TII, TRI, RBI);
+  MI.eraseFromParent();
+  return true;
 }
 
 bool MC6809InstructionSelector::selectFrameIndex(MachineInstr &MI) const {

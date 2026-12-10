@@ -20,8 +20,7 @@ define void @aligned16() {
 ; CHECK-LABEL: aligned16:
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    leas -47,s
-; CHECK-NEXT:    leax ,s
-; CHECK-NEXT:    leax 15,x
+; CHECK-NEXT:    leax 15,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #240
 ; CHECK-NEXT:    tfr d,x
@@ -40,8 +39,7 @@ define i16 @stack_args(i16 %a, i16 %b, i16 %c, i16 %d) {
 ; CHECK-NEXT:    pshs y
 ; CHECK-NEXT:    leas -10,s
 ; CHECK-NEXT:    tfr x,y
-; CHECK-NEXT:    leax ,s
-; CHECK-NEXT:    leax 7,x
+; CHECK-NEXT:    leax 7,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #248
 ; CHECK-NEXT:    tfr d,x
@@ -69,8 +67,7 @@ define void @arg_in_b(ptr %p, i8 zeroext %c) {
 ; CHECK-NEXT:    leas -9,s
 ; CHECK-NEXT:    stb ,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    tfr x,y
-; CHECK-NEXT:    leax 1,s
-; CHECK-NEXT:    leax 3,x
+; CHECK-NEXT:    leax 4,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #252
 ; CHECK-NEXT:    tfr d,x
@@ -99,8 +96,7 @@ define ptr @store_through(ptr %pp, ptr %q) {
 ; CHECK-NEXT:    leas -17,s
 ; CHECK-NEXT:    stx ,s ; 2-byte Folded Spill
 ; CHECK-NEXT:    ldy 21,s
-; CHECK-NEXT:    leax 2,s
-; CHECK-NEXT:    leax 7,x
+; CHECK-NEXT:    leax 9,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #248
 ; CHECK-NEXT:    tfr d,x
@@ -125,8 +121,7 @@ define void @result_through() {
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    pshs y
 ; CHECK-NEXT:    leas -17,s
-; CHECK-NEXT:    leax 2,s
-; CHECK-NEXT:    leax 7,x
+; CHECK-NEXT:    leax 9,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #248
 ; CHECK-NEXT:    tfr d,y

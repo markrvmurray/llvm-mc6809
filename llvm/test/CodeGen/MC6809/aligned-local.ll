@@ -20,8 +20,7 @@ define dso_local void @aligned16() local_unnamed_addr {
 ; CHECK-LABEL: aligned16:
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    leas -47,s
-; CHECK-NEXT:    leax ,s
-; CHECK-NEXT:    leax 15,x
+; CHECK-NEXT:    leax 15,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #240
 ; CHECK-NEXT:    tfr d,x
@@ -48,8 +47,7 @@ define dso_local i16 @stack_args(i16 noundef %a, i16 noundef %b, i16 noundef %c,
 ; CHECK-NEXT:    pshs u
 ; CHECK-NEXT:    leas -10,s
 ; CHECK-NEXT:    tfr x,u
-; CHECK-NEXT:    leax ,s
-; CHECK-NEXT:    leax 7,x
+; CHECK-NEXT:    leax 7,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #248
 ; CHECK-NEXT:    tfr d,x
@@ -79,8 +77,7 @@ define dso_local void @arg_in_b(ptr noundef %p, i8 noundef zeroext %c) local_unn
 ; CHECK-NEXT:    leas -9,s
 ; CHECK-NEXT:    stb ,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    tfr x,u
-; CHECK-NEXT:    leax 1,s
-; CHECK-NEXT:    leax 3,x
+; CHECK-NEXT:    leax 4,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #252
 ; CHECK-NEXT:    tfr d,x
@@ -108,8 +105,7 @@ define dso_local void @aligned512() local_unnamed_addr {
 ; CHECK-LABEL: aligned512:
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    leas -515,s
-; CHECK-NEXT:    leax ,s
-; CHECK-NEXT:    leax 511,x
+; CHECK-NEXT:    leax 511,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    clrb
 ; CHECK-NEXT:    anda #254
@@ -195,8 +191,7 @@ define i16 @sized_at_run_time(i16 %n, i16 %a, i16 %b) {
 ; CHECK-NEXT:    pshs u,y
 ; CHECK-NEXT:    tfr s,u
 ; CHECK-NEXT:    sts <__rs0
-; CHECK-NEXT:    leay 6,u
-; CHECK-NEXT:    leay 7,y
+; CHECK-NEXT:    leay 13,u
 ; CHECK-NEXT:    tfr y,d
 ; CHECK-NEXT:    andb #248
 ; CHECK-NEXT:    std 4,u ; 2-byte Folded Spill
