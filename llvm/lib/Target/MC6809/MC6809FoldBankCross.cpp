@@ -181,7 +181,9 @@ static constexpr unsigned KeepOpcode = ~0u;
 //
 // Only where the loop is short of accumulator registers: one for its byte
 // work, one for each 16-bit value it carries in the accumulator bank, more
-// than D (and W on the 6309) hold. Otherwise the value is as well kept
+// than D (and W on the 6309) hold. A byte the loop only reads is byte work
+// as much as one it makes: it is set up before the loop and held in A or B
+// all the way round (the byte a search compares against). Otherwise the value is as well kept
 // where it is, and the copy and an index register saved round the function
 // are paid for nothing (`memrchr` on the 6309: its count in W, beside the
 // byte in B).
@@ -290,7 +292,7 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
       bool Bytes = false;
       for (const MachineBasicBlock *MBB : L->getBlocks())
         for (const MachineInstr &MI : *MBB)
-          for (const MachineOperand &MO : MI.defs())
+          for (const MachineOperand &MO : MI.operands())
             if (MO.isReg() && MO.getReg().isVirtual())
               if (const TargetRegisterClass *RC = MRI.getRegClassOrNull(MO.getReg()))
                 Bytes |= MC6809::ACC8RegClass.hasSubClassEq(RC);

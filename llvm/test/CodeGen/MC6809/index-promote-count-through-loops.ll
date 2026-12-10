@@ -1,24 +1,34 @@
 ; RUN: llc -mtriple=mc6809 -O2 -stop-after=mc6809-fold-bank-cross < %s | FileCheck %s --check-prefix=MIR
-; RUN: llc -mtriple=mc6809 -O2 -asm-verbose=false < %s | FileCheck %s --check-prefix=ASM
+; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs -asm-verbose=false < %s | FileCheck %s --check-prefix=ASM
 ;
-; picolibc's memrchr. The word loop's count, worked out in the accumulator
-; bank, is stepped in an index register in the loop (the loop is short of
-; accumulators). Leaving the loop, the count goes back to the accumulator
-; bank. The exit phi joins its inputs in the index bank and the crossing
-; copy sits once at the top of the exit block: left to phi elimination, the
-; copy went into both in-loop predecessors (`stx <__rs1` each pass), and
-; held a direct-page register through the loop.
+; picolibc's memrchr: a byte loop up to an aligned address, a word loop,
+; and a byte loop over what is left. One count runs through all three, and
+; each is short of accumulators (the byte loops hold the byte they look for
+; in B, the word loop works in D), so the count is stepped in Y from the
+; first loop to the last and never goes to the accumulator bank between
+; them. When the last loop was not counted as short, because it only reads
+; its byte, the count crossed to the accumulator bank after the word loop
+; and was stepped in a direct-page register in the last one.
 
 ; MIR-LABEL: bb.{{[0-9]+}}.while.end35:
-; MIR:         %[[J:[0-9]+]]:index16 = PHI
-; MIR:         %{{[0-9]+}}:acc16 = COPY %[[J]]
+; MIR:         %{{[0-9]+}}:index16 = PHI
+; MIR-NEXT:    %{{[0-9]+}}:index16 = PHI
+; MIR-NOT:     COPY
+; MIR-LABEL: bb.{{[0-9]+}}.if.end38:
 
 ; ASM-LABEL: memrchr:
-; ASM:       leax -4,x
-; ASM-NEXT:  cmpx #3
+; ASM:       leay -1,y
+; ASM-NEXT:  ldb 12,s
+; ASM-NEXT:  cmpb -1,u
+; ASM-NEXT:  bne
+; ASM:       leau -4,u
+; ASM-NEXT:  leay -4,y
+; ASM-NEXT:  cmpy #3
 ; ASM-NEXT:  bhi
-; ASM-NEXT:  .LBB0_{{[0-9]+}}:
-; ASM-NEXT:  stx <__rs
+; ASM:       cmpb ,x
+; ASM:       leax -1,x
+; ASM-NEXT:  leay -1,y
+; ASM-NEXT:  bne
 
 target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
 target triple = "mc6809-unknown-unknown"

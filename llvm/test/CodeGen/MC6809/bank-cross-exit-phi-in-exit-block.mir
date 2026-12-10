@@ -1,0 +1,95 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-fold-bank-cross -verify-machineinstrs -o - %s | FileCheck %s --check-prefix=MIR
+# RUN: llc -mtriple=mc6809 -start-before=mc6809-fold-bank-cross -verify-machineinstrs -asm-verbose=false -o - %s | FileCheck %s --check-prefix=ASM
+#
+# A count, worked out in the accumulator bank, is stepped in an index
+# register in the loop (the loop is short of accumulators: its bytes have
+# A and B). Leaving the loop, the count goes back to the accumulator bank
+# to be multiplied. The phi after the loop joins its inputs in the index
+# bank and the crossing copy sits once at the top of the block after the
+# loop. Left to phi elimination, the copy went into each predecessor in the
+# loop: a store to a direct-page register every pass, and that register
+# held through the loop.
+
+# MIR-LABEL: bb.4.out:
+# MIR:         %[[J:[0-9]+]]:index16 = PHI
+# MIR-NEXT:    %{{[0-9]+}}:adc = COPY %[[J]]
+
+# ASM-LABEL: left:
+# ASM:       .LBB0_1:
+# ASM-NEXT:  lda ,x+
+# ASM-NEXT:  pshs b
+# ASM-NEXT:  cmpa ,s+
+# ASM-NEXT:  beq
+# ASM-NEXT:  leay -1,y
+# ASM-NEXT:  tsta
+# ASM-NEXT:  beq
+# ASM-NEXT:  leay ,y
+# ASM-NEXT:  bne .LBB0_1
+
+--- |
+  target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
+  target triple = "mc6809"
+
+  define i16 @left(ptr %p, i8 %c, i16 %n) {
+  entry:
+    br label %loop
+
+  loop:
+    br label %step
+
+  step:
+    br label %next
+
+  next:
+    br label %out
+
+  out:
+    ret i16 0
+  }
+...
+---
+name:            left
+alignment:       1
+legalized:       true
+regBankSelected: true
+selected:        true
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, type: default, offset: 0, size: 2, alignment: 1, isImmutable: true }
+body:             |
+  bb.0.entry:
+    successors: %bb.1(0x80000000)
+    liveins: $ab, $ix
+
+    %0:index16 = COPY $ix
+    %1:acc8 = COPY $ab
+    %2:acc16 = Load_i16_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.0, align 1)
+
+  bb.1.loop:
+    successors: %bb.4(0x04000000), %bb.2(0x7c000000)
+
+    %4:acc16 = PHI %2, %bb.0, %11, %bb.3
+    %5:index16 = PHI %0, %bb.0, %9, %bb.3
+    %6:acc8, %9:index16 = Load_i8_PostInc %5, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.p)
+    CompareBranch_i8_Reg 7, %6, %1, %bb.4, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.2
+
+  bb.2.step:
+    successors: %bb.4(0x04000000), %bb.3(0x7c000000)
+
+    %11:acc16 = Add_i16_Imm %4, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    TestBranch_i8_Reg 7, %6, %bb.4, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.3
+
+  bb.3.next:
+    successors: %bb.4(0x04000000), %bb.1(0x7c000000)
+
+    TestBranch_i16_Reg 7, %11, %bb.4, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.1
+
+  bb.4.out:
+    %17:adc = PHI %4, %bb.1, %11, %bb.2, %11, %bb.3
+    %21:adc = LSL_i16_Reg %17, 2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    $ix = COPY %21
+    RTSr implicit $ix
+...

@@ -121,6 +121,16 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A count beside a byte the loop only reads is stepped in an index
+  register.** A loop that looks for a byte holds that byte in B all the way
+  round, so D is not free for a 16-bit count. Such a loop was not seen as
+  short of accumulators, because it makes no byte of its own, and its count
+  stayed in the accumulator bank: in a direct-page register, stepped through
+  D, with the byte loaded again every pass. The count is now stepped in X or
+  Y. A backwards search (`memrchr` at `-Os` on the 6809) takes 17 cycles a
+  pass where it took 31; the function is 4 bytes larger there, 1 at `-Oz`,
+  and 19 smaller at `-O2`. The 6309 keeps such a count in W and is
+  unchanged.
 * **A hot value is no longer left in a direct-page register by a cold one
   in a real register.** Where a value cannot have one register for the
   whole of its life it is split, and the split was costed against what was
