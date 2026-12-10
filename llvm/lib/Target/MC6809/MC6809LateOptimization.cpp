@@ -803,7 +803,14 @@ bool MC6809LateOptimization::hoistDiamondFalseLoad(MachineBasicBlock &MBB) const
   if (Term == MBB.end() || Term == MBB.begin() || !Term->isConditionalBranch() || std::next(Term) != MBB.end() || !Term->getOperand(1).isMBB())
     return false;
   MachineInstr &Bcc = *Term;
-  MachineInstr &Producer = *std::prev(Term);
+  // The instruction above the branch, debug values apart.
+  auto ProducerIt = Term;
+  do {
+    if (ProducerIt == MBB.begin())
+      return false;
+    --ProducerIt;
+  } while (ProducerIt->isDebugInstr());
+  MachineInstr &Producer = *ProducerIt;
   // The producer must define every flag the branch could read (a load's
   // own N/Z/V must not leak through) -- a compare or test, not a LEA.
   for (Register F : {MC6809::N, MC6809::Z, MC6809::V})

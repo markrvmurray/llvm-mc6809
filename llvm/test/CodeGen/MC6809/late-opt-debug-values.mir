@@ -5,6 +5,9 @@
 # rule improves, with a debug value where the rule used to trip on it.
 
 --- |
+  define void @hoisted_past_debug_value() !dbg !4 {
+    ret void
+  }
   define void @reload_past_debug_value() !dbg !4 {
     ret void
   }
@@ -18,6 +21,42 @@
   !5 = !DIBasicType(name: "int", size: 16, encoding: DW_ATE_signed)
   !6 = !DILocalVariable(name: "v", scope: !4, file: !1, line: 1, type: !5)
   !7 = !DILocation(line: 1, scope: !4)
+...
+
+# The diamond `cmp ; bcc T ; ldb #0 ; bra J ; T: ldb #1 ; J:` loses a block
+# and a branch: the false load goes above the compare. The compare is the
+# instruction above the branch, whatever debug values stand between them.
+# CHECK-LABEL: name: hoisted_past_debug_value
+# CHECK:      bb.0:
+# CHECK:        LDBi8 0, implicit-def dead $nz
+# CHECK-NEXT:   CMPXi_o5 2, $ss
+# CHECK-NEXT:   DBG_VALUE $ix
+# CHECK-NEXT:   Bbc_OnlyC 4, %bb.3, implicit killed $c
+# CHECK-NOT:    BRAb
+# CHECK:      bb.2:
+# CHECK:        LDBi8 1
+# CHECK-NOT:    BRAb
+# CHECK:      bb.3:
+---
+name: hoisted_past_debug_value
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1(0x40000000), %bb.2(0x40000000)
+    liveins: $ix, $ss
+    CMPXi_o5 2, $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    DBG_VALUE $ix, $noreg, !6, !DIExpression(), debug-location !7
+    Bbc_OnlyC 5, %bb.2, implicit killed $c
+  bb.1:
+    successors: %bb.3(0x80000000)
+    LDBi8 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab, implicit-def $ab
+    BRAb %bb.3
+  bb.2:
+    successors: %bb.3(0x80000000)
+    LDBi8 1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab, implicit-def $ab
+  bb.3:
+    liveins: $ab
+    RTSr implicit killed $ab
 ...
 
 # `std <__rs0 ; ldx <__rs0` is `tfr d,x` where nothing else reads the
