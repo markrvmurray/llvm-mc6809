@@ -1,0 +1,82 @@
+--- |
+  declare void @g()
+  define i8 @pick(i16 %x, i8 %b) { ret i8 0 }
+  define i8 @carry(i16 %x, i8 %b) { ret i8 0 }
+  define i8 @constant(i16 %x) { ret i8 0 }
+...
+---
+name:            pick
+tracksRegLiveness: true
+frameInfo:
+  adjustsStack:    true
+  hasCalls:        true
+body:             |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ab, $ix
+    %0:acc8 = COPY $ab
+    %1:index16 = COPY $ix
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    LongBranchSubroutine @g, mc6809_csr
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    %2:ccond = Compare_ptr_Imm 14, %1, 5
+    $ab = COPY %0
+    ConditionalBranchRelative 14, %bb.2, %2
+
+  bb.1:
+    successors: %bb.2
+    $ab = Load_i8_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+---
+name:            carry
+tracksRegLiveness: true
+frameInfo:
+  adjustsStack:    true
+  hasCalls:        true
+body:             |
+  bb.0:
+    liveins: $ab, $ix
+    %0:acc8 = COPY $ab
+    %1:index16 = COPY $ix
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    LongBranchSubroutine @g, mc6809_csr
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    %2:ccond = Compare_ptr_Imm 5, %1, 5
+    $aa = COPY %0
+    %3:acc8_ab = CarryAsValue %2, 0, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    %3:acc8_ab = Add_i8_Reg %3, $aa, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    $ab = COPY %3
+    RTSr implicit $ab
+...
+---
+name:            constant
+tracksRegLiveness: true
+frameInfo:
+  adjustsStack:    true
+  hasCalls:        true
+body:             |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ix
+    %0:acc8 = Load_i8_Imm 3, implicit-def dead $nz, implicit-def dead $v
+    %1:index16 = COPY $ix
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    $ab = COPY %0
+    LongBranchSubroutine @g, mc6809_csr, implicit $ab
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    %2:ccond = Compare_ptr_Imm 14, %1, 5
+    $ab = COPY %0
+    ConditionalBranchRelative 14, %bb.2, %2
+
+  bb.1:
+    successors: %bb.2
+    $ab = Load_i8_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
