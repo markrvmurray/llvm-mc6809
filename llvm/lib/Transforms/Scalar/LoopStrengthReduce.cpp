@@ -127,11 +127,6 @@
 #include <utility>
 
 using namespace llvm;
-
-static cl::opt<bool> LSRBaselineMustMatch(
-    "lsr-baseline-must-match", cl::Hidden, cl::init(true),
-    cl::desc("Drop an unprofitable solution only when the baseline it was "
-             "judged against is the loop as it is"));
 using namespace SCEVPatternMatch;
 
 #define DEBUG_TYPE "loop-reduce"
@@ -5914,11 +5909,14 @@ void LSRInstance::Solve(SmallVectorImpl<const Formula *> &Solution) const {
   // A solution for a loop that takes a remainder expands the division with a
   // multiply and a subtract its cost leaves out: it has to save that much.
   const bool ExpandsRemainder =
-      EnableDropUnprofitableSolution && LSRBaselineMustMatch &&
-      HasDivisionUse && SolutionCost.getInsns() + 2 > BaselineCost.getInsns();
+      EnableDropUnprofitableSolution && HasDivisionUse &&
+      SolutionCost.getInsns() + 2 > BaselineCost.getInsns();
 
   if (BaselineCost.isLess(SolutionCost) || ExpandsRemainder) {
-    if (EnableDropUnprofitableSolution && LSRBaselineMustMatch && !HasDivisionUse && (BaselineUndercounts || (!BaselineMatchesIR && SolutionCost.getInsns() <= BaselineCost.getInsns())))
+    if (EnableDropUnprofitableSolution && !HasDivisionUse &&
+        (BaselineUndercounts ||
+         (!BaselineMatchesIR &&
+          SolutionCost.getInsns() <= BaselineCost.getInsns())))
       LLVM_DEBUG(dbgs() << "Baseline is more profitable than chosen "
                            "solution, but it rates recurrences the loop "
                            "computes afresh as registers, or as phis the "
