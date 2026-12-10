@@ -40,8 +40,7 @@ target triple = "mc6809-unknown-unknown"
 ; ASM:       lda ,u+
 ; ASM-NOT:   lea{{[xyu]}}
 ; ASM:       ldb ,x+
-; ASM-NOT:   lea{{[xyu]}}
-; ASM:       lda ,u+
+; ASM-NEXT:  cmpb ,u+
 ; ASM-NOT:   lea{{[xyu]}}
 ; ASM:       .Lfunc_end0:
 define i16 @common(ptr %l, ptr %r) {

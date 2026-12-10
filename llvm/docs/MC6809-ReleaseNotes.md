@@ -121,6 +121,16 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A byte compared in a loop and wanted again after it is compared from
+  memory.** The 6809 cannot compare A with B, so a loop that loaded two
+  bytes and compared them went through the stack every pass
+  (`lda ,u+ ; pshs a ; cmpb ,s+`), and it loaded both because the bytes are
+  wanted again where they differ. The compare now reads the second byte
+  itself (`cmpb ,u+`) and the byte is read again, once, after the loop
+  (`subb -1,u`). `memcmp`'s loop takes 23 cycles a pass where it took 35 and
+  the function is 8 bytes smaller at `-Os` (12 on the 6309); memmove1 is
+  12.4% faster at `-Os` on the 6809 and 5.7% on the 6309. A volatile byte is
+  never read twice and stays loaded.
 * **A byte wanted wide after a loop is no longer widened inside it.** A
   generic rule moves an extension from after a phi to the phi's inputs,
   expecting each to take it in; it counts a load among those, for CPUs with

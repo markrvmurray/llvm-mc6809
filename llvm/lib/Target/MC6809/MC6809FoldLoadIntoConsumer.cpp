@@ -41,6 +41,7 @@
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
@@ -68,6 +69,7 @@ public:
   StringRef getPassName() const override { return "MC6809 fold load into consumer"; }
   void getAnalysisUsage(AnalysisUsage &AU) const override {
     AU.addRequired<AAResultsWrapperPass>();
+    AU.addRequired<MachineLoopInfoWrapperPass>();
     AU.setPreservesCFG();
     MachineFunctionPass::getAnalysisUsage(AU);
   }
@@ -79,6 +81,7 @@ char MC6809FoldLoadIntoConsumer::ID = 0;
 
 INITIALIZE_PASS_BEGIN(MC6809FoldLoadIntoConsumer, DEBUG_TYPE, "MC6809 fold load into consumer", false, false)
 INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
+INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
 INITIALIZE_PASS_END(MC6809FoldLoadIntoConsumer, DEBUG_TYPE, "MC6809 fold load into consumer", false, false)
 
 MachineFunctionPass *llvm::createMC6809FoldLoadIntoConsumerPass() { return new MC6809FoldLoadIntoConsumer(); }
@@ -99,6 +102,71 @@ static bool isFoldableLoad(unsigned Opc, bool &IsSym) {
   default:
     return false;
   }
+}
+
+// A load that steps its pointer past what it reads (`ldb ,x+`): the size of
+// the step, or 0 for any other instruction. Its operands are the value, the
+// stepped pointer and the pointer.
+static unsigned steppingLoadSize(unsigned Opc) {
+  switch (Opc) {
+  case MC6809::Load_i8_PostInc:
+    return 1;
+  case MC6809::Load_i16_PostInc:
+    return 2;
+  default:
+    return 0;
+  }
+}
+
+// A value loaded in a loop, compared by the compare-and-branch that ends
+// its block, and otherwise read only down one way out of the loop:
+//
+//     lda ,u+ ; pshs a ; cmpb ,s+ ; bne DIFFER     (each pass)
+//     DIFFER: pshs a ; subb ,s+                    (once)
+//
+// The compare can read the memory itself if the value is loaded again where
+// it is wanted, after the loop, and then no register holds it in the loop:
+//
+//     cmpb ,u+ ; bne DIFFER
+//     DIFFER: subb -1,u
+//
+// The other readers are all in one block, or phi inputs arriving from it:
+// a successor of the load's block that only that block leads to, outside
+// the loop. The load is repeated at its top, where nothing has run since
+// the compare. A stepping load with no reader but the compare has no such
+// block and needs none.
+namespace {
+struct ReadAgain {
+  MachineInstr *Branch = nullptr;
+  MachineBasicBlock *Later = nullptr;
+};
+} // end anonymous namespace
+
+static std::optional<ReadAgain> readAgainAfterBranch(MachineInstr &Load, const MachineRegisterInfo &MRI, const MachineLoopInfo &MLI) {
+  MachineBasicBlock &MBB = *Load.getParent();
+  ReadAgain R;
+  for (MachineOperand &MO : MRI.use_nodbg_operands(Load.getOperand(0).getReg())) {
+    MachineInstr &U = *MO.getParent();
+    if (!U.isPHI() && U.getParent() == &MBB) {
+      // One reader in the block, reading it once.
+      if (R.Branch)
+        return std::nullopt;
+      R.Branch = &U;
+      continue;
+    }
+    MachineBasicBlock *In = U.isPHI() ? U.getOperand(MO.getOperandNo() + 1).getMBB() : U.getParent();
+    if (R.Later && R.Later != In)
+      return std::nullopt;
+    R.Later = In;
+  }
+  if (!R.Branch || (R.Branch->getOpcode() != MC6809::CompareBranch_i8_Reg && R.Branch->getOpcode() != MC6809::CompareBranch_i16_Reg))
+    return std::nullopt;
+  if (R.Later) {
+    const MachineLoop *L = MLI.getLoopFor(&MBB);
+    if (!L || L->contains(R.Later) || R.Later->pred_size() != 1 || !MBB.isSuccessor(R.Later))
+      return std::nullopt;
+  }
+  return R;
 }
 
 // Nothing between the load and its consumer may disturb the loaded memory
@@ -484,6 +552,7 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
   const auto &TII = *MF.getSubtarget<MC6809Subtarget>().getInstrInfo();
   const auto &TRI = *MF.getSubtarget().getRegisterInfo();
   AAResults *AA = &getAnalysis<AAResultsWrapperPass>().getAAResults();
+  const MachineLoopInfo &MLI = getAnalysis<MachineLoopInfoWrapperPass>().getLI();
   bool Changed = false;
 
   for (MachineBasicBlock &MBB : MF) {
@@ -492,30 +561,43 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
     SmallVector<MachineInstr *, 16> Loads;
     for (MachineInstr &MI : MBB) {
       bool IsSym;
-      if (isFoldableLoad(MI.getOpcode(), IsSym))
+      if (isFoldableLoad(MI.getOpcode(), IsSym) || steppingLoadSize(MI.getOpcode()))
         Loads.push_back(&MI);
     }
     for (MachineInstr *LoadPtr : Loads) {
       MachineInstr &Load = *LoadPtr;
-      bool IsSym;
-      isFoldableLoad(Load.getOpcode(), IsSym);
+      bool IsSym = false;
+      // A stepping load folds as a read below its stepped pointer, the step
+      // left where the load was.
+      const unsigned StepSize = steppingLoadSize(Load.getOpcode());
+      if (!StepSize)
+        isFoldableLoad(Load.getOpcode(), IsSym);
       Register Val = Load.getOperand(0).getReg();
-      if (!Val.isVirtual() || !MRI.hasOneNonDBGUse(Val))
+      if (!Val.isVirtual())
+        continue;
+      // One reader; or the compare that ends the block, and readers after
+      // the loop that are given a load of their own.
+      std::optional<ReadAgain> Again;
+      MachineInstr *UserPtr;
+      if (!StepSize && MRI.hasOneNonDBGUse(Val))
+        UserPtr = &*MRI.use_instr_nodbg_begin(Val);
+      else if ((Again = readAgainAfterBranch(Load, MRI, MLI)))
+        UserPtr = Again->Branch;
+      else
         continue;
       // A register-based load must have a constant offset: an accumulator
       // offset (`ldb d,y`) would keep D busy across the consumer, which for a
       // byte op is the accumulator the op needs, and the expander would have
       // to form the address in an index register anyway.
-      if (!IsSym && !Load.getOperand(2).isImm() && !Load.getOperand(2).isCImm())
+      if (!IsSym && !StepSize && !Load.getOperand(2).isImm() && !Load.getOperand(2).isCImm())
         continue;
-      MachineInstr *UserPtr = &*MRI.use_instr_nodbg_begin(Val);
       // A pointer-typed value that crosses to the accumulator bank (an
       // integer use of a loaded pointer, or of a pointer argument arriving
       // through the stack) reaches its consumer through a bank COPY. The
       // consumer reads memory the same way whichever bank the value was
       // headed for: fold through the copy and drop it.
       MachineInstr *Copy = nullptr;
-      if (UserPtr->isCopy() && UserPtr->getOperand(0).getReg().isVirtual() && !UserPtr->getOperand(0).getSubReg() && !UserPtr->getOperand(1).getSubReg() && MRI.hasOneNonDBGUse(UserPtr->getOperand(0).getReg())) {
+      if (!Again && UserPtr->isCopy() && UserPtr->getOperand(0).getReg().isVirtual() && !UserPtr->getOperand(0).getSubReg() && !UserPtr->getOperand(1).getSubReg() && MRI.hasOneNonDBGUse(UserPtr->getOperand(0).getReg())) {
         Copy = UserPtr;
         Val = Copy->getOperand(0).getReg();
         UserPtr = &*MRI.use_instr_nodbg_begin(Val);
@@ -568,6 +650,18 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
           continue;
         if (CCIdx >= 0 && getSwappedCondition((MC6809CC::CondCode)User.getOperand(CCIdx).getImm()) == MC6809CC::RA)
           continue;
+        // Both sides of the compare read again after the loop: the second
+        // is the one to fold. What follows a compare of two bytes is, as a
+        // rule, arithmetic on them in the same order (`*a - *b`), where the
+        // first is wanted in a register and the second can be read from
+        // memory where it lies (`subb -1,u`).
+        if (Again && Again->Later) {
+          MachineInstr *Other = MRI.getUniqueVRegDef(User.getOperand(Fold->FoldIdx).getReg());
+          bool OtherSym;
+          if (Other && Other->getParent() == &MBB && (steppingLoadSize(Other->getOpcode()) || isFoldableLoad(Other->getOpcode(), OtherSym)))
+            if (std::optional<ReadAgain> OtherAgain = readAgainAfterBranch(*Other, MRI, MLI); OtherAgain && OtherAgain->Later)
+              continue;
+        }
         // An unfused compare's flags are read by other instructions, which
         // must read the swapped condition too. A branch carries its own
         // condition, swapped with the compare's below. A value made from the
@@ -586,8 +680,9 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
       // the loaded byte was supposed to be cheap. Fold only when the base is
       // live past the consumer anyway -- then nothing is extended -- or when
       // the consumer follows within a few instructions, so there is next to
-      // nothing to extend across (a pointer step between them, say).
-      if (!IsSym) {
+      // nothing to extend across (a pointer step between them, say). A
+      // value read again after the loop is read through the base there.
+      if (!IsSym && !Again) {
         const MachineOperand &Base = Load.getOperand(1);
         unsigned Distance = 0;
         for (auto It = std::next(Load.getIterator()); It != MBB.end() && &*It != &User && Distance <= FoldNearRegLoadDistance; ++It)
@@ -674,15 +769,21 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
       if (!CanConstrain)
         continue;
 
+      // The memory the load reads, as operands.
+      auto AddMemory = [&](MachineInstrBuilder &To) {
+        if (StepSize) {
+          To.addReg(Load.getOperand(1).getReg()); // the stepped pointer
+          To.addImm(-int64_t(StepSize));
+          return;
+        }
+        To.add(Load.getOperand(1)); // symbol, or base: index register or frame index
+        if (!IsSym)
+          To.add(Load.getOperand(2)); // offset
+      };
       MachineInstrBuilder MIB = BuildMI(MBB, User, User.getDebugLoc(), MemDesc);
       for (unsigned I = 0; I < NumExplicit; ++I) {
         if (I == Fold->FoldIdx) {
-          if (IsSym) {
-            MIB.add(Load.getOperand(1));
-          } else {
-            MIB.add(Load.getOperand(1)); // base: index register or frame index
-            MIB.add(Load.getOperand(2)); // offset
-          }
+          AddMemory(MIB);
           continue;
         }
         MachineOperand MO = Kept[I];
@@ -699,6 +800,35 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
           MIB.add(MO);
       }
       MIB.setMemRefs(Load.memoperands());
+
+      if (Again) {
+        if (MachineBasicBlock *Later = Again->Later) {
+          Register Reloaded = MRI.createVirtualRegister(MRI.getRegClass(Val));
+          SmallVector<MachineOperand *, 4> LaterUses;
+          for (MachineOperand &MO : MRI.use_nodbg_operands(Val))
+            if (MO.getParent() != &User)
+              LaterUses.push_back(&MO);
+          for (MachineOperand *MO : LaterUses)
+            MO->setReg(Reloaded);
+          const unsigned PlainOpc = StepSize == 1 ? MC6809::Load_i8_Mem : StepSize == 2 ? MC6809::Load_i16_Mem : Load.getOpcode();
+          MachineInstrBuilder Reload = BuildMI(*Later, Later->getFirstNonPHI(), Load.getDebugLoc(), TII.get(PlainOpc), Reloaded);
+          AddMemory(Reload);
+          Reload.setMemRefs(Load.memoperands());
+          LLVM_DEBUG(dbgs() << "Read again after the loop, in " << printMBBReference(*Later) << ": " << *Reload);
+        }
+        // The value's own register is gone; debug uses of it go with it.
+        MRI.markUsesInDebugValueAsUndef(Val);
+        const MachineOperand &Base = Load.getOperand(1);
+        if (Base.isReg() && Base.getReg().isVirtual())
+          MRI.clearKillFlags(Base.getReg());
+        if (StepSize) {
+          // The step goes next to the compare, where the two can be made
+          // one again (`cmpb ,u+`), unless something on the way reads the
+          // stepped pointer.
+          const bool ReadBetween = any_of(make_range(std::next(Load.getIterator()), MIB.getInstr()->getIterator()), [&](const MachineInstr &I) { return I.readsRegister(Base.getReg(), nullptr); });
+          BuildMI(MBB, ReadBetween ? Load.getIterator() : MIB.getInstr()->getIterator(), Load.getDebugLoc(), TII.get(MC6809::LEAPtrAdd_Imm), Base.getReg()).addReg(Load.getOperand(2).getReg()).addImm(StepSize);
+        }
+      }
 
       LLVM_DEBUG(dbgs() << "Folded " << Load << "  into " << User << "  giving " << *MIB);
       SwapReaders();
