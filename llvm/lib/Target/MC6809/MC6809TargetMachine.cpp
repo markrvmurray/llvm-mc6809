@@ -83,6 +83,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809BranchConditionValuesPass(PR);
   initializeMC6809StepAfterAccessPass(PR);
   initializeMC6809CarryMasksPass(PR);
+  initializeMC6809SplitLogicalBranchesPass(PR);
   initializeMC6809NarrowLogicPass(PR);
   initializeMC6809IndexToAccumulatorPass(PR);
   initializeMC6809FinalLoweringPass(PR);
@@ -265,6 +266,11 @@ void MC6809PassConfig::addIRPasses() {
   //     absorb the clobber without the union-claim that broke
   //     non-LTO opt levels.
   //
+  // Before the loop strength reducer chooses how a loop's count is stepped
+  // and tested.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createMC6809SplitLogicalBranchesPass());
+
   // LSR runs at all opt levels.
   TargetPassConfig::addIRPasses();
   // Clean up after LSR in particular.

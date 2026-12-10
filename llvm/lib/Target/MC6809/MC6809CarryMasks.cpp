@@ -96,6 +96,25 @@ struct MC6809CarryMasks : public FunctionPass {
   StringRef getPassName() const override { return "MC6809 Carry Masks"; }
 };
 
+// The split of a branch on several conditions, by itself: run ahead of the
+// loop strength reducer, which chooses how a loop's count is stepped and
+// tested. A test of the count that is one condition of several is tied to
+// the others' block, and the count is tested there as it was before its
+// step, a copy of it kept for the purpose; in a block of its own the test
+// follows the step (`leay -1,y ; beq`). The passes between may join
+// conditions again, so the whole pass still runs last.
+struct MC6809SplitLogicalBranches : public FunctionPass {
+  static char ID;
+
+  MC6809SplitLogicalBranches() : FunctionPass(ID) { initializeMC6809SplitLogicalBranchesPass(*PassRegistry::getPassRegistry()); }
+
+  bool runOnFunction(Function &F) override;
+
+  void getAnalysisUsage(AnalysisUsage &) const override {}
+
+  StringRef getPassName() const override { return "MC6809 Split Logical Branches"; }
+};
+
 } // namespace
 
 // An unsigned compare of a byte, a word or a pointer.
@@ -385,8 +404,19 @@ bool MC6809CarryMasks::runOnFunction(Function &F) {
   return Changed;
 }
 
+bool MC6809SplitLogicalBranches::runOnFunction(Function &F) {
+  if (!EnableCarryMasks || skipFunction(F))
+    return false;
+  return splitLogicalBranches(F);
+}
+
 char MC6809CarryMasks::ID = 0;
+char MC6809SplitLogicalBranches::ID = 0;
 
 INITIALIZE_PASS(MC6809CarryMasks, DEBUG_TYPE, "MC6809: unsigned compares as values, no branch", false, false)
 
+INITIALIZE_PASS(MC6809SplitLogicalBranches, "mc6809-split-logical-branches", "MC6809: a branch on several conditions is a branch on each", false, false)
+
 FunctionPass *llvm::createMC6809CarryMasksPass() { return new MC6809CarryMasks(); }
+
+FunctionPass *llvm::createMC6809SplitLogicalBranchesPass() { return new MC6809SplitLogicalBranches(); }

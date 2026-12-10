@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=mc6809 -O2 -stop-after=mc6809-carry-masks < %s | FileCheck %s --check-prefix=IR
+; RUN: llc -mtriple=mc6809 -O2 -stop-after=mc6809-split-logical-branches < %s | FileCheck %s --check-prefix=IR
 ; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs -asm-verbose=false < %s | FileCheck %s --check-prefix=ASM
 ; RUN: llc -mtriple=mc6809 -mcpu=hd6309 -O2 -verify-machineinstrs -asm-verbose=false < %s | FileCheck %s --check-prefix=H6309
 ;
@@ -23,16 +23,28 @@ target triple = "mc6809-unknown-unknown"
 ; IR-NEXT:  br i1 %cmp5, label %while.end{{.*}}, label %if.end11
 ;
 ; No constant 1 is loaded in the loop and no flag is stored.
+;
+; The split is made ahead of the loop strength reducer, so the test of the
+; count has a block of its own when the reducer places the count's step: the
+; count is stepped and tested by the one instruction. Split afterwards, the
+; step stayed above the other conditions and the count was tested against 1
+; before it, or a copy of it kept to test.
 ; ASM-LABEL: compare:
-; ASM:       .LBB0_5:
+; ASM:       .LBB0_3:
+; ASM-NEXT:  leay -1,y
+; ASM-NEXT:  beq
 ; ASM-NOT:   ldb #1
-; ASM-NOT:   {{st[ab] [0-9],s}}
-; ASM:       bne .LBB0_5
+; ASM-NOT:   {{st[abuxy] [0-9],s}}
+; ASM-NOT:   cmpy
+; ASM:       beq .LBB0_3
 ;
 ; H6309-LABEL: compare:
-; H6309:       .LBB0_5:
+; H6309:       .LBB0_3:
+; H6309-NEXT:  addw #-1
+; H6309-NEXT:  beq
 ; H6309-NOT:   ldb #1
-; H6309:       bne .LBB0_5
+; H6309-NOT:   cmpw
+; H6309:       beq .LBB0_3
 
 define i16 @compare(ptr %s1, ptr %s2, i16 %n) {
 entry:

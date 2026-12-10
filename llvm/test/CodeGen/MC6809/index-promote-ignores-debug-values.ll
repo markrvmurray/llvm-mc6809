@@ -1,14 +1,18 @@
-; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs < %s | FileCheck %s
-; RUN: opt -passes=debugify -S < %s | llc -mtriple=mc6809 -O2 -verify-machineinstrs | FileCheck %s
+; RUN: llc -mtriple=mc6809 -O2 -mc6809-enable-carry-masks=false -verify-machineinstrs < %s | FileCheck %s
+; RUN: opt -passes=debugify -S < %s | llc -mtriple=mc6809 -O2 -mc6809-enable-carry-masks=false -verify-machineinstrs | FileCheck %s
 
 ; The count is stepped in an index register beside the two pointers. With
 ; debug information the code is the same: a debug value of a pointer is not
 ; a use of an index register, and takes no place among those the block has
 ; to share out.
+;
+; The branches on several conditions are left whole (the pass that splits
+; them is off): split, each block has fewer values to place and the count
+; has its register either way.
 
 ; CHECK-LABEL: strncmp:
 ; CHECK-NOT:     __rs
-; CHECK:         ldy 10,s
+; CHECK:         ldy 12,s
 ; CHECK-NOT:     __rs
 ; CHECK:         cmpy #1
 ; CHECK-NOT:     __rs

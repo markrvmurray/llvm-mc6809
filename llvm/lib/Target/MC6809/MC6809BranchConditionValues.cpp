@@ -20,6 +20,11 @@
 // constants are loaded on those ways, where the branch has already gone one
 // way or the other.
 //
+// Not where the block only branches on the condition again: nothing builds
+// a 0/1 value for a branch, and testing the condition a second time costs
+// less than loading a constant on each way in and holding it to be tested
+// (`mbstowcs`: `pwcs == NULL`, tested twice a pass, held B round the loop).
+//
 //===----------------------------------------------------------------------===//
 
 #include "MC6809.h"
@@ -116,7 +121,7 @@ bool MC6809BranchConditionValues::runOnFunction(Function &F) {
           bool Same = all_of(In, [&](auto &E) { return E.second == In.front().second; });
           if (Same) {
             V = ConstantInt::getBool(C->getContext(), In.front().second);
-          } else {
+          } else if (any_of(Uses, [&](Use *O) { auto *OI = dyn_cast<Instruction>(O->getUser()); return OI && OI->getParent() == X && !isa<CondBrInst>(OI) && !isa<PHINode>(OI); })) {
             PHINode *Phi = PHINode::Create(C->getType(), In.size(), C->getName() + ".known");
             Phi->insertBefore(X->begin());
             for (auto &[P, K] : In)

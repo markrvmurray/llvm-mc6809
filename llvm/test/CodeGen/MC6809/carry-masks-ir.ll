@@ -1,4 +1,5 @@
 ; RUN: llc -mtriple=mc6809 -O2 -stop-after=mc6809-carry-masks %s -o - | FileCheck %s
+; RUN: llc -mtriple=mc6809 -O2 -stop-after=mc6809-split-logical-branches %s -o - | FileCheck %s --check-prefix=BR
 ; RUN: llc -mc6809-carry-masks-eq-signed-width=16 -mtriple=mc6809 -O2 -stop-after=mc6809-carry-masks %s -o - | FileCheck %s --check-prefix=W16
 
 ; What MC6809CarryMasks leaves for CodeGenPrepare.
@@ -36,13 +37,15 @@ entry:
 ; Branched on, it is split into a branch on each compare, as the
 ; IRTranslator splits an AND, before CodeGenPrepare makes the select a
 ; diamond. Nothing is frozen: %lt is branched on only where the select read it.
+; The split is first made ahead of the loop strength reducer, by a pass of
+; its own, and is checked there.
 define i1 @rangebranch(ptr %p, ptr %lo, ptr %hi) {
-; CHECK-LABEL: define i1 @rangebranch(
-; CHECK:       entry:
-; CHECK-NOT:     freeze
-; CHECK:         br i1 %ge, label %entry.rhs, label %out
-; CHECK:       entry.rhs:
-; CHECK-NEXT:    br i1 %lt, label %in, label %out
+; BR-LABEL: define i1 @rangebranch(
+; BR:          entry:
+; BR-NOT:     freeze
+; BR:         br i1 %ge, label %entry.rhs, label %out
+; BR:       entry.rhs:
+; BR-NEXT:    br i1 %lt, label %in, label %out
 entry:
   %ge = icmp uge ptr %p, %lo
   %lt = icmp ult ptr %p, %hi
@@ -59,12 +62,12 @@ out:
 ; `a || b`, with a phi in each successor: the one `a` reaches directly
 ; gains the new block with the same value.
 define i8 @eitherphi(i8 %a, i8 %b, i8 %c) {
-; CHECK-LABEL: define i8 @eitherphi(
-; CHECK:         br i1 %x, label %yes, label %entry.rhs
-; CHECK:       entry.rhs:
-; CHECK-NEXT:    br i1 %y, label %yes, label %no
-; CHECK:       yes:
-; CHECK-NEXT:    %r = phi i8 [ 1, %entry ], [ 3, %no ], [ 1, %entry.rhs ]
+; BR-LABEL: define i8 @eitherphi(
+; BR:            br i1 %x, label %yes, label %entry.rhs
+; BR:          entry.rhs:
+; BR-NEXT:       br i1 %y, label %yes, label %no
+; BR:          yes:
+; BR-NEXT:       %r = phi i8 [ 1, %entry ], [ 3, %no ], [ 1, %entry.rhs ]
 entry:
   %x = icmp ult i8 %a, %b
   %y = icmp ult i8 %b, %c

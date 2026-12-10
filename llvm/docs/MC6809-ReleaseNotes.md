@@ -121,6 +121,17 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A loop's count is stepped and tested by one instruction where the loop leaves on several conditions.**
+  `strncmp` leaves its loop when the bytes differ, when one is zero, or when
+  the count runs out.  The three were one branch when the loop strength
+  reducer chose where to step the count, so the step stayed above them all
+  and the count was tested as it had been before the step, a copy kept for
+  the purpose and a pointer spilled to make room.  The branch is now split
+  into a branch on each condition before the reducer runs, and the test of
+  the count follows its step: `leay -1,y ; beq`, and `addw #-1 ; beq` on the
+  6309.  test-setenv is 24% faster at `-Os` and 37% on the 6309, and
+  test-getsubopt 5.9% and 8.6%.  The C library is 99 bytes smaller at `-Os`
+  and 105 at `-Oz`, 8 larger at `-O2` and 99 at `-Og`.
 * **Short of index registers, the least used value gives way, not all of them.**
   A 16-bit value that is only loaded, stored, compared and stepped can live
   in an index register, and is moved there when a loop or a stretch of
