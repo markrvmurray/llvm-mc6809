@@ -36,7 +36,6 @@
 #include "GISel/MC6809Combiner.h"
 #include "MC6809.h"
 #include "MC6809AlignedLocals.h"
-#include "MC6809BundleCC.h"
 #include "MC6809CallFrameHoist.h"
 #include "MC6809CopyOpt.h"
 #include "MC6809DirectPageAlloc.h"
@@ -77,7 +76,6 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
 
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeGlobalISel(PR);
-  initializeMC6809BundleCCPass(PR);
   initializeMC6809CombinerPass(PR);
   initializeMC6809CopyOptPass(PR);
   initializeMC6809DirectPageByteOperandsPass(PR);
