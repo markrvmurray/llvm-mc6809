@@ -1,0 +1,616 @@
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -start-before=greedy -verify-machineinstrs %s -o - | FileCheck %s
+
+# A region split is costed against what is in each register at the time,
+# though the pieces it makes go on to evict what they outweigh. Here the
+# first loop's index is live across the calls that report an error, so it
+# cannot have W for the whole of its life, and it is split. A lighter value
+# was given W first, so W looked taken across the loop, and the split was
+# made for a direct-page register: the index was loaded, stepped and stored
+# on every pass with W idle. The split is now costed again with the lighter
+# value out of the way, and the index has W across the loop.
+#
+# This is the function below as the allocator receives it:
+#
+#   void check(unsigned sa, unsigned da, unsigned n) {
+#     unsigned i = 0, j;
+#     for (j = 0; j < 1024; j++)
+#       if (j < 256 + da) {
+#         if (dest[j] != 0)
+#           print_error("before %u %u %u %u\n", n, sa, da, 256 - j);
+#       } else if (j < 256 + da + n) {
+#         i = j - 256 - da;
+#         if (dest[j] != (src + sa)[i])
+#           print_error("differ %u %u %u %u\n", n, sa, da, i);
+#       } else if (dest[j] != 0) {
+#         print_error("after %u %u %u %u\n", n, sa, da, j - 256 - da - n);
+#       }
+#     for (j = 0; j < 1024; j++)
+#       if (src[i] != backup_src[i])
+#         print_error("modified %u %u %u %u\n", n, sa, da, j);
+#   }
+
+# CHECK-LABEL: check:
+# The first loop: the index is stepped and compared in W.
+# CHECK:       addw #1
+# CHECK:       cmpw #1024
+# CHECK:       cmpw <__rs{{[0-3]}}
+# CHECK:       cmpw <__rs{{[0-3]}}
+# The second loop.
+# CHECK:       addw #1
+# CHECK:       cmpw #1024
+
+--- |
+  ; ModuleID = 'check.ll'
+  source_filename = "check.c"
+  target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
+  target triple = "mc6809"
+  
+  @dest = external local_unnamed_addr global [0 x i8], align 1
+  @.str = private unnamed_addr constant [20 x i8] c"before %u %u %u %u\0A\00", align 1
+  @src = external local_unnamed_addr global [0 x i8], align 1
+  @.str.1 = private unnamed_addr constant [20 x i8] c"differ %u %u %u %u\0A\00", align 1
+  @.str.2 = private unnamed_addr constant [19 x i8] c"after %u %u %u %u\0A\00", align 1
+  @backup_src = external local_unnamed_addr global [0 x i8], align 1
+  @.str.3 = private unnamed_addr constant [22 x i8] c"modified %u %u %u %u\0A\00", align 1
+  
+  ; Function Attrs: nounwind
+  define dso_local void @check(i16 noundef %sa, i16 noundef %da, i16 noundef %n) local_unnamed_addr #0 {
+  entry:
+    %add = add i16 %da, 256
+    %add6 = add i16 %add, %n
+    %0 = add i16 %da, %n
+    %1 = add i16 %sa, -256
+    %2 = sub i16 %1, %da
+    %scevgep1 = getelementptr i8, ptr @src, i16 %2
+    br label %for.body
+  
+  for.cond32.preheader:                             ; preds = %for.inc
+    %arrayidx36 = getelementptr inbounds nuw i8, ptr @src, i16 %i.1
+    %arrayidx38 = getelementptr inbounds nuw i8, ptr @backup_src, i16 %i.1
+    br label %for.body35
+  
+  for.body:                                         ; preds = %for.inc, %entry
+    %lsr.iv4 = phi i16 [ %lsr.iv.next, %for.inc ], [ 256, %entry ]
+    %lsr.iv2 = phi ptr [ %scevgep3, %for.inc ], [ %scevgep1, %entry ]
+    %lsr.iv = phi ptr [ %scevgep, %for.inc ], [ @dest, %entry ]
+    %j.079 = phi i16 [ %inc, %for.inc ], [ 0, %entry ]
+    %i.078 = phi i16 [ %i.1, %for.inc ], [ 0, %entry ]
+    %cmp1 = icmp ult i16 %j.079, %add
+    br i1 %cmp1, label %if.then, label %if.else
+  
+  if.then:                                          ; preds = %for.body
+    %3 = load i8, ptr %lsr.iv, align 1, !tbaa !8
+    %cmp2.not = icmp eq i8 %3, 0
+    br i1 %cmp2.not, label %for.inc, label %if.then4
+  
+  if.then4:                                         ; preds = %if.then
+    tail call void (ptr, ...) @print_error(ptr noundef nonnull @.str, i16 noundef %n, i16 noundef %sa, i16 noundef %da, i16 noundef %lsr.iv4) #2
+    br label %for.inc
+  
+  if.else:                                          ; preds = %for.body
+    %cmp7 = icmp ult i16 %j.079, %add6
+    br i1 %cmp7, label %if.then9, label %if.else20
+  
+  if.then9:                                         ; preds = %if.else
+    %reass.sub5 = sub i16 %j.079, %da
+    %4 = add i16 %reass.sub5, -256
+    %5 = load i8, ptr %lsr.iv, align 1, !tbaa !8
+    %6 = load i8, ptr %lsr.iv2, align 1, !tbaa !8
+    %cmp16.not = icmp eq i8 %5, %6
+    br i1 %cmp16.not, label %for.inc, label %if.then18
+  
+  if.then18:                                        ; preds = %if.then9
+    tail call void (ptr, ...) @print_error(ptr noundef nonnull @.str.1, i16 noundef %n, i16 noundef %sa, i16 noundef %da, i16 noundef %4) #2
+    br label %for.inc
+  
+  if.else20:                                        ; preds = %if.else
+    %7 = load i8, ptr %lsr.iv, align 1, !tbaa !8
+    %cmp23.not = icmp eq i8 %7, 0
+    br i1 %cmp23.not, label %for.inc, label %if.then25
+  
+  if.then25:                                        ; preds = %if.else20
+    %reass.sub = sub i16 %j.079, %0
+    %8 = add i16 %reass.sub, -256
+    tail call void (ptr, ...) @print_error(ptr noundef nonnull @.str.2, i16 noundef %n, i16 noundef %sa, i16 noundef %da, i16 noundef %8) #2
+    br label %for.inc
+  
+  for.inc:                                          ; preds = %if.then9, %if.then25, %if.else20, %if.then18, %if.then4, %if.then
+    %i.1 = phi i16 [ %i.078, %if.then4 ], [ %i.078, %if.then ], [ %4, %if.then18 ], [ %i.078, %if.else20 ], [ %i.078, %if.then25 ], [ %4, %if.then9 ]
+    %inc = add nuw nsw i16 %j.079, 1
+    %scevgep = getelementptr i8, ptr %lsr.iv, i16 1
+    %scevgep3 = getelementptr i8, ptr %lsr.iv2, i16 1
+    %lsr.iv.next = add nsw i16 %lsr.iv4, -1
+    %exitcond.not = icmp eq i16 %inc, 1024
+    br i1 %exitcond.not, label %for.cond32.preheader, label %for.body, !llvm.loop !9
+  
+  for.body35:                                       ; preds = %for.inc44, %for.cond32.preheader
+    %j.180 = phi i16 [ 0, %for.cond32.preheader ], [ %inc45, %for.inc44 ]
+    %9 = load i8, ptr %arrayidx36, align 1, !tbaa !8
+    %10 = load i8, ptr %arrayidx38, align 1, !tbaa !8
+    %cmp40.not = icmp eq i8 %9, %10
+    br i1 %cmp40.not, label %for.inc44, label %if.then42
+  
+  if.then42:                                        ; preds = %for.body35
+    tail call void (ptr, ...) @print_error(ptr noundef nonnull @.str.3, i16 noundef %n, i16 noundef %sa, i16 noundef %da, i16 noundef %j.180) #2
+    br label %for.inc44
+  
+  for.inc44:                                        ; preds = %if.then42, %for.body35
+    %inc45 = add nuw nsw i16 %j.180, 1
+    %exitcond82.not = icmp eq i16 %inc45, 1024
+    br i1 %exitcond82.not, label %for.end46, label %for.body35, !llvm.loop !11
+  
+  for.end46:                                        ; preds = %for.inc44
+    ret void
+  }
+  
+  declare void @print_error(ptr noundef, ...) local_unnamed_addr #1
+  
+  attributes #0 = { nounwind "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="hd6309" }
+  attributes #1 = { "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="hd6309" }
+  attributes #2 = { nounwind }
+  
+  !llvm.module.flags = !{!0, !1}
+  !llvm.errno.tbaa = !{!3}
+  
+  !0 = !{i32 8, !"PIC Level", i32 2}
+  !1 = !{i32 7, !"PIE Level", i32 2}
+  !3 = !{!4, !5, i64 0}
+  !4 = !{!"__libc_errno", !5, i64 0}
+  !5 = !{!"int", !6, i64 0}
+  !6 = !{!"omnipotent char", !7, i64 0}
+  !7 = !{!"Simple C/C++ TBAA"}
+  !8 = !{!6, !6, i64 0}
+  !9 = distinct !{!9, !10}
+  !10 = !{!"llvm.loop.mustprogress"}
+  !11 = distinct !{!11, !10}
+...
+---
+name:            check
+alignment:       1
+exposesReturnsTwice: false
+legalized:       true
+regBankSelected: true
+selected:        true
+failedISel:      false
+tracksRegLiveness: true
+hasWinCFI:       false
+noPhis:          true
+isSSA:           false
+noVRegs:         false
+hasFakeUses:     false
+callsEHReturn:   false
+callsUnwindInit: false
+hasEHContTarget: false
+hasEHScopes:     false
+hasEHFunclets:   false
+isOutlined:      false
+debugInstrRef:   false
+failsVerification: false
+tracksDebugUserValues: false
+registers:
+  - { id: 0, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 1, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 2, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 3, class: index, preferred-register: '', flags: [  ] }
+  - { id: 4, class: index, preferred-register: '', flags: [  ] }
+  - { id: 5, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 6, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 7, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 8, class: _, preferred-register: '', flags: [  ] }
+  - { id: 9, class: _, preferred-register: '', flags: [  ] }
+  - { id: 10, class: _, preferred-register: '', flags: [  ] }
+  - { id: 11, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 12, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 13, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 14, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 15, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 16, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 17, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 18, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 19, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 20, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 21, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 22, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 23, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 24, class: _, preferred-register: '', flags: [  ] }
+  - { id: 25, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 26, class: index, preferred-register: '', flags: [  ] }
+  - { id: 27, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 28, class: _, preferred-register: '', flags: [  ] }
+  - { id: 29, class: _, preferred-register: '', flags: [  ] }
+  - { id: 30, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 31, class: index, preferred-register: '', flags: [  ] }
+  - { id: 32, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 33, class: index, preferred-register: '', flags: [  ] }
+  - { id: 34, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 35, class: index, preferred-register: '', flags: [  ] }
+  - { id: 36, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 37, class: index, preferred-register: '', flags: [  ] }
+  - { id: 38, class: _, preferred-register: '', flags: [  ] }
+  - { id: 39, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 40, class: acc8_cmp, preferred-register: '', flags: [  ] }
+  - { id: 41, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 42, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 43, class: index, preferred-register: '', flags: [  ] }
+  - { id: 44, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 45, class: _, preferred-register: '', flags: [  ] }
+  - { id: 46, class: _, preferred-register: '', flags: [  ] }
+  - { id: 47, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 48, class: index, preferred-register: '', flags: [  ] }
+  - { id: 49, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 50, class: index, preferred-register: '', flags: [  ] }
+  - { id: 51, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 52, class: index, preferred-register: '', flags: [  ] }
+  - { id: 53, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 54, class: index, preferred-register: '', flags: [  ] }
+  - { id: 55, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 56, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 57, class: index, preferred-register: '', flags: [  ] }
+  - { id: 58, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 59, class: _, preferred-register: '', flags: [  ] }
+  - { id: 60, class: _, preferred-register: '', flags: [  ] }
+  - { id: 61, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 62, class: index, preferred-register: '', flags: [  ] }
+  - { id: 63, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 64, class: index, preferred-register: '', flags: [  ] }
+  - { id: 65, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 66, class: index, preferred-register: '', flags: [  ] }
+  - { id: 67, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 68, class: index, preferred-register: '', flags: [  ] }
+  - { id: 69, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 70, class: _, preferred-register: '', flags: [  ] }
+  - { id: 71, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 72, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 73, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 74, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 75, class: _, preferred-register: '', flags: [  ] }
+  - { id: 76, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 77, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 78, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 79, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 80, class: index, preferred-register: '', flags: [  ] }
+  - { id: 81, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 82, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 83, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 84, class: acc8_cmp, preferred-register: '', flags: [  ] }
+  - { id: 85, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 86, class: index, preferred-register: '', flags: [  ] }
+  - { id: 87, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 88, class: _, preferred-register: '', flags: [  ] }
+  - { id: 89, class: _, preferred-register: '', flags: [  ] }
+  - { id: 90, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 91, class: index, preferred-register: '', flags: [  ] }
+  - { id: 92, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 93, class: index, preferred-register: '', flags: [  ] }
+  - { id: 94, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 95, class: index, preferred-register: '', flags: [  ] }
+  - { id: 96, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 97, class: index, preferred-register: '', flags: [  ] }
+  - { id: 98, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 99, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 100, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 101, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 102, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 103, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 104, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 105, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 106, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 107, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 108, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 109, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 110, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 111, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 112, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 113, class: _, preferred-register: '', flags: [  ] }
+  - { id: 114, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 115, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 116, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 117, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 118, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 119, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 120, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 121, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 122, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 123, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 124, class: acc8, preferred-register: '', flags: [  ] }
+  - { id: 125, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 126, class: _, preferred-register: '', flags: [  ] }
+  - { id: 127, class: _, preferred-register: '', flags: [  ] }
+  - { id: 128, class: _, preferred-register: '', flags: [  ] }
+  - { id: 129, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 130, class: _, preferred-register: '', flags: [  ] }
+  - { id: 131, class: _, preferred-register: '', flags: [  ] }
+  - { id: 132, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 133, class: _, preferred-register: '', flags: [  ] }
+  - { id: 134, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 135, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 136, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 137, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 138, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 139, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 140, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 141, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 142, class: _, preferred-register: '', flags: [  ] }
+  - { id: 143, class: _, preferred-register: '', flags: [  ] }
+  - { id: 144, class: _, preferred-register: '', flags: [  ] }
+  - { id: 145, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 146, class: _, preferred-register: '', flags: [  ] }
+  - { id: 147, class: _, preferred-register: '', flags: [  ] }
+  - { id: 148, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 149, class: _, preferred-register: '', flags: [  ] }
+  - { id: 150, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 151, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 152, class: _, preferred-register: '', flags: [  ] }
+  - { id: 153, class: _, preferred-register: '', flags: [  ] }
+  - { id: 154, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 155, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 156, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 157, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 158, class: _, preferred-register: '', flags: [  ] }
+  - { id: 159, class: _, preferred-register: '', flags: [  ] }
+  - { id: 160, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 161, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 162, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 163, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 164, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 165, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 166, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 167, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 168, class: _, preferred-register: '', flags: [  ] }
+  - { id: 169, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 170, class: _, preferred-register: '', flags: [  ] }
+  - { id: 171, class: _, preferred-register: '', flags: [  ] }
+  - { id: 172, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 173, class: _, preferred-register: '', flags: [  ] }
+  - { id: 174, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 175, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 176, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 177, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 178, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 179, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 180, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 181, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 182, class: _, preferred-register: '', flags: [  ] }
+  - { id: 183, class: _, preferred-register: '', flags: [  ] }
+  - { id: 184, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 185, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 186, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 187, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 188, class: acc8_ab_sp, preferred-register: '', flags: [  ] }
+  - { id: 189, class: phantom_carry, preferred-register: '', flags: [  ] }
+  - { id: 190, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 191, class: acc8_ab, preferred-register: '', flags: [  ] }
+  - { id: 192, class: _, preferred-register: '', flags: [  ] }
+  - { id: 193, class: acc8_ab_sp, preferred-register: '', flags: [  ] }
+  - { id: 194, class: _, preferred-register: '', flags: [  ] }
+  - { id: 195, class: _, preferred-register: '', flags: [  ] }
+  - { id: 196, class: acc8_ab_sp, preferred-register: '', flags: [  ] }
+  - { id: 197, class: _, preferred-register: '', flags: [  ] }
+  - { id: 198, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 199, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 200, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 201, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 202, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 203, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 204, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 205, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 206, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 207, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 208, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 209, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 210, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 211, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 212, class: accum, preferred-register: '', flags: [  ] }
+  - { id: 213, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 214, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 215, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 216, class: index16, preferred-register: '', flags: [  ] }
+  - { id: 217, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 218, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 219, class: acc16, preferred-register: '', flags: [  ] }
+  - { id: 220, class: acc16, preferred-register: '', flags: [  ] }
+liveins:         []
+frameInfo:
+  isFrameAddressTaken: false
+  isReturnAddressTaken: false
+  hasStackMap:     false
+  hasPatchPoint:   false
+  stackSize:       0
+  offsetAdjustment: 0
+  maxAlignment:    1
+  adjustsStack:    true
+  hasCalls:        true
+  framePointerPolicy: none
+  stackProtector:  ''
+  functionContext: ''
+  maxCallFrameSize: 4294967295
+  cvBytesOfCalleeSavedRegisters: 0
+  hasOpaqueSPAdjustment: false
+  hasVAStart:      false
+  hasMustTailInVarArgFunc: false
+  hasTailCall:     false
+  isCalleeSavedInfoValid: false
+  localFrameSize:  0
+fixedStack:
+  - { id: 0, type: default, offset: 2, size: 2, alignment: 1, stack-id: default, 
+      isImmutable: true, isAliased: false, callee-saved-register: '', callee-saved-restored: true, 
+      debug-info-variable: '', debug-info-expression: '', debug-info-location: '' }
+  - { id: 1, type: default, offset: 0, size: 2, alignment: 1, stack-id: default, 
+      isImmutable: true, isAliased: false, callee-saved-register: '', callee-saved-restored: true, 
+      debug-info-variable: '', debug-info-expression: '', debug-info-location: '' }
+stack:           []
+entry_values:    []
+callSites:       []
+debugValueSubstitutions: []
+constants:       []
+machineFunctionInfo: {}
+body:             |
+  bb.0.entry:
+    successors: %bb.2(0x80000000)
+    liveins: $ix
+  
+    %0:index16 = COPY $ix
+    %1:acc16 = Load_i16_Mem %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.1, align 1)
+    %2:acc16 = Load_i16_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.0, align 1)
+    %178:acc8_ab = EXTRACT_LO_i16 %1, implicit-def dead $nz, implicit-def dead $v
+    %188:acc8_ab_sp = Load_i8_Imm 1, implicit-def dead $nz, implicit-def dead $v
+    %188:acc8_ab_sp = Add_i8_Mem %188, %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    %6:acc16 = MERGE_LOHI_i16 %178, %188, implicit-def dead $nz, implicit-def dead $v
+    %186:acc8_ab = COPY %178
+    %186:acc8_ab = AddSetCarry_i8_Mem %186, %fixed-stack.0, 1, implicit-def dead $nz, implicit-def dead $v, implicit-def $c, implicit-def %187
+    %188:acc8_ab_sp = AddSetCarryUse_i8_Mem %188, %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c, implicit $c, implicit-def dead %189, implicit %187
+    %7:acc16 = MERGE_LOHI_i16 %186, %188, implicit-def dead $nz, implicit-def dead $v
+    %180:acc8_ab = EXTRACT_HI_i16 %1, implicit-def dead $nz, implicit-def dead $v
+    %178:acc8_ab = AddSetCarry_i8_Mem %178, %fixed-stack.0, 1, implicit-def dead $nz, implicit-def dead $v, implicit-def $c, implicit-def %179
+    %180:acc8_ab = AddSetCarryUse_i8_Mem %180, %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c, implicit $c, implicit-def dead %181, implicit %179
+    %198:acc16 = COPY %0
+    %162:acc8_ab = EXTRACT_LO_i16 %198, implicit-def dead $nz, implicit-def dead $v
+    %164:acc8_ab = EXTRACT_HI_i16 %198, implicit-def dead $nz, implicit-def dead $v
+    %164:acc8_ab = Add_i8_Imm %164, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    %162:acc8_ab = SubSetCarry_i8_Mem %162, %fixed-stack.1, 1, implicit-def dead $nz, implicit-def dead $v, implicit-def $c, implicit-def %163
+    %164:acc8_ab = SubSetCarryUse_i8_Mem %164, %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c, implicit $c, implicit-def dead %165, implicit %163
+    %11:acc16 = MERGE_LOHI_i16 %162, %164, implicit-def dead $nz, implicit-def dead $v
+    %215:index16 = Load_iPtr_Imm @src, implicit-def dead $nz, implicit-def dead $v
+    %215:index16 = LEAPtrAdd_Reg16 %215, %11
+    %217:acc16 = Load_i16_Imm 0, implicit-def dead $nz, implicit-def dead $v
+    %216:index16 = Load_iPtr_Imm @dest, implicit-def dead $nz, implicit-def dead $v
+    %214:acc16 = Load_i16_Imm 256, implicit-def dead $nz, implicit-def dead $v
+    %208:index16 = Load_iPtr_Imm @.str, implicit-def dead $nz, implicit-def dead $v
+    %209:index16 = Load_iPtr_Imm @.str.1, implicit-def dead $nz, implicit-def dead $v
+    %210:index16 = Load_iPtr_Imm @.str.2, implicit-def dead $nz, implicit-def dead $v
+    %219:acc16 = Load_i16_ImmKeepCC 0
+    LongBranchRelative %bb.2
+  
+  bb.1.for.cond32.preheader:
+    successors: %bb.11(0x80000000)
+  
+    %79:index16 = Load_iPtr_Imm @src, implicit-def dead $nz, implicit-def dead $v
+    %79:index16 = nuw nusw inbounds LEAPtrAdd_Reg16 %79, %219
+    %81:index16 = Load_iPtr_Imm @backup_src, implicit-def dead $nz, implicit-def dead $v
+    %81:index16 = nuw nusw inbounds LEAPtrAdd_Reg16 %81, %219
+    %220:acc16 = Load_i16_Imm 0, implicit-def dead $nz, implicit-def dead $v
+    %204:index16 = Load_iPtr_Imm @.str.3, implicit-def dead $nz, implicit-def dead $v
+    LongBranchRelative %bb.11
+  
+  bb.2.for.body:
+    successors: %bb.3(0x40000000), %bb.5(0x40000000)
+  
+    CompareBranch_i16_Reg 5, %217, %6, %bb.3, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.5
+  
+  bb.3.if.then:
+    successors: %bb.10(0x64000000), %bb.4(0x1c000000)
+  
+    %55:acc8 = Load_i8_Mem %216, 0, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.lsr.iv, !tbaa !8)
+    TestBranch_i8_Reg 7, %55, %bb.10, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.4
+  
+  bb.4.if.then4:
+    successors: %bb.10(0x80000000)
+  
+    ADJCALLSTACKDOWN 10, 0, implicit-def $ss, implicit $ss
+    Store_iPtr_Mem %208, $ss, 0, implicit-def dead $nz, implicit-def dead $v :: (store (p0) into stack, align 1)
+    Store_i16_Mem %2, $ss, i16 2, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 2, align 1)
+    Store_iPtr_Mem %0, $ss, i16 4, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 4, align 1)
+    Store_i16_Mem %1, $ss, i16 6, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 6, align 1)
+    Store_i16_Mem %214, $ss, i16 8, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 8, align 1)
+    LongBranchSubroutine @print_error, mc6809_csr
+    ADJCALLSTACKUP 10, 0, implicit-def $ss, implicit $ss
+    LongBranchRelative %bb.10
+  
+  bb.5.if.else:
+    successors: %bb.6(0x40000000), %bb.8(0x40000000)
+  
+    CompareBranch_i16_Reg 5, %217, %7, %bb.6, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.8
+  
+  bb.6.if.then9:
+    successors: %bb.10(0x64000000), %bb.7(0x1c000000)
+  
+    %138:acc8_ab = EXTRACT_LO_i16 %217, implicit-def dead $nz, implicit-def dead $v
+    %132:acc8_ab = EXTRACT_HI_i16 %217, implicit-def dead $nz, implicit-def dead $v
+    %138:acc8_ab = SubSetCarry_i8_Mem %138, %fixed-stack.1, 1, implicit-def dead $nz, implicit-def dead $v, implicit-def $c, implicit-def %139
+    %132:acc8_ab = SubSetCarryUse_i8_Mem %132, %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c, implicit $c, implicit-def dead %141, implicit %139
+    %132:acc8_ab = Add_i8_Imm %132, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    %219:acc16 = MERGE_LOHI_i16 %138, %132, implicit-def dead $nz, implicit-def dead $v
+    %40:acc8_cmp = Load_i8_Mem %216, 0, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.lsr.iv, !tbaa !8)
+    CompareBranch_i8_Mem 7, %40, %215, 0, %bb.10, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.7
+  
+  bb.7.if.then18:
+    successors: %bb.10(0x80000000)
+  
+    ADJCALLSTACKDOWN 10, 0, implicit-def $ss, implicit $ss
+    Store_iPtr_Mem %209, $ss, 0, implicit-def dead $nz, implicit-def dead $v :: (store (p0) into stack, align 1)
+    Store_i16_Mem %2, $ss, i16 2, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 2, align 1)
+    Store_iPtr_Mem %0, $ss, i16 4, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 4, align 1)
+    Store_i16_Mem %1, $ss, i16 6, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 6, align 1)
+    Store_i16_Mem %219, $ss, i16 8, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 8, align 1)
+    LongBranchSubroutine @print_error, mc6809_csr
+    ADJCALLSTACKUP 10, 0, implicit-def $ss, implicit $ss
+    LongBranchRelative %bb.10
+  
+  bb.8.if.else20:
+    successors: %bb.10(0x64000000), %bb.9(0x1c000000)
+  
+    %21:acc8 = Load_i8_Mem %216, 0, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.lsr.iv, !tbaa !8)
+    TestBranch_i8_Reg 7, %21, %bb.10, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.9
+  
+  bb.9.if.then25:
+    successors: %bb.10(0x80000000)
+  
+    %154:acc8_ab = EXTRACT_LO_i16 %217, implicit-def dead $nz, implicit-def dead $v
+    %148:acc8_ab = EXTRACT_HI_i16 %217, implicit-def dead $nz, implicit-def dead $v
+    %154:acc8_ab = SubSetCarry_i8_Reg %154, %178, implicit-def dead $nz, implicit-def dead $v, implicit-def $c, implicit-def %155
+    %148:acc8_ab = SubSetCarryUse_i8_Reg %148, %180, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c, implicit $c, implicit-def dead %157, implicit %155
+    %148:acc8_ab = Add_i8_Imm %148, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    %25:acc16 = MERGE_LOHI_i16 %154, %148, implicit-def dead $nz, implicit-def dead $v
+    ADJCALLSTACKDOWN 10, 0, implicit-def $ss, implicit $ss
+    Store_iPtr_Mem %210, $ss, 0, implicit-def dead $nz, implicit-def dead $v :: (store (p0) into stack, align 1)
+    Store_i16_Mem %2, $ss, i16 2, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 2, align 1)
+    Store_iPtr_Mem %0, $ss, i16 4, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 4, align 1)
+    Store_i16_Mem %1, $ss, i16 6, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 6, align 1)
+    Store_i16_Mem %25, $ss, i16 8, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 8, align 1)
+    LongBranchSubroutine @print_error, mc6809_csr
+    ADJCALLSTACKUP 10, 0, implicit-def $ss, implicit $ss
+  
+  bb.10.for.inc:
+    successors: %bb.1(0x04000000), %bb.2(0x7c000000)
+  
+    %217:acc16 = Add_i16_Imm %217, 1, implicit-def $nz, implicit-def $v, implicit-def $c
+    %216:index16 = LEAPtrAdd_Imm %216, 1
+    %215:index16 = LEAPtrAdd_Imm %215, 1
+    %214:acc16 = Add_i16_Imm %214, -1, implicit-def $nz, implicit-def $v, implicit-def $c
+    CompareBranch_i16_Imm 7, %217, 1024, %bb.1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.2
+  
+  bb.11.for.body35:
+    successors: %bb.13(0x64000000), %bb.12(0x1c000000)
+  
+    %84:acc8_cmp = Load_i8_Mem %81, 0, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.arrayidx38, !tbaa !8)
+    CompareBranch_i8_Mem 7, %84, %79, 0, %bb.13, implicit-def $nz, implicit-def $v, implicit-def $c :: (load (s8) from %ir.arrayidx36, !tbaa !8)
+    LongBranchRelative %bb.12
+  
+  bb.12.if.then42:
+    successors: %bb.13(0x80000000)
+  
+    ADJCALLSTACKDOWN 10, 0, implicit-def $ss, implicit $ss
+    Store_iPtr_Mem %204, $ss, 0, implicit-def dead $nz, implicit-def dead $v :: (store (p0) into stack, align 1)
+    Store_i16_Mem %2, $ss, i16 2, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 2, align 1)
+    Store_iPtr_Mem %0, $ss, i16 4, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 4, align 1)
+    Store_i16_Mem %1, $ss, i16 6, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 6, align 1)
+    Store_i16_Mem %220, $ss, i16 8, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into stack + 8, align 1)
+    LongBranchSubroutine @print_error, mc6809_csr
+    ADJCALLSTACKUP 10, 0, implicit-def $ss, implicit $ss
+  
+  bb.13.for.inc44:
+    successors: %bb.14(0x04000000), %bb.11(0x7c000000)
+  
+    %220:acc16 = Add_i16_Imm %220, 1, implicit-def $nz, implicit-def $v, implicit-def $c
+    CompareBranch_i16_Imm 7, %220, 1024, %bb.14, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.11
+  
+  bb.14.for.end46:
+    RTSr
+...

@@ -20,6 +20,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/IndexedMap.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
@@ -1319,11 +1320,84 @@ MCRegister RAGreedy::tryRegionSplit(const LiveInterval &VirtReg,
   return doRegionSplit(VirtReg, BestCand, HasCompact, NewVRegs);
 }
 
-unsigned RAGreedy::calculateRegionSplitCostAroundReg(MCRegister PhysReg,
-                                                     AllocationOrder &Order,
-                                                     BlockFrequency &BestCost,
-                                                     unsigned &NumCands,
-                                                     unsigned &BestCand) {
+// The intervals in PhysReg that a region split of VirtReg may be costed
+// without. A piece of VirtReg evicts what it outweighs, so such an interval
+// does not keep the piece out of the register; but the interval then needs
+// a register itself, and one that has no other without a per-use cost to go
+// to (a byte in an accumulator the instructions need it in, say) is left
+// where it is.
+void RAGreedy::lighterInterference(
+    const LiveInterval &VirtReg, MCRegister PhysReg,
+    SmallVectorImpl<const LiveInterval *> &Lighter) {
+  for (MCRegUnit Unit : TRI->regunits(PhysReg)) {
+    LiveIntervalUnion::Query &Q = Matrix->query(VirtReg, Unit);
+    for (const LiveInterval *Intf : Q.interferingVRegs()) {
+      if (!Intf->isSpillable() || ExtraInfo->getStage(*Intf) == RS_Done ||
+          !(Intf->weight() < VirtReg.weight()) || is_contained(Lighter, Intf))
+        continue;
+      if (none_of(RegClassInfo.getOrder(MRI->getRegClass(Intf->reg())),
+                  [&](MCPhysReg R) {
+                    return !RegCosts[R] && !TRI->regsOverlap(R, PhysReg);
+                  }))
+        continue;
+      Lighter.push_back(Intf);
+    }
+  }
+}
+
+void RAGreedy::setAside(ArrayRef<const LiveInterval *> Intervals,
+                        SmallVectorImpl<MCRegister> &Regs) {
+  for (const LiveInterval *LI : Intervals) {
+    Regs.push_back(VRM->getPhys(LI->reg()));
+    Matrix->unassign(*LI);
+  }
+}
+
+void RAGreedy::putBack(ArrayRef<const LiveInterval *> Intervals,
+                       ArrayRef<MCRegister> Regs) {
+  for (unsigned I = 0, E = Intervals.size(); I != E; ++I) {
+    const LiveInterval &LI = *Intervals[I];
+    // A split deletes definitions it has made dead. One that leaves an
+    // interval set aside with no definition and no use leaves nothing to
+    // put back: an interval in a register is erased at that point, and one
+    // in the queue when it comes out of it.
+    if (LI.empty() && MRI->reg_nodbg_empty(LI.reg())) {
+      aboutToRemoveInterval(LI);
+      LIS->removeInterval(LI.reg());
+      continue;
+    }
+    Matrix->assign(LI, Regs[I]);
+  }
+}
+
+// In a register with a per-use cost every read and write of the value is a
+// memory access more. A split's cost counts the copies at the region's
+// edges; this is the same for the uses inside it.
+BlockFrequency RAGreedy::costlyRegUseCost(const LiveInterval &VirtReg,
+                                          const GlobalSplitCandidate &Cand) {
+  unsigned EdgeWeight = TRI->getCostlyRegEdgeWeight(*MF);
+  assert(EdgeWeight && "The target does not weigh the uses");
+  uint64_t Cost = 0;
+  SmallPtrSet<const MachineInstr *, 8> Visited;
+  for (const MachineInstr &MI : MRI->reg_nodbg_instructions(VirtReg.reg())) {
+    if (MI.isMetaInstruction() || !Visited.insert(&MI).second)
+      continue;
+    unsigned Number = MI.getParent()->getNumber();
+    if (!Cand.LiveBundles[Bundles->getBundle(Number, false)] &&
+        !Cand.LiveBundles[Bundles->getBundle(Number, true)])
+      continue;
+    auto [Reads, Writes] = MI.readsWritesVirtualRegister(VirtReg.reg());
+    Cost = SaturatingAdd(
+        Cost, uint64_t(Reads + Writes) *
+                  SpillPlacer->getBlockFrequency(Number).getFrequency());
+  }
+  return BlockFrequency(Cost / EdgeWeight);
+}
+
+unsigned RAGreedy::calculateRegionSplitCostAroundReg(
+    const LiveInterval &VirtReg, MCRegister PhysReg, AllocationOrder &Order,
+    BlockFrequency &BestCost, unsigned &NumCands, unsigned &BestCand,
+    bool LookThrough) {
   // Discard bad candidates before we run out of interference cache cursors.
   // This will only affect register classes with a lot of registers (>32).
   if (NumCands == IntfCache.getMaxCursors()) {
@@ -1347,7 +1421,27 @@ unsigned RAGreedy::calculateRegionSplitCostAroundReg(MCRegister PhysReg,
   if (GlobalCand.size() <= NumCands)
     GlobalCand.resize(NumCands+1);
   GlobalSplitCandidate &Cand = GlobalCand[NumCands];
+
+  // Cost the register as it will be once the pieces have evicted what they
+  // outweigh.
+  SmallVector<const LiveInterval *, 4> Lighter;
+  SmallVector<MCRegister, 4> LighterRegs;
+  if (LookThrough) {
+    lighterInterference(VirtReg, PhysReg, Lighter);
+    if (Lighter.empty())
+      return BestCand;
+    LLVM_DEBUG({
+      dbgs() << "Costing " << printReg(PhysReg, TRI) << " without";
+      for (const LiveInterval *Intf : Lighter)
+        dbgs() << ' ' << printReg(Intf->reg());
+      dbgs() << '\n';
+    });
+  }
+  setAside(Lighter, LighterRegs);
+  llvm::scope_exit PutBack([&]() { putBack(Lighter, LighterRegs); });
+
   Cand.reset(IntfCache, PhysReg);
+  Cand.LookedThrough.assign(Lighter.begin(), Lighter.end());
 
   SpillPlacer->prepare(Cand.LiveBundles);
   BlockFrequency Cost;
@@ -1382,6 +1476,9 @@ unsigned RAGreedy::calculateRegionSplitCostAroundReg(MCRegister PhysReg,
   }
 
   Cost += calcGlobalSplitCost(Cand, Order);
+  // What is evicted may find no register but one with a per-use cost.
+  for (const LiveInterval *Intf : Lighter)
+    Cost += costlyRegUseCost(*Intf, Cand);
   LLVM_DEBUG({
     dbgs() << ", total = " << printBlockFreq(*MBFI, Cost) << " with bundles";
     for (int I : Cand.LiveBundles.set_bits())
@@ -1408,8 +1505,29 @@ unsigned RAGreedy::calculateRegionSplitCost(const LiveInterval &VirtReg,
     if (IgnoreCSR && EvictAdvisor->getUnusedCalleeSavedReg(VirtReg, PhysReg))
       continue;
 
-    calculateRegionSplitCostAroundReg(PhysReg, Order, BestCost, NumCands,
-                                      BestCand);
+    calculateRegionSplitCostAroundReg(VirtReg, PhysReg, Order, BestCost,
+                                      NumCands, BestCand);
+  }
+
+  // The costs above take what is in each register as fixed, though the
+  // pieces a split makes go on to evict what they outweigh. So a lighter
+  // value in a register without a per-use cost leaves a heavier one to a
+  // register with one, or to no split at all, and nothing reconsiders it.
+  // When that is the outcome, cost the registers without a per-use cost
+  // again with the lighter values out of the way. Against a split for a
+  // register with a per-use cost the uses count on both sides: the value's
+  // own there, those of the values it evicts here.
+  if (!TRI->getCostlyRegEdgeWeight(*MF) ||
+      (BestCand != NoCand && !RegCosts[GlobalCand[BestCand].PhysReg.id()]))
+    return BestCand;
+  if (BestCand != NoCand)
+    BestCost += costlyRegUseCost(VirtReg, GlobalCand[BestCand]);
+  for (MCRegister PhysReg : Order) {
+    if (RegCosts[PhysReg.id()] ||
+        (IgnoreCSR && EvictAdvisor->getUnusedCalleeSavedReg(VirtReg, PhysReg)))
+      continue;
+    calculateRegionSplitCostAroundReg(VirtReg, PhysReg, Order, BestCost,
+                                      NumCands, BestCand, true /*LookThrough*/);
   }
 
   return BestCand;
@@ -1451,7 +1569,20 @@ MCRegister RAGreedy::doRegionSplit(const LiveInterval &VirtReg,
     }
   }
 
+  // The split points go where the interference the candidate was costed
+  // with puts them: without what it looked through. Other candidates have
+  // been costed since, with other values set aside, so read the register's
+  // interference afresh.
+  SmallVector<const LiveInterval *, 4> Lighter;
+  SmallVector<MCRegister, 4> LighterRegs;
+  if (BestCand != NoCand) {
+    GlobalSplitCandidate &Cand = GlobalCand[BestCand];
+    Lighter.assign(Cand.LookedThrough.begin(), Cand.LookedThrough.end());
+    setAside(Lighter, LighterRegs);
+    Cand.Intf.setPhysReg(IntfCache, Cand.PhysReg);
+  }
   splitAroundRegion(LREdit, UsedCands);
+  putBack(Lighter, LighterRegs);
   return MCRegister();
 }
 
@@ -1535,7 +1666,8 @@ bool RAGreedy::trySplitAroundHintReg(MCRegister Hint,
   unsigned NumCands = 0;
   unsigned BestCand = NoCand;
   SA->analyze(&VirtReg);
-  calculateRegionSplitCostAroundReg(Hint, Order, Cost, NumCands, BestCand);
+  calculateRegionSplitCostAroundReg(VirtReg, Hint, Order, Cost, NumCands,
+                                    BestCand);
   if (BestCand == NoCand)
     return false;
 

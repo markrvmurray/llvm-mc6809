@@ -245,12 +245,16 @@ private:
     BitVector LiveBundles;
     SmallVector<unsigned, 8> ActiveBlocks;
 
+    // Lighter intervals in PhysReg that the candidate was costed without.
+    SmallVector<const LiveInterval *, 4> LookedThrough;
+
     void reset(InterferenceCache &Cache, MCRegister Reg) {
       PhysReg = Reg;
       IntvIdx = 0;
       Intf.setPhysReg(Cache, Reg);
       LiveBundles.clear();
       ActiveBlocks.clear();
+      LookedThrough.clear();
     }
 
     // Set B[I] = C for every live bundle where B[I] was NoCand.
@@ -352,11 +356,23 @@ private:
   MCRegister tryRegionSplit(const LiveInterval &, AllocationOrder &,
                             SmallVectorImpl<Register> &);
   /// Calculate cost of region splitting around the specified register.
-  unsigned calculateRegionSplitCostAroundReg(MCRegister PhysReg,
-                                             AllocationOrder &Order,
-                                             BlockFrequency &BestCost,
-                                             unsigned &NumCands,
-                                             unsigned &BestCand);
+  unsigned calculateRegionSplitCostAroundReg(
+      const LiveInterval &VirtReg, MCRegister PhysReg, AllocationOrder &Order,
+      BlockFrequency &BestCost, unsigned &NumCands, unsigned &BestCand,
+      bool LookThrough = false);
+  /// The intervals in \p PhysReg, overlapping \p VirtReg, that a piece of
+  /// \p VirtReg would evict and that have another register to go to.
+  void lighterInterference(const LiveInterval &VirtReg, MCRegister PhysReg,
+                           SmallVectorImpl<const LiveInterval *> &Lighter);
+  /// Take \p Intervals out of their registers, and put them back.
+  void setAside(ArrayRef<const LiveInterval *> Intervals,
+                SmallVectorImpl<MCRegister> &Regs);
+  void putBack(ArrayRef<const LiveInterval *> Intervals,
+               ArrayRef<MCRegister> Regs);
+  /// What \p VirtReg's uses cost in a register with a per-use cost, in the
+  /// blocks where \p Cand is live, in the units of a split's cost.
+  BlockFrequency costlyRegUseCost(const LiveInterval &VirtReg,
+                                  const GlobalSplitCandidate &Cand);
   /// Calculate cost of region splitting.
   unsigned calculateRegionSplitCost(const LiveInterval &VirtReg,
                                     AllocationOrder &Order,

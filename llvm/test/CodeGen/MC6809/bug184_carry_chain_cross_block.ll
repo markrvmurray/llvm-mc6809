@@ -104,15 +104,15 @@ define void @atol_like(ptr %out, ptr %s) {
 ; CHECK-NEXT:    bne .LBB0_4
 ; CHECK-NEXT:  ; %bb.5: ; %exit
 ; CHECK-NEXT:    ldd #0
-; CHECK-NEXT:    stb 19,s ; 1-byte Folded Spill
+; CHECK-NEXT:    sta 19,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    ldx 17,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    stx <__rs0
-; CHECK-NEXT:    ldb <__rs0lo
-; CHECK-NEXT:    stb 16,s ; 1-byte Folded Spill
-; CHECK-NEXT:    ldb <__rs0hi
-; CHECK-NEXT:    stb 20,s ; 1-byte Folded Spill
-; CHECK-NEXT:    suba 16,s
+; CHECK-NEXT:    lda <__rs0lo
 ; CHECK-NEXT:    sta 16,s ; 1-byte Folded Spill
+; CHECK-NEXT:    lda <__rs0hi
+; CHECK-NEXT:    sta 20,s ; 1-byte Folded Spill
+; CHECK-NEXT:    subb 16,s
+; CHECK-NEXT:    stb 16,s ; 1-byte Folded Spill
 ; CHECK-NEXT:    lda 19,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    sbca 20,s
 ; CHECK-NEXT:    ldb #0

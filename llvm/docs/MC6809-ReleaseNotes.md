@@ -121,6 +121,22 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A hot value is no longer left in a direct-page register by a cold one
+  in a real register.** Where a value cannot have one register for the
+  whole of its life it is split, and the split was costed against what was
+  in each register at the time, though the pieces go on to evict whatever
+  they outweigh. So a loop's index, live across a call in a block that
+  reports an error, could find W held by a loop limit that is read once a
+  pass, be split for a direct-page register instead, and be loaded, stepped
+  and stored on every pass (`ldd <__rs2 ; addd #1 ; std <__rs2`) with W
+  idle. When a split would leave a value in a direct-page register, or
+  would not be made at all, it is now costed again with the lighter values
+  out of the way, where each of them has another real register to go to.
+  On the 6309 `memcpy-1` is 12.6% faster at every level measured and
+  `test-memset` 10.7% at `-Os`; the C library's tests are 1.33% faster in
+  total at `-Os` and 0.08% to 0.20% at four levels with floating point. On
+  the 6809, where the accumulator is the only register of its kind, the
+  eight levels measured move by between -0.010% and +0.023%.
 * **Loops are laid out with the reach of a short branch in mind.** The
   blocks of a loop can start at any one of them, and the choice was made by
   counting the jumps and fall-throughs each start gives. That count took a
