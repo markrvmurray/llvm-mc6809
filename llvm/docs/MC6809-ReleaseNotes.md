@@ -107,6 +107,20 @@ tag with no section here is not published.
   665 bytes smaller at every optimizing level, and its tests are 0.06% to
   1.16% faster in total, most at `-Oz`, where newlib's `memcpy-1` is 15%
   faster.
+* **A reload that nothing reads is deleted.** The register allocator
+  sometimes reloads a value and then supplies the use another way, which
+  leaves the reload with nothing reading it. It used to stay
+  (`ldd 24,s` with D dead after it), because a load sets flags and that
+  counted as an effect to keep. What the allocator puts in (a spill, a
+  reload, a constant or an address made again) now says nothing of the flags
+  until the registers are assigned. Then each becomes the plain instruction,
+  unless something after it tests a flag that it would set, in which case CC
+  is saved round it (`cmpu #5 ; pshs cc ; ldb 1,s ; puls cc ; bgt`); a load
+  between an unsigned compare and the carry taken from it is plain, as it
+  leaves C alone. Nothing in the C library needs CC saved, at any of 14
+  levels checked. The library is 17 to 115 bytes smaller at eight of the ten
+  levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
+  and its tests take the same time.
 * **D saved less often.** A value kept in a direct-page register is now
   tested, compared with a constant and stepped by a constant in a free index
   register (`ldx <__rs3 ; leax 1,x ; stx <__rs3 ; cmpx #1024`) where D used

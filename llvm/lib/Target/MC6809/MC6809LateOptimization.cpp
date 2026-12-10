@@ -286,56 +286,9 @@ bool MC6809LateOptimization::elidePullPush(MachineBasicBlock &MBB) const {
   return Changed;
 }
 
-namespace {
-// What the code after an instruction does with the flags it leaves.
-struct FlagUse {
-  // The flags something tests before anything sets them again: for a
-  // conditional branch, the ones its condition tests.
-  unsigned Tested = 0;
-  // Those, and the flags an instruction lists as read without testing them
-  // (`bmi` lists Z and V beside N). They need not hold the right value, but
-  // must have been set by something.
-  unsigned Named = 0;
-};
-const std::pair<MCRegister, unsigned> FlagRegs[] = {{MC6809::N, MC6809CC::FlagN}, {MC6809::Z, MC6809CC::FlagZ}, {MC6809::V, MC6809CC::FlagV}, {MC6809::C, MC6809CC::FlagC}};
-} // namespace
-
-static FlagUse flagUseAfter(MachineBasicBlock &MBB, MachineInstr &MI, const TargetRegisterInfo &TRI) {
-  FlagUse Use;
-  unsigned Pending = MC6809CC::FlagsAll;
-  for (auto It = std::next(MI.getIterator()); It != MBB.end() && Pending; ++It) {
-    if (It->isDebugInstr())
-      continue;
-    unsigned Reads = 0, Writes = 0;
-    for (auto [Reg, Bit] : FlagRegs) {
-      if (It->readsRegister(Reg, &TRI))
-        Reads |= Bit;
-      if (It->modifiesRegister(Reg, &TRI))
-        Writes |= Bit;
-    }
-    Use.Named |= Reads & Pending;
-    if (It->isConditionalBranch() && It->getNumExplicitOperands() && It->getOperand(0).isImm())
-      Reads &= MC6809CC::flagsTested(It->getOperand(0).getImm());
-    Use.Tested |= Reads & Pending;
-    // Nothing survives a call.
-    Pending &= It->isCall() ? 0 : ~Writes;
-  }
-  if (Pending) {
-    LivePhysRegs LiveOut(TRI);
-    LiveOut.addLiveOuts(MBB);
-    for (auto [Reg, Bit] : FlagRegs) {
-      if (!(Pending & Bit))
-        continue;
-      for (MCRegAliasIterator AI(Reg, &TRI, /*IncludeSelf=*/true); AI.isValid(); ++AI)
-        if (LiveOut.contains(*AI)) {
-          Use.Tested |= Bit;
-          Use.Named |= Bit;
-          break;
-        }
-    }
-  }
-  return Use;
-}
+using MC6809::FlagRegs;
+using MC6809::FlagUse;
+using MC6809::flagUseAfter;
 
 // A byte loaded, changed and stored back to the same place, with the
 // accumulator dead after, is one memory operation:

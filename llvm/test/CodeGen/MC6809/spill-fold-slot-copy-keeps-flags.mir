@@ -1,0 +1,47 @@
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=greedy -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=MIR
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -start-before=greedy -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=ASM
+
+# A reload whose value has to be spilled again (it lives across a call) is
+# folded into a copy from one slot to the other. The reload defines no
+# flags, being what the register allocator put in, and the copy sets N, Z
+# and V as any store does: so the fold makes the form of the copy that
+# defines no flags, here between a compare and the carry taken from it,
+# which a store leaves alone.
+
+--- |
+  declare void @g()
+  define void @slot_copy() { ret void }
+...
+---
+name:            slot_copy
+tracksRegLiveness: true
+frameInfo:
+  adjustsStack:    true
+  hasCalls:        true
+stack:
+  - { id: 0, size: 4 }
+body:             |
+  bb.0:
+    liveins: $ix
+    %1:index16 = COPY $ix
+    %2:ccond = Compare_ptr_Imm 5, %1, 5
+    %0:acc32 = Load_i32_MemKeepCC %stack.0, 0 :: (load (s32) from %stack.0)
+    %3:acc8_ab = CarryAsValue %2, 0, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    $ab = COPY %3
+    LongBranchSubroutine @g, mc6809_csr, implicit $ab
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    $aq = COPY %0
+    RTSr implicit $aq
+...
+
+# MIR-LABEL: name: slot_copy
+# MIR:         [[CC:%[0-9]+]]:ccond = Compare_ptr_Imm 5,
+# MIR-NEXT:    Store_i32_SlotToMemKeepCC %stack.0, 0, %stack.1, 0
+# MIR-NEXT:    {{%[0-9]+}}:acc8_ab = CarryAsValue [[CC]], 0, 0
+# ASM-LABEL: slot_copy:
+# ASM:         cmpx #5
+# ASM-NEXT:    ldq 4,s
+# ASM-NEXT:    stq ,s
+# ASM-NEXT:    ldb #0
+# ASM-NEXT:    rolb

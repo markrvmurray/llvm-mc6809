@@ -1,0 +1,129 @@
+# RUN: llc -mtriple=mc6809 -run-pass=greedy -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=MIR
+# RUN: llc -mtriple=mc6809 -start-before=greedy -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=ASM
+
+# The register allocator puts a reload, or a constant loaded again, where
+# the value is needed, and here that is between a compare and what takes its
+# result. A load sets N and Z and clears V, so what the allocator is given is
+# a load that defines no flags; where the flags it would set are tested
+# afterwards it is made with CC saved round it, and where only the carry is
+# taken from the compare it is the plain load.
+
+--- |
+  declare void @g()
+  define i8 @pick(i16 %x, i8 %b) { ret i8 0 }
+  define i8 @carry(i16 %x, i8 %b) { ret i8 0 }
+  define i8 @constant(i16 %x) { ret i8 0 }
+...
+---
+name:            pick
+tracksRegLiveness: true
+frameInfo:
+  adjustsStack:    true
+  hasCalls:        true
+body:             |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ab, $ix
+    %0:acc8 = COPY $ab
+    %1:index16 = COPY $ix
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    LongBranchSubroutine @g, mc6809_csr
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    %2:ccond = Compare_ptr_Imm 14, %1, 5
+    $ab = COPY %0
+    ConditionalBranchRelative 14, %bb.2, %2
+
+  bb.1:
+    successors: %bb.2
+    $ab = Load_i8_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+---
+name:            carry
+tracksRegLiveness: true
+frameInfo:
+  adjustsStack:    true
+  hasCalls:        true
+body:             |
+  bb.0:
+    liveins: $ab, $ix
+    %0:acc8 = COPY $ab
+    %1:index16 = COPY $ix
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    LongBranchSubroutine @g, mc6809_csr
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    %2:ccond = Compare_ptr_Imm 5, %1, 5
+    $aa = COPY %0
+    %3:acc8_ab = CarryAsValue %2, 0, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    %3:acc8_ab = Add_i8_Reg %3, $aa, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    $ab = COPY %3
+    RTSr implicit $ab
+...
+---
+name:            constant
+tracksRegLiveness: true
+frameInfo:
+  adjustsStack:    true
+  hasCalls:        true
+body:             |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ix
+    %0:acc8 = Load_i8_Imm 3, implicit-def dead $nz, implicit-def dead $v
+    %1:index16 = COPY $ix
+    ADJCALLSTACKDOWN 0, 0, implicit-def $ss, implicit $ss
+    $ab = COPY %0
+    LongBranchSubroutine @g, mc6809_csr, implicit $ab
+    ADJCALLSTACKUP 0, 0, implicit-def $ss, implicit $ss
+    %2:ccond = Compare_ptr_Imm 14, %1, 5
+    $ab = COPY %0
+    ConditionalBranchRelative 14, %bb.2, %2
+
+  bb.1:
+    successors: %bb.2
+    $ab = Load_i8_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+
+# MIR-LABEL: name: pick
+# MIR:         [[CC:%[0-9]+]]:ccond = Compare_ptr_Imm 14,
+# MIR-NEXT:    $ab = Load_i8_MemKeepCC %stack.0, 0
+# MIR-NEXT:    ConditionalBranchRelative 14, %bb.2, [[CC]]
+# ASM-LABEL: pick:
+# ASM:         stb ,s
+# ASM:         lbsr g
+# ASM-NEXT:    cmpu #5
+# ASM-NEXT:    pshs cc
+# ASM-NEXT:    ldb 1,s
+# ASM-NEXT:    puls cc
+# ASM-NEXT:    bgt
+
+# MIR-LABEL: name: carry
+# MIR:         [[CC:%[0-9]+]]:ccond = Compare_ptr_Imm 5,
+# MIR-NEXT:    $aa = Load_i8_MemKeepCC %stack.0, 0
+# MIR-NEXT:    {{%[0-9]+}}:acc8_ab = CarryAsValue [[CC]], 0, 0
+# ASM-LABEL: carry:
+# ASM:         lbsr g
+# ASM-NEXT:    cmpu #5
+# ASM-NEXT:    lda ,s
+# ASM-NEXT:    ldb #0
+# ASM-NEXT:    rolb
+
+# MIR-LABEL: name: constant
+# MIR:         [[CC:%[0-9]+]]:ccond = Compare_ptr_Imm 14,
+# MIR-NEXT:    [[K:%[0-9]+]]:acc8 = Load_i8_ImmKeepCC 3
+# MIR-NEXT:    $ab = COPY [[K]]
+# MIR-NEXT:    ConditionalBranchRelative 14, %bb.2, [[CC]]
+# ASM-LABEL: constant:
+# ASM:         lbsr g
+# ASM-NEXT:    cmpu #5
+# ASM-NEXT:    pshs cc
+# ASM-NEXT:    ldb #3
+# ASM-NEXT:    puls cc
+# ASM-NEXT:    bgt

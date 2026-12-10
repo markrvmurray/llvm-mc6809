@@ -89,6 +89,13 @@ public:
   // every pseudo that accesses it has such a sibling).
   unsigned getStaticSymOpcode(unsigned MemOpc) const;
 
+  /// The twin of a stack-slot load or store that defines no flags, which is
+  /// the form the register allocator is given for its spills and reloads, or
+  /// 0 if Opc is no such load or store.
+  static unsigned getKeepCCOpcode(unsigned Opc);
+  /// The flag-setting form of such a twin, or 0 if Opc is not one.
+  static unsigned getFlagSettingOpcode(unsigned Opc);
+
   // Map a concrete EXTENDED static-stack access opcode (as emitted by the _Sym
   // expanders when the static frame lives in .bss) to its DIRECT-PAGE sibling,
   // for when MC6809StaticStackAlloc places the frame in page 0. Returns 0 for
@@ -228,6 +235,14 @@ public:
   /// i32 class, where a rematerialized clone would be a second unspillable
   /// i32 register value at the consumer.
   MachineInstr *foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops, MachineInstr &LoadMI, MachineInstr *&CopyMI, LiveIntervals *LIS = nullptr, VirtRegMap *VRM = nullptr) const override;
+
+private:
+  // The folds themselves; the hooks above see to the flags of what these
+  // make.
+  MachineInstr *foldSlotIntoUser(MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops, int FrameIndex, VirtRegMap *VRM) const;
+  MachineInstr *foldLoadIntoUser(MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops, MachineInstr &LoadMI, LiveIntervals *LIS) const;
+
+public:
 
   bool reverseBranchCondition(SmallVectorImpl<MachineOperand> &Cond) const override;
 
@@ -576,6 +591,29 @@ void emitFrameOffset(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI, c
 /// description had. Defs added are dead when DeadDefs is set -- as
 /// instruction selection makes them, with nothing yet reading the flags.
 void addMissingImplicitOperands(MachineInstr &MI, bool DeadDefs = false);
+
+/// What the code after an instruction does with the flags it leaves.
+struct FlagUse {
+  /// The flags something tests before anything sets them again: for a
+  /// conditional branch, the ones its condition tests.
+  unsigned Tested = 0;
+  /// Those, and the flags an instruction lists as read without testing them
+  /// (`bmi` lists Z and V beside N). They need not hold the right value, but
+  /// must have been set by something.
+  unsigned Named = 0;
+};
+
+/// Of the flags \p MI lists as read, the ones it tests: a conditional
+/// branch, or a pseudo that takes a compare's result, lists more than its
+/// condition tests.
+unsigned flagsTestedBy(const MachineInstr &MI);
+
+/// The four arithmetic flags, each with its bit in a MC6809CC::Flags set.
+extern const std::pair<MCRegister, unsigned> FlagRegs[4];
+
+/// What is done, after \p MI, with the flags as \p MI leaves them: in its
+/// block, and beyond it by what the successors have live in.
+FlagUse flagUseAfter(MachineBasicBlock &MBB, MachineInstr &MI, const TargetRegisterInfo &TRI);
 
 } // namespace MC6809
 

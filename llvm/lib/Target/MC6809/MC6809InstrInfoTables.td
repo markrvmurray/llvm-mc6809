@@ -46,6 +46,24 @@ def getFrameSlotForm : InstrMapping {
   let ValueCols = [["Mem"]];
 }
 
+/// A stack-slot load or store's twin that defines no flags, and back
+/// (KeepCCForm).
+def getKeepCCForm : InstrMapping {
+  let FilterClass = "KeepCCForm";
+  let RowFields = ["KeepCCFamily"];
+  let ColFields = ["KeepsCC"];
+  let KeyCol = ["no"];
+  let ValueCols = [["yes"]];
+}
+
+def getFlagSettingForm : InstrMapping {
+  let FilterClass = "KeepCCForm";
+  let RowFields = ["KeepCCFamily"];
+  let ColFields = ["KeepsCC"];
+  let KeyCol = ["yes"];
+  let ValueCols = [["no"]];
+}
+
 def getIndexedFormByFamily : SearchIndex {
   let Table = MC6809IndexedForms;
   let Key = ["Family", "Form"];

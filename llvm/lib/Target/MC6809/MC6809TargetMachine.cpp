@@ -81,6 +81,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809CombinerPass(PR);
   initializeMC6809CopyOptPass(PR);
   initializeMC6809DirectPageByteOperandsPass(PR);
+  initializeMC6809SpillFlagsPass(PR);
   initializeMC6809BranchConditionValuesPass(PR);
   initializeMC6809StepAfterAccessPass(PR);
   initializeMC6809CarryMasksPass(PR);
@@ -227,6 +228,7 @@ public:
   void addPreRegAlloc() override;
   void addFastRegAlloc() override { addOptimizedRegAlloc(); }
   void addOptimizedRegAlloc() override;
+  void addPostRewrite() override;
 
   void addPostRegAlloc() override;
   void addMachineLateOptimization() override;
@@ -398,6 +400,12 @@ void MC6809PassConfig::addOptimizedRegAlloc() {
     insertPass(&llvm::MachineSchedulerID, &llvm::LiveIntervalsID);
   }
   TargetPassConfig::addOptimizedRegAlloc();
+}
+
+void MC6809PassConfig::addPostRewrite() {
+  // First of all, at every level: until this has run, a spill or reload
+  // says nothing of the flags it sets.
+  addPass(createMC6809SpillFlagsPass());
 }
 
 void MC6809PassConfig::addPostRegAlloc() {

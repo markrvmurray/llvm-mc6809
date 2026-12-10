@@ -3217,6 +3217,13 @@ class StaticStackForm<string family, string access> {
   string StaticAccess = access;
 }
 
+// A stack-slot load or store and the twin of it that the register allocator
+// inserts, which defines no flags (MC6809Load's _MemKeepCC).
+class KeepCCForm<string family, string keeps> {
+  string KeepCCFamily = family;
+  string KeepsCC = keeps;
+}
+
 class IndexedFormInfo<Instruction inst, string family, bits<4> form> {
   Instruction Inst = inst;
   string Family = family;

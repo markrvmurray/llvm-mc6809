@@ -194,7 +194,9 @@ let Defs = [NZ, V] in {
   // foldMemoryOperandImpl): identical debug-lifetime semantics for the
   // remaining register operands, but mayLoad so the generic
   // foldMemoryOperand wrapper can attach the stack-slot memoperand it
-  // insists on. Erased at post-RA expansion.
+  // insists on. Erased at post-RA expansion: there is no code in it, so no
+  // flags are set by it.
+  let Defs = []<Register> in
   def FakeUse_Mem : MC6809Pseudo {
     dag OutOperandList = (outs);
     dag InOperandList  = (ins variable_ops);
@@ -224,7 +226,16 @@ let Defs = [NZ, V] in {
   // needlessly spill any live $aq across this copy.
   let Predicates = [IsHD6309], mayLoad = true, mayStore = true,
       Defs = [NZ, V] in
-  def Store_i32_SlotToMem : MC6809Pseudo {
+  def Store_i32_SlotToMem : MC6809Pseudo, KeepCCForm<"Store_i32_SlotToMem", "no"> {
+    dag OutOperandList = (outs);
+    dag InOperandList  = (ins INDEX16:$sidx, unknown:$soff,
+                              INDEX16:$didx, unknown:$doff);
+  }
+  // The same copy as the register allocator's fold makes it: like a spill or
+  // a reload (MC6809Load's _MemKeepCC) it defines no flags.
+  let Predicates = [IsHD6309], mayLoad = true, mayStore = true,
+      Defs = []<Register> in
+  def Store_i32_SlotToMemKeepCC : MC6809Pseudo, KeepCCForm<"Store_i32_SlotToMem", "yes"> {
     dag OutOperandList = (outs);
     dag InOperandList  = (ins INDEX16:$sidx, unknown:$soff,
                               INDEX16:$didx, unknown:$doff);

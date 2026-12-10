@@ -70,7 +70,7 @@ body:             |
 # MIR-NEXT:    TestBranch_i8_Mem 6, %stack.0, 0, %bb.1
 
 # MIR-LABEL: name: tested
-# MIR:         [[R:%[0-9]+]]:acc8 = Load_i8_Mem %stack.0, 0
+# MIR:         [[R:%[0-9]+]]:acc8 = Load_i8_MemKeepCC %stack.0, 0
 # MIR-NEXT:    TestBranch_i8_Reg 7, [[R]], %bb.2
 
 # ASM-LABEL: counter:

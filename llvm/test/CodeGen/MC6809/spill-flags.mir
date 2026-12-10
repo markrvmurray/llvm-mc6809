@@ -1,0 +1,318 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-spill-flags -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=MIR
+# RUN: llc -mtriple=mc6809 -start-before=mc6809-spill-flags -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=ASM
+
+# What the register allocator puts in -- a spill, a reload, a constant loaded
+# again, an address made again -- comes as an instruction that defines no
+# flags (the KeepCC forms), because the allocator puts it wherever it needs
+# the value: between a compare and the branch on it, too. Once the registers
+# are assigned each becomes the plain instruction, which sets N, Z and V (an
+# address only Z), unless something after it tests one of those as it was
+# before; then it stays, and is expanded with CC saved round it. S moves with
+# the push, so a slot reached from S is one byte further off.
+
+--- |
+  @sym = external global i8
+  define void @reload_flags_unused() { ret void }
+  define void @reload_before_branch() { ret void }
+  define void @reload_before_carry() { ret void }
+  define void @spill_in_carry_chain() { ret void }
+  define void @constant_before_branch() { ret void }
+  define void @constant_flags_unused() { ret void }
+  define void @address_before_carry_branch() { ret void }
+  define void @address_before_equal_branch() { ret void }
+  define void @flags_live_out() { ret void }
+  define void @static_reload_before_branch() { ret void }
+  define void @static_spill_before_branch() { ret void }
+...
+---
+name:            reload_flags_unused
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 1 }
+body:             |
+  bb.0:
+    $ab = Load_i8_MemKeepCC %stack.0, 0 :: (load (s8) from %stack.0)
+    RTSr implicit $ab
+...
+---
+name:            reload_before_branch
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 1 }
+body:             |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ix
+    $cc = Compare_ptr_Imm 14, $ix, 5
+    $ab = Load_i8_MemKeepCC %stack.0, 0 :: (load (s8) from %stack.0)
+    ConditionalBranchRelative 14, %bb.2, $cc
+
+  bb.1:
+    liveins: $ab
+    $ab = Load_i8_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+---
+name:            reload_before_carry
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 1 }
+body:             |
+  bb.0:
+    liveins: $ix
+    $cc = Compare_ptr_Imm 5, $ix, 5
+    $aa = Load_i8_MemKeepCC %stack.0, 0 :: (load (s8) from %stack.0)
+    $ab = CarryAsValue $cc, 0, 0, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    RTSr implicit $ab, implicit $aa
+...
+---
+name:            spill_in_carry_chain
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 1 }
+body:             |
+  bb.0:
+    liveins: $aa, $ab
+    $ab = AddSetCarry_i8_Imm $ab, 1, implicit-def dead $nz, implicit-def dead $v, implicit-def $c
+    Store_i8_MemKeepCC $ab, %stack.0, 0 :: (store (s8) into %stack.0)
+    $aa = AddSetOverflowUse_i8_Imm $aa, 0, implicit-def dead $nz, implicit-def $v, implicit-def dead $c, implicit $c
+    RTSr implicit $aa
+...
+---
+name:            constant_before_branch
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ix
+    $cc = Compare_ptr_Imm 14, $ix, 5
+    $ab = Load_i8_ImmKeepCC 3
+    ConditionalBranchRelative 14, %bb.2, $cc
+
+  bb.1:
+    liveins: $ab
+    $ab = Load_i8_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+---
+name:            constant_flags_unused
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    $ab = Load_i8_ImmKeepCC 3
+    RTSr implicit $ab
+...
+---
+name:            address_before_carry_branch
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ix
+    $cc = Compare_ptr_Imm 5, $ix, 5
+    $ix = Lea_iPtr_SymKeepCC @sym
+    ConditionalBranchRelative 5, %bb.2, $cc
+
+  bb.1:
+    liveins: $ix
+    $ix = Load_iPtr_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    liveins: $ix
+    RTSr implicit $ix
+...
+---
+name:            address_before_equal_branch
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ix
+    $cc = Compare_ptr_Imm 7, $ix, 5
+    $ix = Lea_iPtr_SymKeepCC @sym
+    ConditionalBranchRelative 7, %bb.2, $cc
+
+  bb.1:
+    liveins: $ix
+    $ix = Load_iPtr_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    liveins: $ix
+    RTSr implicit $ix
+...
+---
+name:            flags_live_out
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 1 }
+body:             |
+  bb.0:
+    successors: %bb.1
+    liveins: $ix
+    $cc = Compare_ptr_Imm 14, $ix, 5
+    $ab = Load_i8_MemKeepCC %stack.0, 0 :: (load (s8) from %stack.0)
+
+  bb.1:
+    successors: %bb.3, %bb.2
+    liveins: $ab, $cc
+    ConditionalBranchRelative 14, %bb.3, $cc
+
+  bb.2:
+    liveins: $ab
+    $ab = Load_i8_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.3:
+    liveins: $ab
+    RTSr implicit $ab
+...
+---
+name:            static_reload_before_branch
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ix
+    $cc = Compare_ptr_Imm 14, $ix, 5
+    $ab = Load_i8_SymKeepCC @sym :: (load (s8) from @sym)
+    ConditionalBranchRelative 14, %bb.2, $cc
+
+  bb.1:
+    liveins: $ab
+    $ab = Load_i8_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+---
+name:            static_spill_before_branch
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ix, $ab
+    $cc = Compare_ptr_Imm 14, $ix, 5
+    Store_i8_SymKeepCC $ab, @sym :: (store (s8) into @sym)
+    ConditionalBranchRelative 14, %bb.2, $cc
+
+  bb.1:
+    liveins: $ab
+    $ab = Load_i8_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+
+# A load sets N and Z and clears V; nothing reads them here.
+# MIR-LABEL: name: reload_flags_unused
+# MIR:         $ab = Load_i8_Mem %stack.0, 0, implicit-def dead $nz, implicit-def dead $v
+# ASM-LABEL: reload_flags_unused:
+# ASM:         leas -1,s
+# ASM-NEXT:    ldb ,s
+# ASM-NEXT:    leas 1,s
+
+# `bgt` tests N, Z and V.
+# MIR-LABEL: name: reload_before_branch
+# MIR:         $cc = Compare_ptr_Imm 14, $ix, 5
+# MIR-NEXT:    $ab = Load_i8_MemKeepCC %stack.0, 0
+# MIR-NEXT:    ConditionalBranchRelative 14, %bb.2, $cc
+# ASM-LABEL: reload_before_branch:
+# ASM:         cmpx #5
+# ASM-NEXT:    pshs cc
+# ASM-NEXT:    ldb 1,s
+# ASM-NEXT:    puls cc
+# ASM-NEXT:    bgt
+
+# The carry is all that is taken from this compare, and a load leaves C alone.
+# MIR-LABEL: name: reload_before_carry
+# MIR:         $cc = Compare_ptr_Imm 5, $ix, 5
+# MIR-NEXT:    $aa = Load_i8_Mem %stack.0, 0, implicit-def $nz, implicit-def $v
+# MIR-NEXT:    $ab = CarryAsValue $cc, 0, 0
+# ASM-LABEL: reload_before_carry:
+# ASM:         cmpx #5
+# ASM-NEXT:    lda ,s
+# ASM-NEXT:    ldb #0
+# ASM-NEXT:    rolb
+
+# The high half of a signed add that yields overflow is ADC: it reads the
+# carry of the low half, not V, so a store between the halves is plain.
+# MIR-LABEL: name: spill_in_carry_chain
+# MIR:         $ab = AddSetCarry_i8_Imm $ab, 1
+# MIR-NEXT:    Store_i8_Mem $ab, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v
+# MIR-NEXT:    $aa = AddSetOverflowUse_i8_Imm $aa, 0
+
+# MIR-LABEL: name: constant_before_branch
+# MIR:         $cc = Compare_ptr_Imm 14, $ix, 5
+# MIR-NEXT:    $ab = Load_i8_ImmKeepCC 3
+# MIR-NEXT:    ConditionalBranchRelative 14, %bb.2, $cc
+# ASM-LABEL: constant_before_branch:
+# ASM:         cmpx #5
+# ASM-NEXT:    pshs cc
+# ASM-NEXT:    ldb #3
+# ASM-NEXT:    puls cc
+# ASM-NEXT:    bgt
+
+# MIR-LABEL: name: constant_flags_unused
+# MIR:         $ab = Load_i8_Imm 3, implicit-def dead $nz, implicit-def dead $v
+# ASM-LABEL: constant_flags_unused:
+# ASM:         ldb #3
+# ASM-NEXT:    rts
+
+# LEA sets Z alone, which `blo` does not test and `beq` does.
+# MIR-LABEL: name: address_before_carry_branch
+# MIR:         $cc = Compare_ptr_Imm 5, $ix, 5
+# MIR-NEXT:    $ix = Lea_iPtr_Sym @sym, implicit-def $z
+# MIR-NEXT:    ConditionalBranchRelative 5, %bb.2, $cc
+# ASM-LABEL: address_before_carry_branch:
+# ASM:         cmpx #5
+# ASM-NEXT:    leax sym,pc
+# ASM-NEXT:    blo
+
+# MIR-LABEL: name: address_before_equal_branch
+# MIR:         $cc = Compare_ptr_Imm 7, $ix, 5
+# MIR-NEXT:    $ix = Lea_iPtr_SymKeepCC @sym
+# MIR-NEXT:    ConditionalBranchRelative 7, %bb.2, $cc
+# ASM-LABEL: address_before_equal_branch:
+# ASM:         cmpx #5
+# ASM-NEXT:    pshs cc
+# ASM-NEXT:    leax sym,pc
+# ASM-NEXT:    puls cc
+# ASM-NEXT:    beq
+
+# The branch is in the next block, which has CC live into it.
+# MIR-LABEL: name: flags_live_out
+# MIR:         $cc = Compare_ptr_Imm 14, $ix, 5
+# MIR-NEXT:    $ab = Load_i8_MemKeepCC %stack.0, 0
+# ASM-LABEL: flags_live_out:
+# ASM:         cmpx #5
+# ASM-NEXT:    pshs cc
+# ASM-NEXT:    ldb 1,s
+# ASM-NEXT:    puls cc
+# ASM-NEXT:    bgt
+
+# A slot at a fixed address (a function with a static frame) does not move
+# with S.
+# MIR-LABEL: name: static_reload_before_branch
+# MIR:         $ab = Load_i8_SymKeepCC @sym
+# ASM-LABEL: static_reload_before_branch:
+# ASM:         cmpx #5
+# ASM-NEXT:    pshs cc
+# ASM-NEXT:    ldb sym
+# ASM-NEXT:    puls cc
+# ASM-NEXT:    bgt
+
+# MIR-LABEL: name: static_spill_before_branch
+# MIR:         Store_i8_SymKeepCC $ab, @sym
+# ASM-LABEL: static_spill_before_branch:
+# ASM:         cmpx #5
+# ASM-NEXT:    pshs cc
+# ASM-NEXT:    stb sym
+# ASM-NEXT:    puls cc
+# ASM-NEXT:    bgt

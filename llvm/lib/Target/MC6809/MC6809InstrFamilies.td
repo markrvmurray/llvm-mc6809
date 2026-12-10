@@ -30,16 +30,17 @@ class MC6809LoadBase<RegisterClass dst, dag operand> : MC6809LogicalInstr {
 multiclass MC6809Load<RegisterClass dst, ValueType vtype> {
   // A constant reads no memory, and the register allocator may load it
   // again where it is needed rather than spill and reload it. Its N/Z/V defs
-  // are real (LD #n sets them), so MC6809InstrInfo::reMaterialize swaps in
-  // _ImmKeepCC wherever the flags are live at the new place.
+  // are real (LD #n sets them), so what MC6809InstrInfo::reMaterialize puts
+  // in while registers are being allocated is _ImmKeepCC.
   let isAsCheapAsAMove = true, isMoveImm = true, isReMaterializable = true,
       mayLoad = false in {
-    def _Imm : MC6809LoadBase<dst, (ins !cast<Operand>(vtype#"imm"):$imm)>;
+    def _Imm : MC6809LoadBase<dst, (ins !cast<Operand>(vtype#"imm"):$imm)>, KeepCCForm<NAME#"_Imm", "no">;
+    // The same load where the flags must survive it: defines no flags.
+    // MC6809SpillFlags makes it _Imm again wherever nothing after it tests a
+    // flag that LD sets; what is left expands to `pshs cc ; ld #n ; puls cc`.
+    let Defs = []<Register> in
+    def _ImmKeepCC : MC6809LoadBase<dst, (ins !cast<Operand>(vtype#"imm"):$imm)>, KeepCCForm<NAME#"_Imm", "yes">;
   }
-  // The same load where the flags must survive it: defines no flags, and
-  // expands after allocation to `pshs cc ; ld #n ; puls cc`.
-  let Defs = []<Register>, mayLoad = false in
-    def _ImmKeepCC : MC6809LoadBase<dst, (ins !cast<Operand>(vtype#"imm"):$imm)>;
   let mayLoad = true in {
     // canFoldAsLoad: lets the inline spiller fold this load into a consumer
     // via foldMemoryOperandImpl's LoadMI overload instead of rematerializing
@@ -47,7 +48,7 @@ multiclass MC6809Load<RegisterClass dst, ValueType vtype> {
     // one value of a single-register class (the AQ-only i32 pool) and the
     // rematerialized clone would be a second, unspillable one.
     let canFoldAsLoad = 1 in
-    def _Mem : MC6809LoadBase<dst, (ins INDEX16:$idx, unknown:$offset)>, StaticStackForm<NAME, "Mem">;
+    def _Mem : MC6809LoadBase<dst, (ins INDEX16:$idx, unknown:$offset)>, StaticStackForm<NAME, "Mem">, KeepCCForm<NAME#"_Mem", "no">;
     // Indirect-indexed load: dst = *(*(idx + offset)). The pointer itself lives
     // in memory at [idx+offset]; the 6809 indexed-indirect mode reads it and
     // derefs in one instruction, so the explicit pointer load AND the index
@@ -60,7 +61,20 @@ multiclass MC6809Load<RegisterClass dst, ValueType vtype> {
     // regalloc (dst is the class vreg). The post-RA expander (expandLoadSym)
     // picks the concrete reg-specific opcode and the addressing mode — direct
     // page / extended / PC-relative — from the global and the relocation model.
-    def _Sym : MC6809LoadBase<dst, (ins unknown:$sym)>, StaticStackForm<NAME, "Sym">;
+    def _Sym : MC6809LoadBase<dst, (ins unknown:$sym)>, StaticStackForm<NAME, "Sym">, KeepCCForm<NAME#"_Sym", "no">;
+    // A reload: the load from a stack slot that the register allocator puts
+    // in. It may go anywhere, between a compare and the branch on it too,
+    // and the allocator takes no account of what an instruction of its own
+    // clobbers, so this defines no flags. Once the registers are assigned,
+    // MC6809SpillFlags makes it the _Mem form wherever nothing after it tests
+    // the flags that LD sets; what is left expands to `pshs cc ; ld ; puls
+    // cc`. _SymKeepCC is what the frame-index elimination makes of it in a
+    // function whose spill slots are static.
+    let Defs = []<Register> in {
+      let canFoldAsLoad = 1 in
+      def _MemKeepCC : MC6809LoadBase<dst, (ins INDEX16:$idx, unknown:$offset)>, StaticStackForm<NAME#"_KeepCC", "Mem">, KeepCCForm<NAME#"_Mem", "yes">;
+      def _SymKeepCC : MC6809LoadBase<dst, (ins unknown:$sym)>, StaticStackForm<NAME#"_KeepCC", "Sym">, KeepCCForm<NAME#"_Sym", "yes">;
+    }
   }
 }
 
@@ -106,14 +120,20 @@ let Predicates = [IsHD6309] in {
   let isAsCheapAsAMove = true, isMoveImm = true, mayLoad = false in
     def Load_i32_Imm : MC6809LoadBase<AQc, (ins i32imm:$imm)>;
   let mayLoad = true, Defs = [NZ, V], canFoldAsLoad = 1 in
-    def Load_i32_Mem : MC6809LoadBase<AQc, (ins INDEX16:$idx, unknown:$offset)>, StaticStackForm<"Load_i32", "Mem">;
+    def Load_i32_Mem : MC6809LoadBase<AQc, (ins INDEX16:$idx, unknown:$offset)>, StaticStackForm<"Load_i32", "Mem">, KeepCCForm<"Load_i32_Mem", "no">;
   // i32 indirect-indexed load: AQ = *(*(idx+offset)). Single LDQ [n,r].
   // HD6309-only, like all i32.
   let mayLoad = true, Defs = [NZ, V] in
     def Load_i32_MemIndirect : MC6809LoadBase<AQc, (ins INDEX16:$idx, unknown:$offset)>;
   // i32 global load, register deferred (AQc), expanded by expandLoadSym.
   let mayLoad = true, Defs = [NZ, V] in
-    def Load_i32_Sym : MC6809LoadBase<AQc, (ins unknown:$sym)>, StaticStackForm<"Load_i32", "Sym">;
+    def Load_i32_Sym : MC6809LoadBase<AQc, (ins unknown:$sym)>, StaticStackForm<"Load_i32", "Sym">, KeepCCForm<"Load_i32_Sym", "no">;
+  // The reload of a 32-bit value (see MC6809Load's _MemKeepCC).
+  let mayLoad = true, Defs = []<Register> in {
+    let canFoldAsLoad = 1 in
+    def Load_i32_MemKeepCC : MC6809LoadBase<AQc, (ins INDEX16:$idx, unknown:$offset)>, StaticStackForm<"Load_i32_KeepCC", "Mem">, KeepCCForm<"Load_i32_Mem", "yes">;
+    def Load_i32_SymKeepCC : MC6809LoadBase<AQc, (ins unknown:$sym)>, StaticStackForm<"Load_i32_KeepCC", "Sym">, KeepCCForm<"Load_i32_Sym", "yes">;
+  }
 }
 
 // Loads a 0/1 boolean into the LSB of an ACC8 byte (or directly into
@@ -245,11 +265,17 @@ multiclass MC6809Store<RegisterClass src> {
   // in-memory pointer at [idx+offset] before storing through it). Same shape as
   // _Mem; expanded to the [n,r] indirect store opcode.
   def _MemIndirect : MC6809StoreBase<src, (ins INDEX16:$idx, unknown:$offset)>;
-  def _Mem : MC6809StoreBase<src, (ins INDEX16:$idx, unknown:$offset)>, StaticStackForm<NAME, "Mem">;
+  def _Mem : MC6809StoreBase<src, (ins INDEX16:$idx, unknown:$offset)>, StaticStackForm<NAME, "Mem">, KeepCCForm<NAME#"_Mem", "no">;
   // store to a global's address, register choice deferred to regalloc
   // (src is the class vreg). expandStoreSym picks the concrete reg-specific
   // opcode + addressing mode (direct page / extended / PC-relative).
-  def _Sym : MC6809StoreBase<src, (ins unknown:$sym)>, StaticStackForm<NAME, "Sym">;
+  def _Sym : MC6809StoreBase<src, (ins unknown:$sym)>, StaticStackForm<NAME, "Sym">, KeepCCForm<NAME#"_Sym", "no">;
+  // A spill: the store to a stack slot that the register allocator puts in.
+  // Like a reload (MC6809Load's _MemKeepCC) it defines no flags.
+  let Defs = []<Register> in {
+    def _MemKeepCC : MC6809StoreBase<src, (ins INDEX16:$idx, unknown:$offset)>, StaticStackForm<NAME#"_KeepCC", "Mem">, KeepCCForm<NAME#"_Mem", "yes">;
+    def _SymKeepCC : MC6809StoreBase<src, (ins unknown:$sym)>, StaticStackForm<NAME#"_KeepCC", "Sym">, KeepCCForm<NAME#"_Sym", "yes">;
+  }
 }
 
 defm Store_i8 : MC6809Store<ACC8>;
@@ -320,17 +346,18 @@ def Store_iPtr_PreDec  : MC6809StorePostMod<INDEX16>;
 // rather than spilling+reloading (a PC-relative LEA re-resolves at any location,
 // so cloning is correct). Mirrors Load_iPtr_Imm's flags for the non-PIC case.
 let Defs = [Z], isReMaterializable = 1, isAsCheapAsAMove = 1 in
-def Lea_iPtr_Sym : MC6809LogicalInstr, StaticStackForm<"Lea_iPtr", "Sym"> {
+def Lea_iPtr_Sym : MC6809LogicalInstr, StaticStackForm<"Lea_iPtr", "Sym">, KeepCCForm<"Lea_iPtr_Sym", "no"> {
   dag OutOperandList = (outs INDEX16:$dst);
   dag InOperandList = (ins unknown:$sym);
 }
 
-// The same address where the flags must survive it -- LEA sets Z, so
-// MC6809InstrInfo::reMaterialize swaps this in wherever Z is live at the
-// new place: defines no flags, and expands after allocation to
+// The same address where the flags must survive it -- LEA sets Z, so this is
+// what MC6809InstrInfo::reMaterialize puts in while registers are being
+// allocated: defines no flags. MC6809SpillFlags makes it Lea_iPtr_Sym again
+// wherever nothing after it tests Z; what is left expands to
 // `pshs cc ; lea ; puls cc`.
-let Defs = []<Register> in
-def Lea_iPtr_SymKeepCC : MC6809LogicalInstr {
+let Defs = []<Register>, isReMaterializable = 1, isAsCheapAsAMove = 1 in
+def Lea_iPtr_SymKeepCC : MC6809LogicalInstr, KeepCCForm<"Lea_iPtr_Sym", "yes"> {
   dag OutOperandList = (outs INDEX16:$dst);
   dag InOperandList = (ins unknown:$sym);
 }
@@ -345,14 +372,14 @@ def Lea_iPtr_SymKeepCC : MC6809LogicalInstr {
 // always available, so leaving the pseudo dependency-free lets regalloc
 // rematerialise the address under pressure rather than spilling it.
 let Defs = [Z], isReMaterializable = 1, isAsCheapAsAMove = 1 in
-def Lea_iPtr_OS9Sym : MC6809LogicalInstr {
+def Lea_iPtr_OS9Sym : MC6809LogicalInstr, KeepCCForm<"Lea_iPtr_OS9Sym", "no"> {
   dag OutOperandList = (outs INDEX16:$dst);
   dag InOperandList = (ins unknown:$sym);
 }
 
 // Lea_iPtr_OS9Sym where Z must survive it (see Lea_iPtr_SymKeepCC).
-let Defs = []<Register> in
-def Lea_iPtr_OS9SymKeepCC : MC6809LogicalInstr {
+let Defs = []<Register>, isReMaterializable = 1, isAsCheapAsAMove = 1 in
+def Lea_iPtr_OS9SymKeepCC : MC6809LogicalInstr, KeepCCForm<"Lea_iPtr_OS9Sym", "yes"> {
   dag OutOperandList = (outs INDEX16:$dst);
   dag InOperandList = (ins unknown:$sym);
 }
@@ -385,14 +412,19 @@ let Predicates = [IsHD6309] in {
   // dead-marked by regalloc anyway, producing the verifier hits
   // Bug #308 catalogues).
   let mayStore = true, Defs = [NZ, V] in
-    def Store_i32_Mem : MC6809StoreBase<AQc, (ins INDEX16:$idx, unknown:$offset)>, StaticStackForm<"Store_i32", "Mem">;
+    def Store_i32_Mem : MC6809StoreBase<AQc, (ins INDEX16:$idx, unknown:$offset)>, StaticStackForm<"Store_i32", "Mem">, KeepCCForm<"Store_i32_Mem", "no">;
   // i32 indirect-indexed store: *(*(idx+offset)) = AQ -> STQ [n,r]. mayLoad too
   // (reads the in-memory pointer first).
   let mayStore = true, mayLoad = true, Defs = [NZ, V] in
     def Store_i32_MemIndirect : MC6809StoreBase<AQc, (ins INDEX16:$idx, unknown:$offset)>;
   // i32 global store, register deferred (AQc), expanded by expandStoreSym.
   let mayStore = true, Defs = [NZ, V] in
-    def Store_i32_Sym : MC6809StoreBase<AQc, (ins unknown:$sym)>, StaticStackForm<"Store_i32", "Sym">;
+    def Store_i32_Sym : MC6809StoreBase<AQc, (ins unknown:$sym)>, StaticStackForm<"Store_i32", "Sym">, KeepCCForm<"Store_i32_Sym", "no">;
+  // The spill of a 32-bit value (see MC6809Store's _MemKeepCC).
+  let mayStore = true, Defs = []<Register> in {
+    def Store_i32_MemKeepCC : MC6809StoreBase<AQc, (ins INDEX16:$idx, unknown:$offset)>, StaticStackForm<"Store_i32_KeepCC", "Mem">, KeepCCForm<"Store_i32_Mem", "yes">;
+    def Store_i32_SymKeepCC : MC6809StoreBase<AQc, (ins unknown:$sym)>, StaticStackForm<"Store_i32_KeepCC", "Sym">, KeepCCForm<"Store_i32_Sym", "yes">;
+  }
 }
 
 // --- Concrete instructions (register-specific, assembler/disassembler) ---
@@ -726,13 +758,14 @@ let Predicates = [IsHD6309] in
 // --- Carry-using variants ---
 //
 // SetCarryUse / SetOverflowUse pseudos consume the producer's
-// scheduling-phantom carry/overflow vreg AND read CC.C / CC.V
-// implicitly via Uses=[C] / Uses=[V].  Selector places the consumer
+// scheduling-phantom carry vreg AND read CC.C implicitly via Uses=[C].
+// Both are ADC or SBC: the overflow form is named for the flag it yields,
+// and what it takes in is the carry of the half below, like the other.
+// Selector places the consumer
 // adjacent to its producer when possible; for cross-BB transitions or
 // CC-clobbering intermediates it inserts a byte materialise via
 // MaterializeCC_C_to_byte / MaterializeCC_V_to_byte so the value
-// survives the gap.  Base class is split (SetCarryUse / SetOverflowUse)
-// to keep the Uses list flag-specific.
+// survives the gap.
 class MC6809ArithmeticBaseSetCarryUse<RegisterClass dst, RegisterClass src, dag operand> : MC6809LogicalInstr {
   let Defs = [NZ, V, C];
   let Uses = [C];
@@ -744,7 +777,7 @@ class MC6809ArithmeticBaseSetCarryUse<RegisterClass dst, RegisterClass src, dag 
 
 class MC6809ArithmeticBaseSetOverflowUse<RegisterClass dst, RegisterClass src, dag operand> : MC6809LogicalInstr {
   let Defs = [NZ, V, C];
-  let Uses = [V];
+  let Uses = [C];
   let hasSideEffects = 1;
   dag OutOperandList = (outs dst:$dst);
   dag InOperandList = !con((ins src:$src), operand);
@@ -764,7 +797,7 @@ class MC6809ArithmeticBaseSetCarryUseRegByteB<dag operand> : MC6809LogicalInstr 
 
 class MC6809ArithmeticBaseSetOverflowUseRegByteB<dag operand> : MC6809LogicalInstr {
   let Defs = [NZ, V, C];
-  let Uses = [V];
+  let Uses = [C];
   let hasSideEffects = 1;
   dag OutOperandList = (outs ACC8_AB:$dst);
   dag InOperandList = !con((ins ACC8_AB:$src), operand);
@@ -772,9 +805,8 @@ class MC6809ArithmeticBaseSetOverflowUseRegByteB<dag operand> : MC6809LogicalIns
 }
 
 // Bug #221 Phase A — A-half mirrors of the SetCarryUse / SetOverflowUse
-// byte _Reg variants. Carry-in / overflow-in flag flow declared via
-// Uses=[C] / Uses=[V] (same as the B-half variants); the only delta is
-// dst class + Defs += AA.
+// byte _Reg variants. Carry-in flag flow declared via Uses=[C] (same as
+// the B-half variants); the only delta is dst class + Defs += AA.
 class MC6809ArithmeticBaseSetCarryUseRegByteA<dag operand> : MC6809LogicalInstr {
   let Defs = [NZ, V, C];
   let Uses = [C];
@@ -786,7 +818,7 @@ class MC6809ArithmeticBaseSetCarryUseRegByteA<dag operand> : MC6809LogicalInstr 
 
 class MC6809ArithmeticBaseSetOverflowUseRegByteA<dag operand> : MC6809LogicalInstr {
   let Defs = [NZ, V, C];
-  let Uses = [V];
+  let Uses = [C];
   let hasSideEffects = 1;
   dag OutOperandList = (outs ACC8_AB:$dst);
   dag InOperandList = !con((ins ACC8_AB:$src), operand);
@@ -861,7 +893,7 @@ let Predicates = [IsHD6309] in
   defm SubSetCarryUse_i32 : MC6809ArithmeticCarryUse<i32, ACC32, ACC32>;
 
 // Bug #147: chain-extend variants for *signed* G_SADDE / G_SSUBE.
-// Uses=[V] on the *Use base class.
+// They yield overflow and take carry in: Uses=[C] on the *Use base class.
 let isAdd = true in {
   defm AddSetOverflowUse_i8  : MC6809ArithmeticOverflowUse<i8,  ACC8,  ACC8, /*IsByte=*/1>;
   defm AddSetOverflowUse_i16 : MC6809ArithmeticOverflowUse<i16, ACC16, ACC16>;

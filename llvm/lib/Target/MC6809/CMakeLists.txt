@@ -65,6 +65,7 @@ add_llvm_target(MC6809CodeGen
   MC6809PostRAScavenging.cpp
   MC6809ExpandPseudos.cpp
   MC6809PostRASpillOpt.cpp
+  MC6809SpillFlags.cpp
   MC6809ValueTracker.cpp
   MC6809PreCGPFreeze.cpp
   MC6809RegisterInfo.cpp

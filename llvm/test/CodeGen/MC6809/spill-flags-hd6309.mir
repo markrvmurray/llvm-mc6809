@@ -1,0 +1,101 @@
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=mc6809-spill-flags -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=MIR
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -start-before=mc6809-spill-flags -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=ASM
+
+# The copy of four bytes from one stack slot to another, which the register
+# allocator makes of a reload whose value it spills again, is a load and a
+# store: like them it comes as a form that defines no flags, becomes the
+# plain one where no flag it sets is tested afterwards, and otherwise is
+# expanded with CC saved round it. Both slots are a byte further from S
+# inside the push, and two more where D has to be saved as well.
+
+--- |
+  define void @slot_copy_flags_unused() { ret void }
+  define void @slot_copy_before_branch() { ret void }
+  define void @slot_copy_before_branch_d_live() { ret void }
+...
+---
+name:            slot_copy_flags_unused
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 4 }
+  - { id: 1, size: 4 }
+body:             |
+  bb.0:
+    Store_i32_SlotToMemKeepCC %stack.0, 0, %stack.1, 0 :: (load (s32) from %stack.0), (store (s32) into %stack.1)
+    RTSr
+...
+---
+name:            slot_copy_before_branch
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 4 }
+  - { id: 1, size: 4 }
+body:             |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ix
+    $cc = Compare_ptr_Imm 14, $ix, 5
+    Store_i32_SlotToMemKeepCC %stack.0, 0, %stack.1, 0 :: (load (s32) from %stack.0), (store (s32) into %stack.1)
+    ConditionalBranchRelative 14, %bb.2, $cc
+
+  bb.1:
+    $ix = Load_iPtr_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    liveins: $ix
+    RTSr implicit $ix
+...
+---
+name:            slot_copy_before_branch_d_live
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 4 }
+  - { id: 1, size: 4 }
+body:             |
+  bb.0:
+    successors: %bb.2, %bb.1
+    liveins: $ix, $ad
+    $cc = Compare_ptr_Imm 14, $ix, 5
+    Store_i32_SlotToMemKeepCC %stack.0, 0, %stack.1, 0 :: (load (s32) from %stack.0), (store (s32) into %stack.1)
+    ConditionalBranchRelative 14, %bb.2, $cc
+
+  bb.1:
+    liveins: $ad
+    $ix = Load_iPtr_Imm 7, implicit-def dead $nz, implicit-def dead $v
+
+  bb.2:
+    liveins: $ix, $ad
+    RTSr implicit $ix, implicit $ad
+...
+
+# MIR-LABEL: name: slot_copy_flags_unused
+# MIR:         Store_i32_SlotToMem %stack.0, 0, %stack.1, 0, implicit-def dead $nz, implicit-def dead $v
+# ASM-LABEL: slot_copy_flags_unused:
+# ASM:         leas -8,s
+# ASM-NEXT:    ldq 4,s
+# ASM-NEXT:    stq ,s
+# ASM-NEXT:    leas 8,s
+
+# MIR-LABEL: name: slot_copy_before_branch
+# MIR:         $cc = Compare_ptr_Imm 14, $ix, 5
+# MIR-NEXT:    Store_i32_SlotToMemKeepCC %stack.0, 0, %stack.1, 0
+# MIR-NEXT:    ConditionalBranchRelative 14, %bb.2, $cc
+# ASM-LABEL: slot_copy_before_branch:
+# ASM:         cmpx #5
+# ASM-NEXT:    pshs cc
+# ASM-NEXT:    ldq 5,s
+# ASM-NEXT:    stq 1,s
+# ASM-NEXT:    puls cc
+# ASM-NEXT:    bgt
+
+# ASM-LABEL: slot_copy_before_branch_d_live:
+# ASM:         cmpx #5
+# ASM-NEXT:    pshs cc
+# ASM-NEXT:    pshs d
+# ASM-NEXT:    ldd 7,s
+# ASM-NEXT:    std 3,s
+# ASM-NEXT:    ldd 9,s
+# ASM-NEXT:    std 5,s
+# ASM-NEXT:    puls d
+# ASM-NEXT:    puls cc
+# ASM-NEXT:    bgt

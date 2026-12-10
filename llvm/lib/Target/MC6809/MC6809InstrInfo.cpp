@@ -18,6 +18,7 @@
 #include "MC6809RegisterInfo.h"
 
 #include "MC6809Subtarget.h"
+#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/CodeGen/GlobalISel/MachineIRBuilder.h"
@@ -39,6 +40,8 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "mc6809-instrinfo"
+
+STATISTIC(NumFoldsRefusedForFlags, "Folds not made while allocating registers because they would set flags");
 
 #define GET_INSTRINFO_CTOR_DTOR
 #define GET_INSTRMAP_INFO
@@ -528,10 +531,14 @@ void MC6809InstrInfo::reMaterialize(MachineBasicBlock &MBB, MachineBasicBlock::i
   MI->substituteRegister(MI->getOperand(0).getReg(), DestReg, SubIdx, TRI);
   // The load sets N, Z and V (a LEA only Z). Where something later reads
   // flags produced before this point (or liveness cannot tell), use the twin
-  // that saves and restores CC around it.
-  bool FlagsLive = false;
+  // that saves and restores CC around it. While registers are being
+  // allocated that cannot be seen from here: a compare's result is a
+  // virtual register yet, and whoever asks reckons that what it puts in
+  // clobbers nothing. Then it is always the twin, and MC6809SpillFlags
+  // makes it the plain load again where the flags turn out not to matter.
+  bool FlagsLive = !MBB.getParent()->getProperties().hasNoVRegs();
   for (MCPhysReg F : get(Orig.getOpcode()).implicit_defs())
-    if (MBB.computeRegisterLiveness(&TRI, F, I, /*Neighborhood=*/32) != MachineBasicBlock::LQR_Dead)
+    if (!FlagsLive && MBB.computeRegisterLiveness(&TRI, F, I, /*Neighborhood=*/32) != MachineBasicBlock::LQR_Dead)
       FlagsLive = true;
   if (FlagsLive) {
     MI->setDesc(get(KeepCC));
@@ -1984,6 +1991,21 @@ void MC6809InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB, MachineBasicB
   loadStoreRegStackSlot(MBB, MI, DestReg, false, FrameIndex, spillClass(MBB, DestReg, RC), /*IsLoad=*/true);
 }
 
+// The opcode for a load or store of a stack slot that is asked for through
+// the spill hooks. Until the registers are assigned, whoever asks is the
+// register allocator or something that works beside it, which puts the
+// instruction wherever it needs the value and reckons that it clobbers
+// nothing: the twin that defines no flags. MC6809SpillFlags makes each the
+// flag-setting form again, once it can be seen what tests the flags there.
+// After that the asker deals in physical registers and sees the flags.
+static unsigned spillOpcode(const MachineFunction &MF, unsigned Opcode) {
+  if (MF.getProperties().hasNoVRegs())
+    return Opcode;
+  unsigned Twin = MC6809InstrInfo::getKeepCCOpcode(Opcode);
+  assert(Twin && "a spill or reload with no twin that keeps the flags");
+  return Twin;
+}
+
 // Load or store one register from/to a location on the static stack.
 static void loadStoreRegisterStaticStackSlot(MachineIRBuilder &Builder, MachineOperand MO, int FrameIndex, int64_t Offset, MachineMemOperand *MMO) {
   const MachineRegisterInfo &MRI = *Builder.getMRI();
@@ -2053,7 +2075,7 @@ static void loadStoreRegisterStaticStackSlot(MachineIRBuilder &Builder, MachineO
       Opcode = MO.isDef() ? MC6809::Load_i32_Mem : MC6809::Store_i32_Mem;
       break;
     }
-    Builder.buildInstr(Opcode).add(MO).addFrameIndex(FrameIndex, Offset).addImm(0).addMemOperand(MMO);
+    Builder.buildInstr(spillOpcode(Builder.getMF(), Opcode)).add(MO).addFrameIndex(FrameIndex, Offset).addImm(0).addMemOperand(MMO);
     return;
   }
 
@@ -2114,7 +2136,7 @@ void MC6809InstrInfo::loadStoreRegStackSlot(MachineBasicBlock &MBB, MachineBasic
   MachineInstrSpan MIS(MI, &MBB);
 
   if ((Reg.isPhysical() && MC6809::INDEX16RegClass.contains(Reg)) || (Reg.isVirtual() && MRI.getRegClass(Reg)->hasSuperClassEq(&MC6809::INDEX16RegClass))) {
-    unsigned Opcode = IsLoad ? MC6809::Load_iPtr_Mem : MC6809::Store_iPtr_Mem;
+    unsigned Opcode = spillOpcode(MF, IsLoad ? MC6809::Load_iPtr_Mem : MC6809::Store_iPtr_Mem);
     auto MIB = Builder.buildInstr(Opcode);
     MIB.addReg(Reg, getDefRegState(IsLoad) | getKillRegState(IsKill && !IsLoad));
     MIB.addFrameIndex(FrameIndex).addImm(0).addMemOperand(MMO);
@@ -2441,7 +2463,43 @@ static bool slotHoldsSteppedByte(const MachineFunction &MF, int FI, const VirtRe
   return false;
 }
 
-MachineInstr *MC6809InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops, int FrameIndex, MachineInstr *& /*CopyMI*/, LiveIntervals * /*LIS*/, VirtRegMap *VRM) const {
+// Whoever folds with live ranges in hand is the register allocator, which
+// reckons that an instruction it puts in clobbers nothing but what the one
+// it replaces did. A fold of a copy, of a spill or of a pseudo that sets no
+// flags may make a load or a store, which sets N, Z and V: then it is the
+// twin that defines no flags (MC6809SpillFlags makes it the plain form again
+// where the flags turn out not to matter), and with no twin there is no
+// fold.
+static MachineInstr *keepFlagsOfFold(const MC6809InstrInfo &TII, const MachineInstr &MI, MachineInstr *NewMI, const LiveIntervals *LIS) {
+  if (!NewMI || !LIS)
+    return NewMI;
+  const TargetRegisterInfo &TRI = TII.getRegisterInfo();
+  auto AddsFlag = [&](const MachineOperand &MO) { return MO.isReg() && MO.isDef() && MO.isImplicit() && TRI.regsOverlap(MO.getReg(), MC6809::CC) && !MI.modifiesRegister(MO.getReg(), &TRI); };
+  if (none_of(NewMI->operands(), AddsFlag))
+    return NewMI;
+  unsigned Twin = MC6809InstrInfo::getKeepCCOpcode(NewMI->getOpcode());
+  if (!Twin) {
+    LLVM_DEBUG(dbgs() << "No fold: it would set flags that this does not: " << MI);
+    ++NumFoldsRefusedForFlags;
+    NewMI->eraseFromParent();
+    return nullptr;
+  }
+  NewMI->setDesc(TII.get(Twin));
+  for (unsigned N = NewMI->getNumOperands(); N-- > NewMI->getNumExplicitOperands();)
+    if (AddsFlag(NewMI->getOperand(N)))
+      NewMI->removeOperand(N);
+  return NewMI;
+}
+
+MachineInstr *MC6809InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops, int FrameIndex, MachineInstr *& /*CopyMI*/, LiveIntervals *LIS, VirtRegMap *VRM) const {
+  return keepFlagsOfFold(*this, MI, foldSlotIntoUser(MF, MI, Ops, FrameIndex, VRM), LIS);
+}
+
+MachineInstr *MC6809InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops, MachineInstr &LoadMI, MachineInstr *& /*CopyMI*/, LiveIntervals *LIS, VirtRegMap * /*VRM*/) const {
+  return keepFlagsOfFold(*this, MI, foldLoadIntoUser(MF, MI, Ops, LoadMI, LIS), LIS);
+}
+
+MachineInstr *MC6809InstrInfo::foldSlotIntoUser(MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops, int FrameIndex, VirtRegMap *VRM) const {
   // The fold and any auxiliary instructions are inserted at MI.
   MachineBasicBlock::iterator InsertPt = MI.getIterator();
   // fold a reload of the 16-bit source of
@@ -2461,6 +2519,9 @@ MachineInstr *MC6809InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, Machin
   // the spill-to-frame path. DP-backed RS paths are unaffected and remain
   // handled by post-RA materialisation.
   unsigned Opc = MI.getOpcode();
+  // A spill or a reload is a store or a load like any other here.
+  if (unsigned Plain = getFlagSettingOpcode(Opc))
+    Opc = Plain;
 
   // A FAKE_USE exists only to extend values' visible lifetimes for debug
   // quality (-Og). A spilled operand needs no reload -- the value is
@@ -2674,7 +2735,7 @@ MachineInstr *MC6809InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, Machin
 // with the tied operand's own reload (the bug307r2 llabs shape — the
 // argument load lives in the entry block, the negate in the conditional
 // block, so the isel-time fold can't reach across).
-MachineInstr *MC6809InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops, MachineInstr &LoadMI, MachineInstr *& /*CopyMI*/, LiveIntervals *LIS, VirtRegMap * /*VRM*/) const {
+MachineInstr *MC6809InstrInfo::foldLoadIntoUser(MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops, MachineInstr &LoadMI, LiveIntervals *LIS) const {
   // The fold and any auxiliary instructions are inserted at MI.
   MachineBasicBlock::iterator InsertPt = MI.getIterator();
   if (DisableMemFold)
@@ -2687,6 +2748,11 @@ MachineInstr *MC6809InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, Machin
   case MC6809::Load_i16_Mem:
   case MC6809::Load_i32_Mem:
   case MC6809::Load_iPtr_Mem:
+  // A reload is the same load.
+  case MC6809::Load_i8_MemKeepCC:
+  case MC6809::Load_i16_MemKeepCC:
+  case MC6809::Load_i32_MemKeepCC:
+  case MC6809::Load_iPtr_MemKeepCC:
     break;
   default:
     return nullptr;
@@ -2701,7 +2767,7 @@ MachineInstr *MC6809InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, Machin
   // PeepholeOptimizer (via the generic optimizeLoadInstr) passes no LIS
   // and must NOT take it: with a free $aq, LDQ+STQ beats the two-LDD/STD
   // copy, so the opportunistic pre-RA fold would be a plain pessimization.
-  if (LIS && MI.getOpcode() == MC6809::Store_i32_Mem && Ops.size() == 1 && Ops[0] == 0) {
+  if (LIS && (MI.getOpcode() == MC6809::Store_i32_Mem || MI.getOpcode() == MC6809::Store_i32_MemKeepCC) && Ops.size() == 1 && Ops[0] == 0) {
     MachineBasicBlock &MBB = *InsertPt->getParent();
     MachineInstr *NewMI = BuildMI(MBB, InsertPt, MI.getDebugLoc(), get(MC6809::Store_i32_SlotToMem)).add(LoadMI.getOperand(1)).add(LoadMI.getOperand(2)).add(MI.getOperand(1)).add(MI.getOperand(2));
     return NewMI;
@@ -4059,6 +4125,39 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
     MC6809::addMissingImplicitOperands(MI);
     expandLoadImm(Builder, MI);
     break;
+  }
+  case MC6809::Load_i8_MemKeepCC:
+  case MC6809::Load_i16_MemKeepCC:
+  case MC6809::Load_i32_MemKeepCC:
+  case MC6809::Load_iPtr_MemKeepCC:
+  case MC6809::Load_i8_SymKeepCC:
+  case MC6809::Load_i16_SymKeepCC:
+  case MC6809::Load_i32_SymKeepCC:
+  case MC6809::Load_iPtr_SymKeepCC:
+  case MC6809::Store_i8_MemKeepCC:
+  case MC6809::Store_i16_MemKeepCC:
+  case MC6809::Store_i32_MemKeepCC:
+  case MC6809::Store_iPtr_MemKeepCC:
+  case MC6809::Store_i8_SymKeepCC:
+  case MC6809::Store_i16_SymKeepCC:
+  case MC6809::Store_i32_SymKeepCC:
+  case MC6809::Store_iPtr_SymKeepCC:
+  case MC6809::Store_i32_SlotToMemKeepCC: {
+    // A spill or reload with something after it that tests the flags as
+    // they were before it: save CC around it, as for a rematerialised
+    // constant above. The push moves S, and a slot reached from S with it.
+    MachineBasicBlock &MBB = *MI.getParent();
+    const DebugLoc &DL = MI.getDebugLoc();
+    BuildMI(MBB, MI, DL, get(MC6809::PSHSs)).addReg(MC6809::CC, RegState::Undef).addReg(MC6809::N, RegState::Implicit).addReg(MC6809::Z, RegState::Implicit).addReg(MC6809::V, RegState::Implicit);
+    BuildMI(MBB, std::next(MI.getIterator()), DL, get(MC6809::PULSs)).addDef(MC6809::CC);
+    MI.setDesc(get(getFlagSettingOpcode(MI.getOpcode())));
+    MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
+    for (unsigned I = 0, E = MI.getNumExplicitOperands(); I + 1 < E; ++I) {
+      const MachineOperand &Base = MI.getOperand(I);
+      if (Base.isReg() && Base.isUse() && Base.getReg() == MC6809::SS)
+        MI.getOperand(I + 1).setImm(MI.getOperand(I + 1).getImm() + 1);
+    }
+    return expandPostRAPseudoImpl(MI);
   }
   case MC6809::Load_i8_Mem:
   case MC6809::Load_i16_Mem:
@@ -7582,6 +7681,65 @@ unsigned MC6809InstrInfo::getStaticStackDirectPageOpcode(unsigned ExtOpc) const 
 unsigned MC6809InstrInfo::getStaticSymOpcode(unsigned MemOpc) const {
   int32_t Sym = MC6809::getStaticSymForm(MemOpc);
   return Sym < 0 ? 0 : Sym;
+}
+
+unsigned MC6809InstrInfo::getKeepCCOpcode(unsigned Opc) {
+  int32_t Twin = MC6809::getKeepCCForm(Opc);
+  return Twin < 0 ? 0 : Twin;
+}
+
+unsigned MC6809InstrInfo::getFlagSettingOpcode(unsigned Opc) {
+  int32_t Plain = MC6809::getFlagSettingForm(Opc);
+  return Plain < 0 ? 0 : Plain;
+}
+
+const std::pair<MCRegister, unsigned> MC6809::FlagRegs[4] = {{MC6809::N, MC6809CC::FlagN}, {MC6809::Z, MC6809CC::FlagZ}, {MC6809::V, MC6809CC::FlagV}, {MC6809::C, MC6809CC::FlagC}};
+
+unsigned MC6809::flagsTestedBy(const MachineInstr &MI) {
+  // What reads the whole of CC, as the pseudos that take a compare's result
+  // do, tests only what its condition does.
+  if (MI.isConditionalBranch() && MI.getNumExplicitOperands() && MI.getOperand(0).isImm())
+    return MC6809CC::flagsTested(MI.getOperand(0).getImm());
+  if (MI.getOpcode() == MC6809::ConditionalImm)
+    return MC6809CC::flagsTested(MI.getOperand(1).getImm());
+  if (MI.getOpcode() == MC6809::CarryAsValue)
+    return MC6809CC::FlagC;
+  return MC6809CC::FlagsAll;
+}
+
+MC6809::FlagUse MC6809::flagUseAfter(MachineBasicBlock &MBB, MachineInstr &MI, const TargetRegisterInfo &TRI) {
+  FlagUse Use;
+  unsigned Pending = MC6809CC::FlagsAll;
+  for (auto It = std::next(MI.getIterator()); It != MBB.end() && Pending; ++It) {
+    if (It->isDebugInstr())
+      continue;
+    unsigned Reads = 0, Writes = 0;
+    for (auto [Reg, Bit] : FlagRegs) {
+      if (It->readsRegister(Reg, &TRI))
+        Reads |= Bit;
+      if (It->modifiesRegister(Reg, &TRI))
+        Writes |= Bit;
+    }
+    Use.Named |= Reads & Pending;
+    Use.Tested |= Reads & flagsTestedBy(*It) & Pending;
+    // Nothing survives a call.
+    Pending &= It->isCall() ? 0 : ~Writes;
+  }
+  if (Pending) {
+    LivePhysRegs LiveOut(TRI);
+    LiveOut.addLiveOuts(MBB);
+    for (auto [Reg, Bit] : FlagRegs) {
+      if (!(Pending & Bit))
+        continue;
+      for (MCRegAliasIterator AI(Reg, &TRI, /*IncludeSelf=*/true); AI.isValid(); ++AI)
+        if (LiveOut.contains(*AI)) {
+          Use.Tested |= Bit;
+          Use.Named |= Bit;
+          break;
+        }
+    }
+  }
+  return Use;
 }
 
 /// Emit a 6809 8-bit register-register operation by loading LHS into
