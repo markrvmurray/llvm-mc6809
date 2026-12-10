@@ -381,6 +381,20 @@ static bool formStepMemOps(MachineFunction &MF) {
         Other = true;
         break;
       }
+      // An instruction between From and the op reads R, which the op is
+      // about to define. A debug value there is no reader: it is noted, and
+      // loses its location if the fold is made.
+      SmallVector<MachineInstr *, 2> DebugBefore;
+      auto ReadBefore = [&](MachineInstr *From, Register R) {
+        for (auto It = std::next(From->getIterator()); &*It != &Op; ++It) {
+          if (!It->readsRegister(R, nullptr))
+            continue;
+          if (!It->isDebugInstr())
+            return true;
+          DebugBefore.push_back(&*It);
+        }
+        return false;
+      };
       if (!Other && Step) {
         PtrIn = Read;
         PtrOut = Step->getOperand(0).getReg();
@@ -392,16 +406,8 @@ static bool formStepMemOps(MachineFunction &MF) {
             StepFirst = true;
             break;
           }
-        if (StepFirst) {
-          bool UsedBetween = false;
-          for (auto It = std::next(Step->getIterator()); &*It != &Op; ++It)
-            if (It->readsRegister(PtrOut, nullptr)) {
-              UsedBetween = true;
-              break;
-            }
-          if (UsedBetween)
-            continue;
-        }
+        if (StepFirst && ReadBefore(Step, PtrOut))
+          continue;
       } else if (Off == 0) {
         // The read pointer is itself a step back of a pointer with no other
         // use, made in this block, and nothing between the step and the op
@@ -409,13 +415,7 @@ static bool formStepMemOps(MachineFunction &MF) {
         MachineInstr *Def = MRI.getVRegDef(Read);
         if (!Def || !IsStep(*Def, -Size) || !MRI.hasOneNonDBGUse(Def->getOperand(1).getReg()))
           continue;
-        bool UsedBetween = false;
-        for (auto It = std::next(Def->getIterator()); &*It != &Op; ++It)
-          if (It->readsRegister(Read, nullptr)) {
-            UsedBetween = true;
-            break;
-          }
-        if (UsedBetween)
+        if (ReadBefore(Def, Read))
           continue;
         Step = Def;
         PtrIn = Def->getOperand(1).getReg();
@@ -450,6 +450,8 @@ static bool formStepMemOps(MachineFunction &MF) {
       // The step is often the very next instruction, where the walk goes next.
       if (Next == Step->getIterator())
         ++Next;
+      for (MachineInstr *Dbg : DebugBefore)
+        Dbg->setDebugValueUndef();
       Op.eraseFromParent();
       Step->eraseFromParent();
       Changed = true;
@@ -836,7 +838,21 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
           // The step goes next to the compare, where the two can be made
           // one again (`cmpb ,u+`), unless something on the way reads the
           // stepped pointer.
-          const bool ReadBetween = any_of(make_range(std::next(Load.getIterator()), MIB.getInstr()->getIterator()), [&](const MachineInstr &I) { return I.readsRegister(Base.getReg(), nullptr); });
+          // A debug value that names it is no reader: it loses its
+          // location when the step moves below it.
+          bool ReadBetween = false;
+          SmallVector<MachineInstr *, 2> DebugBetween;
+          for (MachineInstr &I : make_range(std::next(Load.getIterator()), MIB.getInstr()->getIterator())) {
+            if (!I.readsRegister(Base.getReg(), nullptr))
+              continue;
+            if (I.isDebugInstr())
+              DebugBetween.push_back(&I);
+            else
+              ReadBetween = true;
+          }
+          if (!ReadBetween)
+            for (MachineInstr *Dbg : DebugBetween)
+              Dbg->setDebugValueUndef();
           BuildMI(MBB, ReadBetween ? Load.getIterator() : MIB.getInstr()->getIterator(), Load.getDebugLoc(), TII.get(MC6809::LEAPtrAdd_Imm), Base.getReg()).addReg(Load.getOperand(2).getReg()).addImm(StepSize);
         }
       }
