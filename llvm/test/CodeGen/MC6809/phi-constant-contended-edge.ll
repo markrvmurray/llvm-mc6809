@@ -61,24 +61,30 @@ return:
   ret i16 %retval.0
 }
 
-; Left alone: one input is an extended flag, so the value is put together in
-; the accumulator and never meets the compare's register. The constants stay
-; ahead of the compares.
+; Not for that rule: one input is an extended flag, so the value is put
+; together in the accumulator and never meets the compare's register. (The
+; return is short enough to be repeated on each way to it, and each constant
+; is loaded there.)
 define i16 @is_space(i16 %c) {
 ; CHECK-LABEL: is_space:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    ldd #1
 ; CHECK-NEXT:    cmpx #32
-; CHECK-NEXT:    beq .LBB2_3
-; CHECK-NEXT:  ; %bb.1: ; %lor.rhs
-; CHECK-NEXT:    clrb
+; CHECK-NEXT:    bne .LBB2_2
+; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    ldx #1
+; CHECK-NEXT:    rts
+; CHECK-NEXT:  .LBB2_2: ; %lor.rhs
 ; CHECK-NEXT:    cmpx #8
-; CHECK-NEXT:    ble .LBB2_3
-; CHECK-NEXT:  ; %bb.2: ; %land.rhs
+; CHECK-NEXT:    ble .LBB2_4
+; CHECK-NEXT:  ; %bb.3: ; %land.rhs
 ; CHECK-NEXT:    cmpx #14
+; CHECK-NEXT:    ldb #0
 ; CHECK-NEXT:    rolb
-; CHECK-NEXT:  .LBB2_3: ; %lor.end
+; CHECK-NEXT:    clra
 ; CHECK-NEXT:    tfr d,x
+; CHECK-NEXT:    rts
+; CHECK-NEXT:  .LBB2_4:
+; CHECK-NEXT:    ldx #0
 ; CHECK-NEXT:    rts
 entry:
   %cmp = icmp eq i16 %c, 32
@@ -95,20 +101,22 @@ lor.end:
   ret i16 %lor.ext
 }
 
-; Left alone: the tested pointer is wanted after a call, so it cannot stay
-; in the register it arrived in whatever is done with the constant.
+; Not for that rule: the tested pointer is wanted after a call, so it cannot
+; stay in the register it arrived in whatever is done with the constant.
+; (The return is repeated on the way round the call, where the pointer is
+; known to be null and is the result as it stands.)
 define ptr @kept(ptr %p) {
 ; CHECK-LABEL: kept:
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    pshs u
-; CHECK-NEXT:    tfr x,u
-; CHECK-NEXT:    ldx #0
-; CHECK-NEXT:    cmpu #0
+; CHECK-NEXT:    leax ,x
 ; CHECK-NEXT:    beq .LBB3_2
 ; CHECK-NEXT:  ; %bb.1: ; %if.end
+; CHECK-NEXT:    tfr x,u
 ; CHECK-NEXT:    lbsr g
 ; CHECK-NEXT:    tfr u,x
-; CHECK-NEXT:  .LBB3_2: ; %return
+; CHECK-NEXT:    puls u,pc
+; CHECK-NEXT:  .LBB3_2:
 ; CHECK-NEXT:    puls u,pc
 entry:
   %tobool.not = icmp eq ptr %p, null

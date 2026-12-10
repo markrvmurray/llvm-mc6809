@@ -22,13 +22,13 @@ target triple = "mc6809-unknown-unknown"
 ;
 ; ASM-LABEL: differ:
 ; ASM:       .LBB0_1:
-; ASM-NEXT:  tstb
-; ASM-NEXT:  beq
 ; ASM-NEXT:  ldb ,x+
 ; ASM-NEXT:  lda ,u+
 ; ASM-NEXT:  pshs a
 ; ASM-NEXT:  cmpb ,s+
-; ASM-NEXT:  beq .LBB0_1
+; ASM-NEXT:  bne
+; ASM-NEXT:  tstb
+; ASM-NEXT:  bne .LBB0_1
 define i16 @differ(ptr %l, ptr %r) {
 entry:
   %a0 = load i8, ptr %l, align 1

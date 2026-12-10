@@ -14,17 +14,21 @@ define i16 @sum16(ptr %a, i8 %n) {
 ; M6809-LABEL: sum16:
 ; M6809:       ; %bb.0: ; %entry
 ; M6809-NEXT:    leas -1,s
+; M6809-NEXT:    tstb
+; M6809-NEXT:    beq .LBB0_3
+; M6809-NEXT:  ; %bb.1: ; %while.body.preheader
 ; M6809-NEXT:    stb ,s ; 1-byte Folded Spill
 ; M6809-NEXT:    ldd #0
-; M6809-NEXT:    tst ,s
-; M6809-NEXT:    beq .LBB0_2
-; M6809-NEXT:  .LBB0_1: ; %while.body
+; M6809-NEXT:  .LBB0_2: ; %while.body
 ; M6809-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; M6809-NEXT:    dec ,s ; 1-byte Folded Spill
 ; M6809-NEXT:    addd ,x++
 ; M6809-NEXT:    tst ,s
-; M6809-NEXT:    bne .LBB0_1
-; M6809-NEXT:  .LBB0_2: ; %while.end
+; M6809-NEXT:    bne .LBB0_2
+; M6809-NEXT:    bra .LBB0_4
+; M6809-NEXT:  .LBB0_3:
+; M6809-NEXT:    clra
+; M6809-NEXT:  .LBB0_4: ; %while.end
 ; M6809-NEXT:    tfr d,x
 ; M6809-NEXT:    leas 1,s
 ; M6809-NEXT:    rts

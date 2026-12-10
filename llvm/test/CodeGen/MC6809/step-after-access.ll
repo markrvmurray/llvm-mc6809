@@ -131,10 +131,10 @@ done:
 ; ASM:       .Lfunc_end2:
 ;
 ; BEFORE-LABEL: same:
+; BEFORE:         ldb ,x
+; BEFORE-NEXT:    cmpb ,u
 ; BEFORE:         leax 1,x
 ; BEFORE-NEXT:    leau 1,u
-; BEFORE-NEXT:    ldb ,x
-; BEFORE-NEXT:    cmpb ,u
 define i1 @same(ptr %a, ptr %b) {
 entry:
   %a0 = load i8, ptr %a, align 1

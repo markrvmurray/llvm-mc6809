@@ -389,10 +389,67 @@ static bool isFusedCompareBranch(unsigned Opc) {
   case MC6809::CompareBranch_i16_RegIdx:
   case MC6809::CompareBranch_i8_Mem:
   case MC6809::CompareBranch_i16_Mem:
+  case MC6809::CompareBranch_i8_MemIndirect:
+  case MC6809::CompareBranch_i16_MemIndirect:
+  case MC6809::CompareBranch_i8_Sym:
+  case MC6809::CompareBranch_i16_Sym:
+  case MC6809::CompareBranch_ptr_Imm:
+  case MC6809::CompareBranch_ptr_Reg:
+  case MC6809::CompareBranch_ptr_Mem:
+  case MC6809::CompareBranch_ptr_Sym:
+  case MC6809::CompareBranch_i32_Imm:
     return true;
   default:
     return false;
   }
+}
+
+// A fused compare-and-branch as a branch condition.
+//
+// Branch analysis hands a block's conditional branch to generic code as a
+// condition, a list of operands that only this file reads, and gets it back
+// in insertBranch when the branch is to be made again (after an edge is
+// split, a block is laid out elsewhere, or the condition is reversed). For
+// a plain conditional branch the condition is the condition code alone. A
+// fused compare-and-branch is the whole instruction less its target:
+//
+//     [0] the condition code, as for a plain branch
+//     [1] the opcode
+//     [2] which of its implicit operands are dead, a bit for each in order
+//     [3] the number of memory operands, N
+//     [4 .. 4+N)  the memory operands (each is owned by the function and
+//                 outlives the instruction)
+//     [4+N ..)    the explicit operands between the condition code and the
+//                 target, as they stand
+//
+// so the instruction insertBranch builds is the one analyzeBranch read,
+// flags and memory operands included.
+enum : unsigned { FusedCondOpcode = 1, FusedCondDead = 2, FusedCondNumMem = 3, FusedCondFirstMem = 4 };
+
+// Whether a fused compare-and-branch carries only what a condition records:
+// the implicit operands its description gives it and no others. (One with
+// more, were a pass to add any, stays opaque.)
+static bool fusedBranchIsPlain(const MachineInstr &MI) {
+  const MCInstrDesc &Desc = MI.getDesc();
+  const unsigned NumExplicit = MI.getNumExplicitOperands();
+  if (MI.getNumOperands() - NumExplicit != Desc.implicit_defs().size() + Desc.implicit_uses().size())
+    return false;
+  return NumExplicit >= 3 && MI.getOperand(0).isImm() && MI.getOperand(NumExplicit - 1).isMBB();
+}
+
+static void appendFusedCondition(const MachineInstr &MI, SmallVectorImpl<MachineOperand> &Cond) {
+  const unsigned NumExplicit = MI.getNumExplicitOperands();
+  int64_t Dead = 0;
+  for (unsigned I = NumExplicit, E = MI.getNumOperands(); I != E; ++I)
+    if (MI.getOperand(I).isReg() && MI.getOperand(I).isDef() && MI.getOperand(I).isDead())
+      Dead |= int64_t(1) << (I - NumExplicit);
+  Cond.push_back(MachineOperand::CreateImm(MI.getOpcode()));
+  Cond.push_back(MachineOperand::CreateImm(Dead));
+  Cond.push_back(MachineOperand::CreateImm(MI.getNumMemOperands()));
+  for (MachineMemOperand *MMO : MI.memoperands())
+    Cond.push_back(MachineOperand::CreateImm(reinterpret_cast<intptr_t>(MMO)));
+  for (unsigned I = 1; I != NumExplicit - 1; ++I)
+    Cond.push_back(MI.getOperand(I));
 }
 
 // select the verifier-friendly Bbc/LBlbc variant.
@@ -797,8 +854,11 @@ MachineBasicBlock *MC6809InstrInfo::getBranchDestBlock(const MachineInstr &MI) c
 // Branch analysis.
 // Cond vector output format:
 //   0 elements indicates an unconditional branch.
-//   1 element indicates a conditional branch; the element is
+//   1 element indicates a conditional branch on the flags; the element is
 //     the condition to check.
+//   More than one indicates a fused compare-and-branch: the condition, then
+//     what insertBranch needs to build the instruction again (see
+//     appendFusedCondition).
 bool MC6809InstrInfo::analyzeBranch(MachineBasicBlock &MBB, MachineBasicBlock *&TBB, MachineBasicBlock *&FBB, SmallVectorImpl<MachineOperand> &Cond, bool AllowModify) const {
   // Start from the bottom of the block and work up, examining the
   // terminator instructions.
@@ -819,17 +879,22 @@ bool MC6809InstrInfo::analyzeBranch(MachineBasicBlock &MBB, MachineBasicBlock *&
       return true;
     }
 
-    // Fused compare-and-branch pseudos: opaque to branch analysis.
-    if (isFusedCompareBranch(I->getOpcode()))
+    // A fused compare-and-branch is a conditional branch whose condition
+    // is the instruction itself (see appendFusedCondition).
+    const bool Fused = isFusedCompareBranch(I->getOpcode());
+    if (Fused && !fusedBranchIsPlain(*I))
       return true;
 
     // Operand layout differs by branch kind:
     //   Unconditional (BRAb, LBRAlb, BranchRelative, ...):  (MBB)
     //   Conditional   (Bbc, LBlbc, ConditionalBranchRelative, ...): (CondImm, MBB)
+    //   Fused         (CompareBranch_*, TestBranch_*): (CondImm, ..., MBB)
     // Map operand count → MBB operand index. Anything else is opaque.
     unsigned NumOps = I->getNumExplicitOperands();
     unsigned MBBOpIdx;
-    if (NumOps == 1)
+    if (Fused)
+      MBBOpIdx = NumOps - 1;
+    else if (NumOps == 1)
       MBBOpIdx = 0;
     else if (NumOps == 2)
       MBBOpIdx = 1;
@@ -871,8 +936,8 @@ bool MC6809InstrInfo::analyzeBranch(MachineBasicBlock &MBB, MachineBasicBlock *&
     }
 
     // Handle conditional branches: operand 0 is the condition code immediate,
-    // operand 1 is the target MBB.
-    assert(NumOps == 2 && "Invalid conditional branch");
+    // the last explicit operand the target MBB.
+    assert((Fused || NumOps == 2) && "Invalid conditional branch");
     // Guard against generic MIR instructions (G_BRCOND) where operand 0
     // is a virtual register, not an immediate condition code. These appear
     // before instruction selection and are opaque to branch analysis.
@@ -902,6 +967,16 @@ bool MC6809InstrInfo::analyzeBranch(MachineBasicBlock &MBB, MachineBasicBlock *&
         // Which is a bit more efficient.
         // We conditionally jump to the fall-through block.
         CC = getOppositeCondition(CC);
+        if (Fused) {
+          // The same, in place: the compare stays as it is and the two
+          // branches exchange targets.
+          I->getOperand(0).setImm(CC);
+          I->getOperand(MBBOpIdx).setMBB(UnCondBrIter->getOperand(0).getMBB());
+          UnCondBrIter->getOperand(0).setMBB(TargetBB);
+          UnCondBrIter = MBB.end();
+          I = MBB.end();
+          continue;
+        }
         MachineBasicBlock::iterator OldInst = I;
 
         // Emit short by default; standard LLVM BranchRelaxation widens
@@ -925,6 +1000,8 @@ bool MC6809InstrInfo::analyzeBranch(MachineBasicBlock &MBB, MachineBasicBlock *&
       FBB = TBB;
       TBB = I->getOperand(MBBOpIdx).getMBB();
       Cond.push_back(MachineOperand::CreateImm(CC));
+      if (Fused)
+        appendFusedCondition(*I, Cond);
       continue;
     }
     return true;
@@ -944,8 +1021,6 @@ unsigned MC6809InstrInfo::removeBranch(MachineBasicBlock &MBB, int *BytesRemoved
       continue;
     if (!I->isBranch())
       break;
-    if (isFusedCompareBranch(I->getOpcode()))
-      break;
     // Remove the branch.
     Bytes += getInstSizeInBytes(*I);
     I->eraseFromParent();
@@ -961,7 +1036,6 @@ unsigned MC6809InstrInfo::removeBranch(MachineBasicBlock &MBB, int *BytesRemoved
 unsigned MC6809InstrInfo::insertBranch(MachineBasicBlock &MBB, MachineBasicBlock *TBB, MachineBasicBlock *FBB, ArrayRef<MachineOperand> Cond, const DebugLoc &DL, int *BytesAdded) const {
   // Shouldn't be a fall through.
   assert(TBB && "InsertBranch must not be told to insert a fallthrough");
-  assert(Cond.size() <= 1 && "MC6809 branch conditions have one component!");
   int Bytes = 0;
   unsigned Count = 0;
 
@@ -977,8 +1051,26 @@ unsigned MC6809InstrInfo::insertBranch(MachineBasicBlock &MBB, MachineBasicBlock
     // widens via CFG-split + insertIndirectBranch as needed.
     // pickBbcVariant selects Bbc_NoC for cc that doesn't
     // consume C — verifier-friendly, encoding-equivalent.
-    int64_t CC = Cond[0].getImm();
-    Bytes += getInstSizeInBytes(*BuildMI(&MBB, DL, get(pickBbcVariant(CC))).add(Cond[0]).addMBB(TBB));
+    if (Cond.size() > 1) {
+      // A fused compare-and-branch, made again as analyzeBranch read it.
+      const unsigned NumMem = Cond[FusedCondNumMem].getImm();
+      MachineInstrBuilder MIB = BuildMI(&MBB, DL, get(Cond[FusedCondOpcode].getImm())).add(Cond[0]);
+      for (const MachineOperand &MO : Cond.drop_front(FusedCondFirstMem + NumMem))
+        MIB.add(MO);
+      MIB.addMBB(TBB);
+      const int64_t Dead = Cond[FusedCondDead].getImm();
+      for (unsigned I = MIB->getNumExplicitOperands(), E = MIB->getNumOperands(), Bit = 0; I != E; ++I, ++Bit)
+        if (Dead & (int64_t(1) << Bit))
+          MIB->getOperand(I).setIsDead();
+      SmallVector<MachineMemOperand *, 2> MemRefs;
+      for (const MachineOperand &MO : Cond.slice(FusedCondFirstMem, NumMem))
+        MemRefs.push_back(reinterpret_cast<MachineMemOperand *>(MO.getImm()));
+      MIB.setMemRefs(MemRefs);
+      Bytes += getInstSizeInBytes(*MIB);
+    } else {
+      int64_t CC = Cond[0].getImm();
+      Bytes += getInstSizeInBytes(*BuildMI(&MBB, DL, get(pickBbcVariant(CC))).add(Cond[0]).addMBB(TBB));
+    }
     ++Count;
 
     // If FBB is null, it is implied to be a fall-through block.
@@ -8741,7 +8833,9 @@ void MC6809InstrInfo::expandStepMem(MachineIRBuilder &Builder, MachineInstr &MI)
 }
 
 bool MC6809InstrInfo::reverseBranchCondition(SmallVectorImpl<MachineOperand> &Cond) const {
-  assert(Cond.size() == 1);
+  // The condition code comes first in a fused compare-and-branch's
+  // condition too, and the compare does not depend on it.
+  assert(!Cond.empty());
   switch (Cond[0].getImm()) {
   case MC6809CC::RA:
   case MC6809CC::RN:

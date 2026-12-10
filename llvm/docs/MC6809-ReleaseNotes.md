@@ -121,6 +121,15 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A value a loop hands on when it is left is copied on the way out, not in
+  the loop.** A search that returns the pointer it walks keeps using that
+  pointer while it runs, so the copy into the result's register was made
+  inside the loop, every time round: the compare-and-branch instruction
+  that ends each of the loop's blocks hid the way out from the passes that
+  would have put the copy there. They now see such a branch like any other.
+  Over the tests the code is 0.1% to 0.6% faster at each of the ten levels
+  measured, and the C library is 0.4% to 1.4% smaller at every optimising
+  level (1,698 bytes at `-Os` on the 6309).
 * **A branch on several conditions is a branch on each, with `||` or `&&`
   among them too.** A branch on `c | (a || b)` built a 0/1 value for
   `a || b` and tested it with `c`; in `strncmp`'s loop at `-Os` that value

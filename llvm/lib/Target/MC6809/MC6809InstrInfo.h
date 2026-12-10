@@ -149,6 +149,7 @@ public:
   bool isBranchOffsetInRange(unsigned BranchOpc, int64_t BrOffset) const override;
 
   unsigned getBranchDistanceCost(int64_t Distance) const override;
+  bool splitCriticalEdgesInsideLoops() const override { return false; }
 
   void copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, const DebugLoc &DL, Register DestReg, Register SrcReg, bool KillSrc, bool RenamableDest = false, bool RenamableSrc = false) const override;
 

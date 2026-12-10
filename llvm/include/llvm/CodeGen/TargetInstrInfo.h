@@ -703,6 +703,14 @@ public:
   /// distant block is a longer and slower instruction.
   virtual unsigned getBranchDistanceCost(int64_t Distance) const { return 0; }
 
+  /// \returns true if PHI elimination may split a critical edge between two
+  /// blocks of the same loop, so that a phi's copy runs on that edge alone.
+  /// The block it makes is one more block in the loop, reached and left by a
+  /// jump wherever placement cannot make it fall through. True, the default.
+  /// Where a target answers false, an edge that leaves a loop, enters one, or
+  /// is in none is still split.
+  virtual bool splitCriticalEdgesInsideLoops() const { return true; }
+
   virtual bool isBranchOffsetInRange(unsigned BranchOpc,
                                      int64_t BrOffset) const {
     llvm_unreachable("target did not implement");

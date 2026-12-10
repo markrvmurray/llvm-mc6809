@@ -9,7 +9,7 @@
 
 ; CHECK-LABEL: mr:
 ; CHECK:       .LBB0_{{[0-9]+}}:
-; CHECK-NEXT:  cmpb ,-x
+; CHECK-NEXT:  cmpb ,-{{[xu]}}
 ; CHECK-NEXT:  beq
 ; CHECK-NEXT:  leay -1,y
 ; CHECK-NEXT:  bne

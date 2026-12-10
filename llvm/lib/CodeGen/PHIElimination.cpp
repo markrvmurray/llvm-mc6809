@@ -688,6 +688,10 @@ bool PHIEliminationImpl::SplitPHIEdges(MachineFunction &MF,
       const MachineLoop *PreLoop = MLI ? MLI->getLoopFor(PreMBB) : nullptr;
       if (IsLoopHeader && PreLoop == CurLoop && !SplitAllCriticalEdges)
         continue;
+      // Nor, where the target says so, any other edge that stays in its loop.
+      if (PreLoop && PreLoop == CurLoop && !SplitAllCriticalEdges &&
+          !MF.getSubtarget().getInstrInfo()->splitCriticalEdgesInsideLoops())
+        continue;
 
       // isLiveOutPastPHIs only returns true when the source register is
       // live-out for some other reason than a phi use. That means the copy we

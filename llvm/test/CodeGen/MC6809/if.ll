@@ -35,11 +35,10 @@ define dso_local signext i8 @if_s8(i8 noundef signext %a, i8 noundef signext %b)
 ;
 ; O1-LABEL: if_s8:
 ; O1:       ; %bb.0: ; %entry
-; O1-NEXT:    tfr b,a
-; O1-NEXT:    ldb 2,s
-; O1-NEXT:    tsta
+; O1-NEXT:    tstb
 ; O1-NEXT:    ble .LBB0_2
-; O1-NEXT:  ; %bb.1: ; %return
+; O1-NEXT:  ; %bb.1:
+; O1-NEXT:    ldb 2,s
 ; O1-NEXT:    rts
 ; O1-NEXT:  .LBB0_2: ; %if.end
 ; O1-NEXT:    clrb
@@ -48,11 +47,10 @@ define dso_local signext i8 @if_s8(i8 noundef signext %a, i8 noundef signext %b)
 ;
 ; O2-LABEL: if_s8:
 ; O2:       ; %bb.0: ; %entry
-; O2-NEXT:    tfr b,a
-; O2-NEXT:    ldb 2,s
-; O2-NEXT:    tsta
+; O2-NEXT:    tstb
 ; O2-NEXT:    ble .LBB0_2
-; O2-NEXT:  ; %bb.1: ; %return
+; O2-NEXT:  ; %bb.1:
+; O2-NEXT:    ldb 2,s
 ; O2-NEXT:    rts
 ; O2-NEXT:  .LBB0_2: ; %if.end
 ; O2-NEXT:    clrb
@@ -61,11 +59,10 @@ define dso_local signext i8 @if_s8(i8 noundef signext %a, i8 noundef signext %b)
 ;
 ; O3-LABEL: if_s8:
 ; O3:       ; %bb.0: ; %entry
-; O3-NEXT:    tfr b,a
-; O3-NEXT:    ldb 2,s
-; O3-NEXT:    tsta
+; O3-NEXT:    tstb
 ; O3-NEXT:    ble .LBB0_2
-; O3-NEXT:  ; %bb.1: ; %return
+; O3-NEXT:  ; %bb.1:
+; O3-NEXT:    ldb 2,s
 ; O3-NEXT:    rts
 ; O3-NEXT:  .LBB0_2: ; %if.end
 ; O3-NEXT:    clrb
@@ -114,11 +111,10 @@ define dso_local zeroext i8 @if_u8(i8 noundef zeroext %a, i8 noundef zeroext %b)
 ;
 ; O1-LABEL: if_u8:
 ; O1:       ; %bb.0: ; %entry
-; O1-NEXT:    tfr b,a
-; O1-NEXT:    ldb 2,s
-; O1-NEXT:    tsta
+; O1-NEXT:    tstb
 ; O1-NEXT:    beq .LBB1_2
-; O1-NEXT:  ; %bb.1: ; %return
+; O1-NEXT:  ; %bb.1:
+; O1-NEXT:    ldb 2,s
 ; O1-NEXT:    rts
 ; O1-NEXT:  .LBB1_2: ; %if.end
 ; O1-NEXT:    ldb #-1
@@ -127,11 +123,10 @@ define dso_local zeroext i8 @if_u8(i8 noundef zeroext %a, i8 noundef zeroext %b)
 ;
 ; O2-LABEL: if_u8:
 ; O2:       ; %bb.0: ; %entry
-; O2-NEXT:    tfr b,a
-; O2-NEXT:    ldb 2,s
-; O2-NEXT:    tsta
+; O2-NEXT:    tstb
 ; O2-NEXT:    beq .LBB1_2
-; O2-NEXT:  ; %bb.1: ; %return
+; O2-NEXT:  ; %bb.1:
+; O2-NEXT:    ldb 2,s
 ; O2-NEXT:    rts
 ; O2-NEXT:  .LBB1_2: ; %if.end
 ; O2-NEXT:    ldb #-1
@@ -140,11 +135,10 @@ define dso_local zeroext i8 @if_u8(i8 noundef zeroext %a, i8 noundef zeroext %b)
 ;
 ; O3-LABEL: if_u8:
 ; O3:       ; %bb.0: ; %entry
-; O3-NEXT:    tfr b,a
-; O3-NEXT:    ldb 2,s
-; O3-NEXT:    tsta
+; O3-NEXT:    tstb
 ; O3-NEXT:    beq .LBB1_2
-; O3-NEXT:  ; %bb.1: ; %return
+; O3-NEXT:  ; %bb.1:
+; O3-NEXT:    ldb 2,s
 ; O3-NEXT:    rts
 ; O3-NEXT:  .LBB1_2: ; %if.end
 ; O3-NEXT:    ldb #-1
@@ -205,11 +199,10 @@ define dso_local i16 @if_s16(i16 noundef %a, i16 noundef %b) local_unnamed_addr 
 ;
 ; O1-LABEL: if_s16:
 ; O1:       ; %bb.0: ; %entry
-; O1-NEXT:    ldd 2,s
 ; O1-NEXT:    cmpx #0
 ; O1-NEXT:    ble .LBB2_2
-; O1-NEXT:  ; %bb.1: ; %return
-; O1-NEXT:    tfr d,x
+; O1-NEXT:  ; %bb.1:
+; O1-NEXT:    ldx 2,s
 ; O1-NEXT:    rts
 ; O1-NEXT:  .LBB2_2: ; %if.end
 ; O1-NEXT:    ldd #0
@@ -219,11 +212,10 @@ define dso_local i16 @if_s16(i16 noundef %a, i16 noundef %b) local_unnamed_addr 
 ;
 ; O2-LABEL: if_s16:
 ; O2:       ; %bb.0: ; %entry
-; O2-NEXT:    ldd 2,s
 ; O2-NEXT:    cmpx #0
 ; O2-NEXT:    ble .LBB2_2
-; O2-NEXT:  ; %bb.1: ; %return
-; O2-NEXT:    tfr d,x
+; O2-NEXT:  ; %bb.1:
+; O2-NEXT:    ldx 2,s
 ; O2-NEXT:    rts
 ; O2-NEXT:  .LBB2_2: ; %if.end
 ; O2-NEXT:    ldd #0
@@ -233,11 +225,10 @@ define dso_local i16 @if_s16(i16 noundef %a, i16 noundef %b) local_unnamed_addr 
 ;
 ; O3-LABEL: if_s16:
 ; O3:       ; %bb.0: ; %entry
-; O3-NEXT:    ldd 2,s
 ; O3-NEXT:    cmpx #0
 ; O3-NEXT:    ble .LBB2_2
-; O3-NEXT:  ; %bb.1: ; %return
-; O3-NEXT:    tfr d,x
+; O3-NEXT:  ; %bb.1:
+; O3-NEXT:    ldx 2,s
 ; O3-NEXT:    rts
 ; O3-NEXT:  .LBB2_2: ; %if.end
 ; O3-NEXT:    ldd #0
@@ -301,11 +292,10 @@ define dso_local i16 @if_u16(i16 noundef %a, i16 noundef %b) local_unnamed_addr 
 ;
 ; O1-LABEL: if_u16:
 ; O1:       ; %bb.0: ; %entry
-; O1-NEXT:    ldd 2,s
 ; O1-NEXT:    leax ,x
 ; O1-NEXT:    beq .LBB3_2
-; O1-NEXT:  ; %bb.1: ; %return
-; O1-NEXT:    tfr d,x
+; O1-NEXT:  ; %bb.1:
+; O1-NEXT:    ldx 2,s
 ; O1-NEXT:    rts
 ; O1-NEXT:  .LBB3_2: ; %if.end
 ; O1-NEXT:    ldd #-1
@@ -316,11 +306,10 @@ define dso_local i16 @if_u16(i16 noundef %a, i16 noundef %b) local_unnamed_addr 
 ;
 ; O2-LABEL: if_u16:
 ; O2:       ; %bb.0: ; %entry
-; O2-NEXT:    ldd 2,s
 ; O2-NEXT:    leax ,x
 ; O2-NEXT:    beq .LBB3_2
-; O2-NEXT:  ; %bb.1: ; %return
-; O2-NEXT:    tfr d,x
+; O2-NEXT:  ; %bb.1:
+; O2-NEXT:    ldx 2,s
 ; O2-NEXT:    rts
 ; O2-NEXT:  .LBB3_2: ; %if.end
 ; O2-NEXT:    ldd #-1
@@ -331,11 +320,10 @@ define dso_local i16 @if_u16(i16 noundef %a, i16 noundef %b) local_unnamed_addr 
 ;
 ; O3-LABEL: if_u16:
 ; O3:       ; %bb.0: ; %entry
-; O3-NEXT:    ldd 2,s
 ; O3-NEXT:    leax ,x
 ; O3-NEXT:    beq .LBB3_2
-; O3-NEXT:  ; %bb.1: ; %return
-; O3-NEXT:    tfr d,x
+; O3-NEXT:  ; %bb.1:
+; O3-NEXT:    ldx 2,s
 ; O3-NEXT:    rts
 ; O3-NEXT:  .LBB3_2: ; %if.end
 ; O3-NEXT:    ldd #-1
@@ -466,10 +454,6 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O1-LABEL: if_s32:
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    leas -1,s
-; O1-NEXT:    ldd 9,s
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    ldd 7,s
-; O1-NEXT:    std <__rs1
 ; O1-NEXT:    ldd #-32640
 ; O1-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O1-NEXT:    eora 3,s
@@ -484,8 +468,13 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O1-NEXT:    sbcb ,s+
 ; O1-NEXT:    ldb #0
 ; O1-NEXT:    sbcb #0
-; O1-NEXT:    bne .LBB4_2
-; O1-NEXT:  ; %bb.1: ; %if.end
+; O1-NEXT:    beq .LBB4_2
+; O1-NEXT:  ; %bb.1:
+; O1-NEXT:    ldd 9,s
+; O1-NEXT:    std <__rs0
+; O1-NEXT:    ldd 7,s
+; O1-NEXT:    bra .LBB4_3
+; O1-NEXT:  .LBB4_2: ; %if.end
 ; O1-NEXT:    subb 10,s
 ; O1-NEXT:    lda #0
 ; O1-NEXT:    sbca 9,s
@@ -494,11 +483,11 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O1-NEXT:    sbcb 8,s
 ; O1-NEXT:    lda #0
 ; O1-NEXT:    sbca 7,s
-; O1-NEXT:    std <__rs1
-; O1-NEXT:  .LBB4_2: ; %return
+; O1-NEXT:  .LBB4_3: ; %return
+; O1-NEXT:    pshs d
 ; O1-NEXT:    ldd <__rs0
 ; O1-NEXT:    std 2,x
-; O1-NEXT:    ldd <__rs1
+; O1-NEXT:    puls d
 ; O1-NEXT:    std ,x
 ; O1-NEXT:    leas 1,s
 ; O1-NEXT:    rts
@@ -506,10 +495,6 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O2-LABEL: if_s32:
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    leas -1,s
-; O2-NEXT:    ldd 9,s
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    ldd 7,s
-; O2-NEXT:    std <__rs1
 ; O2-NEXT:    ldd #-32640
 ; O2-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O2-NEXT:    eora 3,s
@@ -524,8 +509,13 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O2-NEXT:    sbcb ,s+
 ; O2-NEXT:    ldb #0
 ; O2-NEXT:    sbcb #0
-; O2-NEXT:    bne .LBB4_2
-; O2-NEXT:  ; %bb.1: ; %if.end
+; O2-NEXT:    beq .LBB4_2
+; O2-NEXT:  ; %bb.1:
+; O2-NEXT:    ldd 9,s
+; O2-NEXT:    std <__rs0
+; O2-NEXT:    ldd 7,s
+; O2-NEXT:    bra .LBB4_3
+; O2-NEXT:  .LBB4_2: ; %if.end
 ; O2-NEXT:    subb 10,s
 ; O2-NEXT:    lda #0
 ; O2-NEXT:    sbca 9,s
@@ -534,11 +524,11 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O2-NEXT:    sbcb 8,s
 ; O2-NEXT:    lda #0
 ; O2-NEXT:    sbca 7,s
-; O2-NEXT:    std <__rs1
-; O2-NEXT:  .LBB4_2: ; %return
+; O2-NEXT:  .LBB4_3: ; %return
+; O2-NEXT:    pshs d
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    std 2,x
-; O2-NEXT:    ldd <__rs1
+; O2-NEXT:    puls d
 ; O2-NEXT:    std ,x
 ; O2-NEXT:    leas 1,s
 ; O2-NEXT:    rts
@@ -546,10 +536,6 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O3-LABEL: if_s32:
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    leas -1,s
-; O3-NEXT:    ldd 9,s
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    ldd 7,s
-; O3-NEXT:    std <__rs1
 ; O3-NEXT:    ldd #-32640
 ; O3-NEXT:    stb ,s ; 1-byte Folded Spill
 ; O3-NEXT:    eora 3,s
@@ -564,8 +550,13 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O3-NEXT:    sbcb ,s+
 ; O3-NEXT:    ldb #0
 ; O3-NEXT:    sbcb #0
-; O3-NEXT:    bne .LBB4_2
-; O3-NEXT:  ; %bb.1: ; %if.end
+; O3-NEXT:    beq .LBB4_2
+; O3-NEXT:  ; %bb.1:
+; O3-NEXT:    ldd 9,s
+; O3-NEXT:    std <__rs0
+; O3-NEXT:    ldd 7,s
+; O3-NEXT:    bra .LBB4_3
+; O3-NEXT:  .LBB4_2: ; %if.end
 ; O3-NEXT:    subb 10,s
 ; O3-NEXT:    lda #0
 ; O3-NEXT:    sbca 9,s
@@ -574,11 +565,11 @@ define dso_local i32 @if_s32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O3-NEXT:    sbcb 8,s
 ; O3-NEXT:    lda #0
 ; O3-NEXT:    sbca 7,s
-; O3-NEXT:    std <__rs1
-; O3-NEXT:  .LBB4_2: ; %return
+; O3-NEXT:  .LBB4_3: ; %return
+; O3-NEXT:    pshs d
 ; O3-NEXT:    ldd <__rs0
 ; O3-NEXT:    std 2,x
-; O3-NEXT:    ldd <__rs1
+; O3-NEXT:    puls d
 ; O3-NEXT:    std ,x
 ; O3-NEXT:    leas 1,s
 ; O3-NEXT:    rts
@@ -683,28 +674,27 @@ define dso_local i32 @if_u32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O1-LABEL: if_u32:
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    ldd 2,s
-; O1-NEXT:    pshs d
-; O1-NEXT:    ldd 10,s
-; O1-NEXT:    std <__rs1
-; O1-NEXT:    ldd 8,s
-; O1-NEXT:    std <__rs0
-; O1-NEXT:    puls d
 ; O1-NEXT:    orb 5,s
 ; O1-NEXT:    ora 4,s
 ; O1-NEXT:    subd #0
-; O1-NEXT:    bne .LBB5_2
-; O1-NEXT:  ; %bb.1: ; %if.end
+; O1-NEXT:    beq .LBB5_2
+; O1-NEXT:  ; %bb.1:
+; O1-NEXT:    ldd 8,s
+; O1-NEXT:    pshs d
+; O1-NEXT:    ldd 8,s
+; O1-NEXT:    bra .LBB5_3
+; O1-NEXT:  .LBB5_2: ; %if.end
 ; O1-NEXT:    ldd #-1
 ; O1-NEXT:    std <__rs0
 ; O1-NEXT:    eorb 9,s
 ; O1-NEXT:    eora 8,s
-; O1-NEXT:    std <__rs1
+; O1-NEXT:    pshs d
 ; O1-NEXT:    ldd <__rs0
-; O1-NEXT:    eorb 7,s
-; O1-NEXT:    eora 6,s
+; O1-NEXT:    eorb 9,s
+; O1-NEXT:    eora 8,s
+; O1-NEXT:  .LBB5_3: ; %return
 ; O1-NEXT:    std <__rs0
-; O1-NEXT:  .LBB5_2: ; %return
-; O1-NEXT:    ldd <__rs1
+; O1-NEXT:    puls d
 ; O1-NEXT:    std 2,x
 ; O1-NEXT:    ldd <__rs0
 ; O1-NEXT:    std ,x
@@ -713,28 +703,27 @@ define dso_local i32 @if_u32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O2-LABEL: if_u32:
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    ldd 2,s
-; O2-NEXT:    pshs d
-; O2-NEXT:    ldd 10,s
-; O2-NEXT:    std <__rs1
-; O2-NEXT:    ldd 8,s
-; O2-NEXT:    std <__rs0
-; O2-NEXT:    puls d
 ; O2-NEXT:    orb 5,s
 ; O2-NEXT:    ora 4,s
 ; O2-NEXT:    subd #0
-; O2-NEXT:    bne .LBB5_2
-; O2-NEXT:  ; %bb.1: ; %if.end
+; O2-NEXT:    beq .LBB5_2
+; O2-NEXT:  ; %bb.1:
+; O2-NEXT:    ldd 8,s
+; O2-NEXT:    pshs d
+; O2-NEXT:    ldd 8,s
+; O2-NEXT:    bra .LBB5_3
+; O2-NEXT:  .LBB5_2: ; %if.end
 ; O2-NEXT:    ldd #-1
 ; O2-NEXT:    std <__rs0
 ; O2-NEXT:    eorb 9,s
 ; O2-NEXT:    eora 8,s
-; O2-NEXT:    std <__rs1
+; O2-NEXT:    pshs d
 ; O2-NEXT:    ldd <__rs0
-; O2-NEXT:    eorb 7,s
-; O2-NEXT:    eora 6,s
+; O2-NEXT:    eorb 9,s
+; O2-NEXT:    eora 8,s
+; O2-NEXT:  .LBB5_3: ; %return
 ; O2-NEXT:    std <__rs0
-; O2-NEXT:  .LBB5_2: ; %return
-; O2-NEXT:    ldd <__rs1
+; O2-NEXT:    puls d
 ; O2-NEXT:    std 2,x
 ; O2-NEXT:    ldd <__rs0
 ; O2-NEXT:    std ,x
@@ -743,28 +732,31 @@ define dso_local i32 @if_u32(i32 noundef %a, i32 noundef %b) local_unnamed_addr 
 ; O3-LABEL: if_u32:
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    ldd 2,s
-; O3-NEXT:    pshs d
-; O3-NEXT:    ldd 10,s
-; O3-NEXT:    std <__rs1
-; O3-NEXT:    ldd 8,s
-; O3-NEXT:    std <__rs0
-; O3-NEXT:    puls d
 ; O3-NEXT:    orb 5,s
 ; O3-NEXT:    ora 4,s
 ; O3-NEXT:    subd #0
-; O3-NEXT:    bne .LBB5_2
-; O3-NEXT:  ; %bb.1: ; %if.end
+; O3-NEXT:    beq .LBB5_2
+; O3-NEXT:  ; %bb.1:
+; O3-NEXT:    ldd 8,s
+; O3-NEXT:    pshs d
+; O3-NEXT:    ldd 8,s
+; O3-NEXT:    std <__rs0
+; O3-NEXT:    puls d
+; O3-NEXT:    std 2,x
+; O3-NEXT:    ldd <__rs0
+; O3-NEXT:    std ,x
+; O3-NEXT:    rts
+; O3-NEXT:  .LBB5_2: ; %if.end
 ; O3-NEXT:    ldd #-1
 ; O3-NEXT:    std <__rs0
 ; O3-NEXT:    eorb 9,s
 ; O3-NEXT:    eora 8,s
-; O3-NEXT:    std <__rs1
+; O3-NEXT:    pshs d
 ; O3-NEXT:    ldd <__rs0
-; O3-NEXT:    eorb 7,s
-; O3-NEXT:    eora 6,s
+; O3-NEXT:    eorb 9,s
+; O3-NEXT:    eora 8,s
 ; O3-NEXT:    std <__rs0
-; O3-NEXT:  .LBB5_2: ; %return
-; O3-NEXT:    ldd <__rs1
+; O3-NEXT:    puls d
 ; O3-NEXT:    std 2,x
 ; O3-NEXT:    ldd <__rs0
 ; O3-NEXT:    std ,x

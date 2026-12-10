@@ -1,0 +1,190 @@
+# RUN: llc -mtriple=mc6809 -run-pass=machine-loops,liveintervals,phi-node-elimination -verify-machineinstrs -o - %s | FileCheck %s
+#
+# A block that ends in a compare-and-branch instruction has the edges out of
+# it split like any other block's. Both ways out of this loop go to a block
+# whose phi takes a value the loop goes on using, the pointer it walks from
+# the first and the end it walks to from the second, so a copy made in the
+# loop for it would stay there: each is made in a block of its own on the
+# way out.
+#
+# The first way out is the branch's own target, and the new block is put next,
+# so the branch is turned round to go to the other block: taken away and put
+# back with the opposite condition (7 becomes 6). It keeps its operands, the
+# memory it reads and the flags marked dead.
+#
+# In the second function the phi is inside the loop, at the join after a
+# block that is skipped. The edge that skips it stays in the loop and is not
+# split: a block there would be one more block to go through each time
+# round. The copy is made ahead of the branch.
+
+# CHECK-LABEL: name: find
+# CHECK:       bb.3.loop:
+# CHECK-NEXT:    successors: %bb.[[EXIT1:[0-9]+]](0x04000000), %bb.4(0x7c000000)
+# CHECK:         %[[Q:[0-9]+]]:index16 = COPY
+# CHECK-NEXT:    %[[X:[0-9]+]]:acc8_cmp = Load_i8_Mem %[[Q]], 0
+# CHECK-NEXT:    CompareBranch_i8_Mem 6, %[[X]], %{{[0-9]+}}, 0, %bb.4, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c :: (load (s8) from %ir.k)
+# CHECK-NOT:     COPY
+# CHECK:       bb.[[EXIT1]]:
+# CHECK-NEXT:    successors: %bb.5(0x80000000)
+# CHECK:         %[[OUT:[0-9]+]]:index16 = COPY %[[Q]]
+# CHECK-NEXT:    BRAb %bb.5
+# CHECK:       bb.4.next:
+# CHECK-NEXT:    successors: %bb.[[EXIT2:[0-9]+]](0x04000000), %bb.3(0x7c000000)
+# CHECK:         %[[N:[0-9]+]]:index16 = LEAPtrAdd_Imm %[[Q]], 1
+# CHECK-NEXT:    %{{[0-9]+}}:index16 = COPY %[[N]]
+# CHECK-NEXT:    CompareBranch_ptr_Reg 6, %[[N]], %[[E:[0-9]+]], %bb.3, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+# CHECK:       bb.[[EXIT2]]:
+# CHECK-NEXT:    successors: %bb.5(0x80000000)
+# CHECK:         %[[OUT]]:index16 = COPY %[[E]]
+# CHECK:       bb.5.out:
+
+# CHECK-LABEL: name: inside
+# CHECK:       bb.1.loop:
+# CHECK-NEXT:    successors: %bb.3(0x30000000), %bb.2(0x50000000)
+# CHECK:         %[[Q:[0-9]+]]:index16 = COPY
+# CHECK-NEXT:    %[[X:[0-9]+]]:acc8 = Load_i8_Mem %[[Q]], 0
+# CHECK-NEXT:    %[[J:[0-9]+]]:index16 = COPY %[[Q]]
+# CHECK-NEXT:    TestBranch_i8_Reg 7, %[[X]], %bb.3, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+# CHECK-NEXT:    LongBranchRelative %bb.2
+# CHECK:       bb.2.skip:
+# CHECK-NEXT:    successors: %bb.3(0x80000000)
+# CHECK:         %[[J]]:index16 = COPY
+# CHECK:       bb.3.join:
+# CHECK-NEXT:    successors: %bb.4(0x04000000), %bb.1(0x7c000000)
+
+--- |
+  target triple = "mc6809-unknown-unknown"
+
+  define ptr @find(ptr %p, ptr %e, ptr %k) {
+  entry:
+    %c0 = icmp eq ptr %p, %e
+    br i1 %c0, label %out, label %loop.preheader
+
+  loop.preheader:
+    br label %loop
+
+  loop:
+    %q = phi ptr [ %n, %next ], [ %p, %loop.preheader ]
+    %x = load i8, ptr %q, align 1
+    %y = load i8, ptr %k, align 1
+    %c = icmp eq i8 %x, %y
+    br i1 %c, label %out, label %next
+
+  next:
+    %n = getelementptr i8, ptr %q, i16 1
+    %c1 = icmp eq ptr %n, %e
+    br i1 %c1, label %out, label %loop
+
+  out:
+    %r = phi ptr [ null, %entry ], [ %e, %next ], [ %q, %loop ]
+    ret ptr %r
+  }
+
+  define ptr @inside(ptr %p, ptr %e) {
+  entry:
+    br label %loop
+
+  loop:
+    %q = phi ptr [ %p, %entry ], [ %n, %join ]
+    %x = load i8, ptr %q, align 1
+    %c = icmp eq i8 %x, 0
+    br i1 %c, label %join, label %skip
+
+  skip:
+    %s = getelementptr i8, ptr %q, i16 2
+    br label %join
+
+  join:
+    %j = phi ptr [ %q, %loop ], [ %s, %skip ]
+    %n = getelementptr i8, ptr %j, i16 1
+    %d = icmp eq ptr %n, %e
+    br i1 %d, label %out, label %loop
+
+  out:
+    ret ptr %n
+  }
+...
+---
+name:            find
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 2, size: 2, alignment: 1, isImmutable: true }
+  - { id: 1, offset: 0, size: 2, alignment: 1, isImmutable: true }
+body:             |
+  bb.0.entry:
+    successors: %bb.1(0x30000000), %bb.2(0x50000000)
+    liveins: $ix
+  
+    %0:index16 = COPY $ix
+    %1:index16 = Load_iPtr_Mem %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.1, align 1)
+    CompareBranch_ptr_Reg 6, %0, %1, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+  
+  bb.1:
+    successors: %bb.5(0x80000000)
+  
+    %14:index16 = Load_iPtr_Imm i16 0, implicit-def dead $nz, implicit-def dead $v
+    BRAb %bb.5
+  
+  bb.2.loop.preheader:
+    successors: %bb.3(0x80000000)
+  
+    %2:index16 = Load_iPtr_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.0, align 1)
+  
+  bb.3.loop:
+    successors: %bb.5(0x04000000), %bb.4(0x7c000000)
+  
+    %6:index16 = PHI %11, %bb.4, %0, %bb.2
+    %7:acc8_cmp = Load_i8_Mem %6, 0, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.q)
+    CompareBranch_i8_Mem 7, %7, %2, 0, %bb.5, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c :: (load (s8) from %ir.k)
+    LongBranchRelative %bb.4
+  
+  bb.4.next:
+    successors: %bb.5(0x04000000), %bb.3(0x7c000000)
+  
+    %11:index16 = LEAPtrAdd_Imm %6, 1
+    CompareBranch_ptr_Reg 7, %11, %1, %bb.5, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.3
+  
+  bb.5.out:
+    %13:index16 = PHI %14, %bb.1, %1, %bb.4, %6, %bb.3
+    $ix = COPY %13
+    RTSr implicit $ix
+...
+---
+name:            inside
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 0, size: 2, alignment: 1, isImmutable: true }
+body:             |
+  bb.0.entry:
+    successors: %bb.1(0x80000000)
+    liveins: $ix
+  
+    %0:index16 = COPY $ix
+    %1:index16 = Load_iPtr_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.0, align 1)
+  
+  bb.1.loop:
+    successors: %bb.3(0x30000000), %bb.2(0x50000000)
+  
+    %3:index16 = PHI %0, %bb.0, %11, %bb.3
+    %4:acc8 = Load_i8_Mem %3, 0, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.q)
+    TestBranch_i8_Reg 7, %4, %bb.3, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.2
+  
+  bb.2.skip:
+    successors: %bb.3(0x80000000)
+  
+    %8:index16 = LEAPtrAdd_Imm %3, 2
+  
+  bb.3.join:
+    successors: %bb.4(0x04000000), %bb.1(0x7c000000)
+  
+    %9:index16 = PHI %3, %bb.1, %8, %bb.2
+    %11:index16 = LEAPtrAdd_Imm %9, 1
+    CompareBranch_ptr_Reg 7, %11, %1, %bb.4, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.1
+  
+  bb.4.out:
+    $ix = COPY %11
+    RTSr implicit $ix
+...

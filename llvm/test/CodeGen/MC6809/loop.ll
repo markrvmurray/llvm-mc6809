@@ -99,12 +99,12 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O1:       ; %bb.0: ; %entry
 ; MC6809-O1-NEXT:    pshs u,y
 ; MC6809-O1-NEXT:    tfr s,u
-; MC6809-O1-NEXT:    ldy #0
-; MC6809-O1-NEXT:    sty <__rs0
 ; MC6809-O1-NEXT:    tstb
 ; MC6809-O1-NEXT:    ble .LBB0_3
 ; MC6809-O1-NEXT:  ; %bb.1: ; %for.body.preheader
 ; MC6809-O1-NEXT:    clra
+; MC6809-O1-NEXT:    ldy #0
+; MC6809-O1-NEXT:    sty <__rs0
 ; MC6809-O1-NEXT:    tfr d,y
 ; MC6809-O1-NEXT:    clrb
 ; MC6809-O1-NEXT:  .LBB0_2: ; %for.body
@@ -113,7 +113,11 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O1-NEXT:    std <__rs0
 ; MC6809-O1-NEXT:    leay -1,y
 ; MC6809-O1-NEXT:    bne .LBB0_2
-; MC6809-O1-NEXT:  .LBB0_3: ; %for.end
+; MC6809-O1-NEXT:    bra .LBB0_4
+; MC6809-O1-NEXT:  .LBB0_3:
+; MC6809-O1-NEXT:    ldd #0
+; MC6809-O1-NEXT:    std <__rs0
+; MC6809-O1-NEXT:  .LBB0_4: ; %for.end
 ; MC6809-O1-NEXT:    ldx <__rs0
 ; MC6809-O1-NEXT:    tfr u,s
 ; MC6809-O1-NEXT:    puls u,y,pc
@@ -122,12 +126,12 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O2:       ; %bb.0: ; %entry
 ; MC6809-O2-NEXT:    pshs u,y
 ; MC6809-O2-NEXT:    tfr s,u
-; MC6809-O2-NEXT:    ldy #0
-; MC6809-O2-NEXT:    sty <__rs0
 ; MC6809-O2-NEXT:    tstb
 ; MC6809-O2-NEXT:    ble .LBB0_3
 ; MC6809-O2-NEXT:  ; %bb.1: ; %for.body.preheader
 ; MC6809-O2-NEXT:    clra
+; MC6809-O2-NEXT:    ldy #0
+; MC6809-O2-NEXT:    sty <__rs0
 ; MC6809-O2-NEXT:    tfr d,y
 ; MC6809-O2-NEXT:    clrb
 ; MC6809-O2-NEXT:  .LBB0_2: ; %for.body
@@ -136,7 +140,11 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O2-NEXT:    std <__rs0
 ; MC6809-O2-NEXT:    leay -1,y
 ; MC6809-O2-NEXT:    bne .LBB0_2
-; MC6809-O2-NEXT:  .LBB0_3: ; %for.end
+; MC6809-O2-NEXT:    bra .LBB0_4
+; MC6809-O2-NEXT:  .LBB0_3:
+; MC6809-O2-NEXT:    ldd #0
+; MC6809-O2-NEXT:    std <__rs0
+; MC6809-O2-NEXT:  .LBB0_4: ; %for.end
 ; MC6809-O2-NEXT:    ldx <__rs0
 ; MC6809-O2-NEXT:    tfr u,s
 ; MC6809-O2-NEXT:    puls u,y,pc
@@ -145,12 +153,12 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O3:       ; %bb.0: ; %entry
 ; MC6809-O3-NEXT:    pshs u,y
 ; MC6809-O3-NEXT:    tfr s,u
-; MC6809-O3-NEXT:    ldy #0
-; MC6809-O3-NEXT:    sty <__rs0
 ; MC6809-O3-NEXT:    tstb
-; MC6809-O3-NEXT:    ble .LBB0_3
+; MC6809-O3-NEXT:    ble .LBB0_4
 ; MC6809-O3-NEXT:  ; %bb.1: ; %for.body.preheader
 ; MC6809-O3-NEXT:    clra
+; MC6809-O3-NEXT:    ldy #0
+; MC6809-O3-NEXT:    sty <__rs0
 ; MC6809-O3-NEXT:    tfr d,y
 ; MC6809-O3-NEXT:    clrb
 ; MC6809-O3-NEXT:  .LBB0_2: ; %for.body
@@ -159,8 +167,12 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O3-NEXT:    std <__rs0
 ; MC6809-O3-NEXT:    leay -1,y
 ; MC6809-O3-NEXT:    bne .LBB0_2
-; MC6809-O3-NEXT:  .LBB0_3: ; %for.end
+; MC6809-O3-NEXT:  ; %bb.3: ; %for.end
 ; MC6809-O3-NEXT:    ldx <__rs0
+; MC6809-O3-NEXT:    tfr u,s
+; MC6809-O3-NEXT:    puls u,y,pc
+; MC6809-O3-NEXT:  .LBB0_4:
+; MC6809-O3-NEXT:    ldx #0
 ; MC6809-O3-NEXT:    tfr u,s
 ; MC6809-O3-NEXT:    puls u,y,pc
 ;
@@ -168,17 +180,22 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; HD6309:       ; %bb.0: ; %entry
 ; HD6309-NEXT:    pshs u
 ; HD6309-NEXT:    tfr s,u
-; HD6309-NEXT:    clrw
 ; HD6309-NEXT:    tstb
-; HD6309-NEXT:    ble .LBB0_3
+; HD6309-NEXT:    ble .LBB0_4
 ; HD6309-NEXT:  ; %bb.1: ; %for.body.preheader
 ; HD6309-NEXT:    clra
+; HD6309-NEXT:    clrw
 ; HD6309-NEXT:  .LBB0_2: ; %for.body
 ; HD6309-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; HD6309-NEXT:    addw ,x++
 ; HD6309-NEXT:    addd #-1
 ; HD6309-NEXT:    bne .LBB0_2
-; HD6309-NEXT:  .LBB0_3: ; %for.end
+; HD6309-NEXT:  ; %bb.3: ; %for.end
+; HD6309-NEXT:    tfr w,x
+; HD6309-NEXT:    tfr u,s
+; HD6309-NEXT:    puls u,pc
+; HD6309-NEXT:  .LBB0_4:
+; HD6309-NEXT:    clrw
 ; HD6309-NEXT:    tfr w,x
 ; HD6309-NEXT:    tfr u,s
 ; HD6309-NEXT:    puls u,pc

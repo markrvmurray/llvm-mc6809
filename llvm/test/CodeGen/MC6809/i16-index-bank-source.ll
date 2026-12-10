@@ -77,8 +77,9 @@ define i16 @cmp_keep_both(i16 %v, ptr %q) {
   ret i16 %s
 }
 ; CHECK-LABEL: cmp_keep_both:
-; MC6809-NOT:   pshs
-; MC6809:       cmpx <__rs0
+; MC6809:       stx <__rs0
+; MC6809-NEXT:  ld[[R:[xu]]] {{[0-9]+}},s
+; MC6809-NEXT:  cmp[[R]] <__rs0
 ; MC6809-NEXT:  {{l?}}bgt
-; HD6309:       cmpr x,d
+; HD6309:       cmpr {{[xu]}},d
 ; HD6309-NEXT:  {{l?}}blt

@@ -92,17 +92,15 @@ define dso_local i16 @cmp_imm_byte_load_phi_no_wrap(ptr noundef readonly capture
 ; CHECK-NEXT:    cmpa #10
 ; CHECK-NEXT:    blo .LBB0_7
 ; CHECK-NEXT:  .LBB0_8: ; %while.end
-; CHECK-NEXT:    ldd #0
-; CHECK-NEXT:    subd <__rs0
-; CHECK-NEXT:    std <__rs1
 ; CHECK-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    cmpb #45
-; CHECK-NEXT:    beq .LBB0_10
-; CHECK-NEXT:  ; %bb.9: ; %select.false3
-; CHECK-NEXT:    ldd <__rs0
-; CHECK-NEXT:    std <__rs1
+; CHECK-NEXT:    bne .LBB0_10
+; CHECK-NEXT:  ; %bb.9:
+; CHECK-NEXT:    ldd #0
+; CHECK-NEXT:    subd <__rs0
+; CHECK-NEXT:    std <__rs0
 ; CHECK-NEXT:  .LBB0_10: ; %select.end2
-; CHECK-NEXT:    ldx <__rs1
+; CHECK-NEXT:    ldx <__rs0
 ; CHECK-NEXT:    leas 2,s
 ; CHECK-NEXT:    puls u,pc
 entry:
