@@ -1,0 +1,292 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+# Hand-authored, from the loops of newlib's memcpy-1 test. A value kept in a
+# direct-page register is loaded into a machine register in each block that
+# uses it. A load of what the register already holds, on every way into the
+# block, goes; one at the head of a block that only some predecessors reach
+# holding the value moves to the others.
+
+--- |
+  define void @one_predecessor() {
+    ret void
+  }
+  define void @loop_head_tests_the_count() {
+    ret void
+  }
+  define void @flags_set_by_something_else() {
+    ret void
+  }
+  define void @predecessor_goes_elsewhere_too() {
+    ret void
+  }
+  define void @register_rewritten_after_the_store() {
+    ret void
+  }
+  define void @two_ways_in() {
+    ret void
+  }
+  define void @two_ways_in_for_size() optsize {
+    ret void
+  }
+...
+# The compare leaves D alone, and bb.1 is reached from bb.0 only.
+#     ldd <__rs3 ; cmpd #1024 ; beq ; ldd <__rs3 ; cmpd <__rs0
+# CHECK-LABEL: name: one_predecessor
+# CHECK:      bb.0:
+# CHECK:        LDDd $rs3
+# CHECK-NEXT:   CMPDi16 1024, {{.*}}implicit $ad
+# CHECK:      bb.1:
+# CHECK:        liveins: $rs0, $rs3, $aa, $ab
+# CHECK-NOT:    LDDd
+# CHECK:        CMPDd $rs0
+---
+name: one_predecessor
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.2(0x04000000), %bb.1(0x7c000000)
+    liveins: $rs0, $rs3
+    LDDd $rs3, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    CMPDi16 1024, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit killed $ad
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    successors: %bb.2(0x80000000)
+    liveins: $rs0, $rs3
+    LDDd $rs3, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    CMPDd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit killed $ad
+  bb.2:
+    RTSr
+...
+
+# A count down kept in a direct-page register. The loop's head tests what
+# the loop's end has just stored, and the branch reads the flags the load
+# set:
+#     L: ldd <__rs0 ; beq out ; clrb ; stb ,x+ ; ldd <__rs0 ; addd #-1 ; std <__rs0 ; (L)
+# The load moves to the block before the loop, and the flags come from it
+# and from the store.
+# CHECK-LABEL: name: loop_head_tests_the_count
+# CHECK:      bb.0:
+# CHECK:        LDDd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+# CHECK:      bb.1:
+# CHECK:        STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad
+# CHECK:      bb.2:
+# CHECK:        liveins: $ix, $rs0, $n, $z, $v, $aa, $ab
+# CHECK-NOT:    LDDd
+# CHECK:        Bbc_OnlyZ 6, %bb.1, implicit $z
+---
+name: loop_head_tests_the_count
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.2(0x80000000)
+    liveins: $ix, $rs0
+    BRAb %bb.2
+  bb.1:
+    successors: %bb.2(0x80000000)
+    liveins: $ix, $rs0
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $ab
+    STBi_Inc1 killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ab, implicit-def $ix
+    LDDd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    ADDDi16 -1, implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit killed $ad, implicit-def $ad
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+  bb.2:
+    successors: %bb.3(0x04000000), %bb.1(0x7c000000)
+    liveins: $ix, $rs0
+    LDDd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    Bbc_OnlyZ 6, %bb.1, implicit $z
+  bb.3:
+    RTSr
+...
+
+# The same loop, with X stepped after the store: the step sets Z, so the
+# flags at the loop's head would not be the count's. The load stays.
+# CHECK-LABEL: name: flags_set_by_something_else
+# CHECK:      bb.2:
+# CHECK:        LDDd $rs0
+# CHECK-NEXT:   Bbc_OnlyZ 6, %bb.1
+---
+name: flags_set_by_something_else
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.2(0x80000000)
+    liveins: $ix, $rs0
+    BRAb %bb.2
+  bb.1:
+    successors: %bb.2(0x80000000)
+    liveins: $ix, $rs0
+    LDDd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    ADDDi16 -1, implicit-def $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit killed $ad, implicit-def $ad
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+    LEAXi_o5 1, killed $ix, implicit-def $ix, implicit-def $z
+  bb.2:
+    successors: %bb.3(0x04000000), %bb.1(0x7c000000)
+    liveins: $ix, $rs0
+    LDDd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    Bbc_OnlyZ 6, %bb.1, implicit $z
+  bb.3:
+    RTSr
+...
+
+# The block before the loop can also go round it (to bb.3), so a load put at
+# its end would be made on a path that made none. The load stays.
+# CHECK-LABEL: name: predecessor_goes_elsewhere_too
+# CHECK:      bb.0:
+# CHECK-NOT:    LDXd
+# CHECK:      bb.2:
+# CHECK:        LDXd $rs1
+# CHECK-NEXT:   CMPXi16 1024
+---
+name: predecessor_goes_elsewhere_too
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.2(0x40000000), %bb.3(0x40000000)
+    liveins: $ab, $rs1
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ab
+    Bbc_OnlyZ 7, %bb.3, implicit killed $z
+    BRAb %bb.2
+  bb.1:
+    successors: %bb.2(0x80000000)
+    liveins: $rs1
+    LDXd killed $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit-def $ix
+    LEAXi_o5 1, killed $ix, implicit-def $ix, implicit-def $z
+    STXd undef $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ix, implicit-def $rs1
+  bb.2:
+    successors: %bb.3(0x04000000), %bb.1(0x7c000000)
+    liveins: $rs1
+    LDXd $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit-def $ix
+    CMPXi16 1024, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit killed $ix
+    Bbc_OnlyZ 6, %bb.1, implicit killed $z
+  bb.3:
+    RTSr
+...
+
+# X is loaded with something else after the store, so nothing reaches the
+# loop's head holding the value. The load stays where it is.
+# CHECK-LABEL: name: register_rewritten_after_the_store
+# CHECK:      bb.0:
+# CHECK-NOT:    LDXd
+# CHECK:      bb.2:
+# CHECK:        LDXd $rs1
+# CHECK-NEXT:   CMPXi16 1024
+---
+name: register_rewritten_after_the_store
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.2(0x80000000)
+    liveins: $rs1
+    BRAb %bb.2
+  bb.1:
+    successors: %bb.2(0x80000000)
+    liveins: $rs1
+    LDXd killed $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit-def $ix
+    LEAXi_o5 1, killed $ix, implicit-def $ix, implicit-def $z
+    STXd undef $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ix, implicit-def $rs1
+    LDXi16 0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+  bb.2:
+    successors: %bb.3(0x04000000), %bb.1(0x7c000000)
+    liveins: $rs1
+    LDXd $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit-def $ix
+    CMPXi16 1024, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit killed $ix
+    Bbc_OnlyZ 6, %bb.1, implicit killed $z
+  bb.3:
+    RTSr
+...
+# Two ways into the loop and two ways round it. A load goes at the end of
+# each way in, and none is left in the loop.
+# CHECK-LABEL: name: two_ways_in
+# CHECK:      bb.1:
+# CHECK:        LDXd $rs1
+# CHECK-NEXT:   BRAb %bb.5
+# CHECK:      bb.2:
+# CHECK:        LDXd $rs1
+# CHECK-NEXT:   BRAb %bb.5
+# CHECK:      bb.5:
+# CHECK-NOT:    LDXd
+# CHECK:        CMPXi16 1024
+---
+name: two_ways_in
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1(0x40000000), %bb.2(0x40000000)
+    liveins: $ab, $rs1
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    successors: %bb.5(0x80000000)
+    liveins: $ab, $rs1
+    BRAb %bb.5
+  bb.2:
+    successors: %bb.5(0x80000000)
+    liveins: $ab, $rs1
+    BRAb %bb.5
+  bb.3:
+    successors: %bb.5(0x40000000), %bb.4(0x40000000)
+    liveins: $ab, $rs1, $ix
+    LEAXi_o5 1, killed $ix, implicit-def $ix, implicit-def $z
+    STXd undef $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ix, implicit-def $rs1
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab
+    Bbc_OnlyZ 7, %bb.4, implicit killed $z
+    BRAb %bb.5
+  bb.4:
+    successors: %bb.5(0x80000000)
+    liveins: $ab, $rs1
+  bb.5:
+    successors: %bb.6(0x04000000), %bb.3(0x7c000000)
+    liveins: $ab, $rs1
+    LDXd $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit-def $ix
+    CMPXi16 1024, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    Bbc_OnlyZ 6, %bb.3, implicit killed $z
+  bb.6:
+    RTSr
+...
+# The same in a function compiled for size: two loads for one is a load
+# more. The load stays in the loop.
+# CHECK-LABEL: name: two_ways_in_for_size
+# CHECK:      bb.1:
+# CHECK-NEXT:   successors
+# CHECK-NEXT:   liveins
+# CHECK-NEXT: {{^ *$}}
+# CHECK-NEXT:   BRAb %bb.5
+# CHECK:      bb.5:
+# CHECK:        LDXd $rs1
+# CHECK-NEXT:   CMPXi16 1024
+---
+name: two_ways_in_for_size
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1(0x40000000), %bb.2(0x40000000)
+    liveins: $ab, $rs1
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    successors: %bb.5(0x80000000)
+    liveins: $ab, $rs1
+    BRAb %bb.5
+  bb.2:
+    successors: %bb.5(0x80000000)
+    liveins: $ab, $rs1
+    BRAb %bb.5
+  bb.3:
+    successors: %bb.5(0x40000000), %bb.4(0x40000000)
+    liveins: $ab, $rs1, $ix
+    LEAXi_o5 1, killed $ix, implicit-def $ix, implicit-def $z
+    STXd undef $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ix, implicit-def $rs1
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab
+    Bbc_OnlyZ 7, %bb.4, implicit killed $z
+    BRAb %bb.5
+  bb.4:
+    successors: %bb.5(0x80000000)
+    liveins: $ab, $rs1
+  bb.5:
+    successors: %bb.6(0x04000000), %bb.3(0x7c000000)
+    liveins: $ab, $rs1
+    LDXd $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit-def $ix
+    CMPXi16 1024, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    Bbc_OnlyZ 6, %bb.3, implicit killed $z
+  bb.6:
+    RTSr
+...

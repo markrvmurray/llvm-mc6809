@@ -50,6 +50,8 @@ STATISTIC(NumImmediateOpsShortened, "Byte operations with a constant replaced by
 STATISTIC(NumPullPushElided, "puls r; pshs r pairs removed where r is rewritten next");
 STATISTIC(NumDPReloadsElided, "Redundant direct-page reloads removed");
 STATISTIC(NumBytePairsFused, "Byte pairs on one 16-bit location fused into a 16-bit instruction");
+STATISTIC(NumDPReloadsHeldOnEntry, "Direct-page reloads of a value held since an earlier block removed");
+STATISTIC(NumDPLoadsMovedToPredecessors, "Direct-page loads at the head of a block moved to the predecessors that lack the value");
 STATISTIC(NumDPReloadsToTransfer, "Direct-page reloads replaced by a transfer from the storing register");
 STATISTIC(NumDeadDPStores, "Dead stores to direct-page registers removed");
 STATISTIC(NumDPByteReloadsElided, "Direct-page byte reloads of a register's own byte removed");
@@ -80,6 +82,13 @@ static cl::opt<bool> EnableKnownConstants("mc6809-enable-known-constants", cl::i
 
 namespace {
 
+// A direct-page register and the machine register that holds its value.
+struct HeldSlot {
+  MCPhysReg Slot;
+  MCPhysReg Reg;
+  bool operator==(const HeldSlot &O) const { return Slot == O.Slot && Reg == O.Reg; }
+};
+
 class MC6809LateOptimization : public MachineFunctionPass {
 public:
   static char ID;
@@ -98,7 +107,8 @@ public:
   bool carryAsValue(MachineFunction &MF) const;
   bool constantResultInPlace(MachineFunction &MF) const;
   bool fuseBytePairs(MachineBasicBlock &MBB) const;
-  bool elideRedundantLoad(MachineBasicBlock &MBB) const;
+  bool elideRedundantLoad(MachineBasicBlock &MBB, ArrayRef<HeldSlot> HeldOnEntry = {}) const;
+  bool elideLoadsHeldOnEntry(MachineFunction &MF) const;
   bool elideDeadDPStore(MachineBasicBlock &MBB) const;
   bool foldLEAIntoLoad(MachineBasicBlock &MBB) const;
   bool formPostIncrement(MachineBasicBlock &MBB) const;
@@ -131,6 +141,8 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
     Changed |= hoistDiamondFalseLoad(MBB);
     Changed |= foldMemoryRMW(MBB);
   }
+  // After the blocks have each been done, so that the pairs are fused.
+  Changed |= elideLoadsHeldOnEntry(MF);
   // Once more, for the constants the block passes moved.
   Changed |= elideKnownConstants(MF);
   Changed |= carryAsValue(MF);
@@ -2115,6 +2127,51 @@ bool MC6809LateOptimization::fuseBytePairs(MachineBasicBlock &MBB) const {
   return Changed;
 }
 
+// The direct-page register MI loads from or stores to, and the register it
+// loads or stores: one of LoadReg and StoreReg is set, with Slot, or none.
+static void directPageAccess(const MachineInstr &MI, Register &LoadReg, Register &StoreReg, Register &Slot) {
+  LoadReg = dpLoadValueReg(MI.getOpcode());
+  StoreReg = dpStoreValueReg(MI.getOpcode());
+  Slot = Register();
+  if ((LoadReg || StoreReg) && MI.getOperand(0).isReg() && MI.getOperand(0).getReg().isPhysical())
+    Slot = MI.getOperand(0).getReg();
+  else
+    LoadReg = StoreReg = Register();
+}
+
+// What MI does to the record of which register holds which direct-page
+// register. Every concrete instruction is marked as having side effects, so
+// that flag says nothing here. What ends a mirror is a def of its holder or
+// of its slot, and each instruction names the registers it writes; a call,
+// a trap or inline assembly may write anything.
+static void stepHeldSlots(MC6809ValueTracker &T, MachineInstr &MI) {
+  if (MI.isDebugInstr())
+    return;
+  bool WritesAnything = MI.isCall() || MI.isInlineAsm() || MI.getOpcode() == MC6809::SWIx || MI.getOpcode() == MC6809::SWI2x || MI.getOpcode() == MC6809::SWI3x || MI.getOpcode() == MC6809::OS9x;
+  for (const MachineOperand &MO : MI.operands())
+    WritesAnything |= MO.isRegMask();
+  if (WritesAnything) {
+    T.clear();
+    return;
+  }
+  Register LoadReg, StoreReg, Slot;
+  directPageAccess(MI, LoadReg, StoreReg, Slot);
+  if (MI.mayStore())
+    T.storeAlias(MI, false, Register());
+  for (const MachineOperand &MO : MI.operands())
+    if (MO.isReg() && MO.isDef() && MO.getReg().isPhysical()) {
+      T.clearHolder(MO.getReg());
+      T.clearBase(MO.getReg());
+    }
+  if (LoadReg)
+    T.set({Slot, 0}, LoadReg, MI);
+  else if (StoreReg)
+    T.set({Slot, 0}, StoreReg, MI);
+}
+
+static void extendKnownRegLiveness(MachineInstr &MI, unsigned I, const TargetRegisterInfo &TRI);
+static bool extendHolderLiveness(MachineInstr &MI, Register Holder, const TargetRegisterInfo &TRI);
+
 // Drop a direct-page load whose value register still provably holds the same
 // slot's contents, from an earlier identical load or from the store that
 // filled the slot:
@@ -2130,7 +2187,12 @@ bool MC6809LateOptimization::fuseBytePairs(MachineBasicBlock &MBB) const {
 // still exactly what the access that set up the mirror left (both loads and
 // stores set N and Z from the value and clear V) with nothing in between
 // rewriting them.
-bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
+//
+// HeldOnEntry is what the registers hold where the block starts, on every
+// way into it (elideLoadsHeldOnEntry). A load of one of those goes as well,
+// if its flags are dead, and the register is made live back to wherever it
+// was written.
+bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB, ArrayRef<HeldSlot> HeldOnEntry) const {
   MachineFunction &MF = *MBB.getParent();
   const auto &TRI = *MF.getSubtarget().getRegisterInfo();
   if (!MF.getRegInfo().tracksLiveness())
@@ -2196,29 +2258,25 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
   };
 
   MC6809ValueTracker T(MF, TRI);
+  for (const HeldSlot &H : HeldOnEntry)
+    T.setHeld(H.Slot, H.Reg);
   for (MachineInstr &MI : llvm::make_early_inc_range(MBB)) {
     if (MI.isDebugInstr())
       continue;
-    Register LoadReg = dpLoadValueReg(MI.getOpcode());
-    Register StoreReg = dpStoreValueReg(MI.getOpcode());
-    Register Slot;
-    if ((LoadReg || StoreReg) && MI.getOperand(0).isReg() && MI.getOperand(0).getReg().isPhysical())
-      Slot = MI.getOperand(0).getReg();
-    else
-      LoadReg = StoreReg = Register();
-
-    // Every concrete instruction is marked as having side effects, so that
-    // flag says nothing here. What ends a mirror is a def of its holder or of
-    // its slot, and each instruction names the registers it writes; a call
-    // or inline assembly may write anything.
-    if (MI.isCall() || MI.isInlineAsm()) {
-      T.clear();
-      continue;
-    }
+    Register LoadReg, StoreReg, Slot;
+    directPageAccess(MI, LoadReg, StoreReg, Slot);
 
     if (LoadReg) {
       MC6809ValueTracker::Key K{Slot, 0};
       MC6809ValueTracker::Mirror *M = T.find(K);
+      // Held since before the block. There is no access here whose flags
+      // could stand for the load's.
+      if (M && M->Reg == LoadReg && !M->Est && FlagsDeadAfter(MI) && extendHolderLiveness(MI, LoadReg, TRI)) {
+        MI.eraseFromParent();
+        ++NumDPReloadsHeldOnEntry;
+        Changed = true;
+        continue;
+      }
       if (M && M->Reg == LoadReg && M->Est) {
         MachineInstr &Prior = *M->Est;
         bool Ok = FlagsDeadAfter(MI);
@@ -2262,7 +2320,7 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
         bool Held = false;
         for (auto &E : T.entries()) {
           const MC6809ValueTracker::Mirror &W = E.second;
-          if (!W.Reg.isValid() || !W.IsImaginary || E.first.Offset != 0 || !TRI.isSuperRegister(Slot, E.first.Base))
+          if (!W.Reg.isValid() || !W.Est || !W.IsImaginary || E.first.Offset != 0 || !TRI.isSuperRegister(Slot, E.first.Base))
             continue;
           int InSlot = MC6809InstrInfo::getSubRegByteOffset(TRI, E.first.Base, Slot);
           Held = InSlot >= 0 && W.Reg != LoadReg && MC6809InstrInfo::getSubRegByteOffset(TRI, W.Reg, LoadReg) == InSlot;
@@ -2318,17 +2376,7 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB) const {
       }
     }
 
-    if (MI.mayStore())
-      T.storeAlias(MI, false, Register());
-    for (const MachineOperand &MO : MI.operands())
-      if (MO.isReg() && MO.isDef() && MO.getReg().isPhysical()) {
-        T.clearHolder(MO.getReg());
-        T.clearBase(MO.getReg());
-      }
-    if (LoadReg)
-      T.set({Slot, 0}, LoadReg, MI);
-    else if (StoreReg)
-      T.set({Slot, 0}, StoreReg, MI);
+    stepHeldSlots(T, MI);
   }
   return Changed;
 }
@@ -3040,6 +3088,219 @@ static void extendKnownRegLiveness(MachineInstr &MI, unsigned I, const TargetReg
       if (Seen.insert(P).second)
         Work.push_back({P, P->rbegin()});
   }
+}
+
+// The followed registers that make up Holder, which a load MI fills. None
+// if Holder is not made up of them, or if MI is marked as defining a
+// register that is not part of Holder: with MI gone that one would reach its
+// later uses from before MI, and nothing here follows it there.
+static SmallVector<unsigned, 2> holderParts(const MachineInstr &MI, Register Holder, const TargetRegisterInfo &TRI) {
+  const KnownRegTable &Table = knownRegTable(TRI);
+  SmallVector<unsigned, 2> Parts;
+  unsigned Bytes = 0;
+  for (unsigned I = 0; I < NumRealKnown; ++I)
+    if (TRI.isSubRegisterEq(Holder, Table.Regs[I])) {
+      Parts.push_back(I);
+      Bytes += MC6809InstrInfo::getValueRegBytes(Table.Regs[I]);
+    }
+  if (Bytes != unsigned(MC6809InstrInfo::getValueRegBytes(Holder)))
+    return {};
+  auto IsFlag = [](Register R) { return R == MC6809::NZ || R == MC6809::N || R == MC6809::Z || R == MC6809::V || R == MC6809::C; };
+  for (const MachineOperand &MO : MI.all_defs())
+    if (MO.getReg().isPhysical() && !IsFlag(MO.getReg()) && !TRI.isSubRegisterEq(Holder, MO.getReg()))
+      return {};
+  return Parts;
+}
+
+// The load MI of Holder is going because Holder has held the value since an
+// earlier block. Make Holder live from wherever it was last written to MI,
+// on every path. False, with nothing done, if that cannot be followed.
+static bool extendHolderLiveness(MachineInstr &MI, Register Holder, const TargetRegisterInfo &TRI) {
+  SmallVector<unsigned, 2> Parts = holderParts(MI, Holder, TRI);
+  for (unsigned I : Parts)
+    extendKnownRegLiveness(MI, I, TRI);
+  return !Parts.empty();
+}
+
+// Which registers hold which direct-page registers where each block starts,
+// whichever way it is reached, and the loads that makes redundant:
+//     ldd <__rs3 ; cmpd #1024 ; beq L        ldd <__rs3 ; cmpd #1024 ; beq L
+//     ldd <__rs3 ; cmpd <__rs0 ; bhs M   ->  cmpd <__rs0 ; bhs M
+// A value kept in a direct-page register is loaded where each of its uses
+// needs it in a machine register, a block at a time. What a block starts
+// with is what all of its predecessors end with.
+//
+// A block that starts with such a load, where only some of its predecessors
+// end holding the value, is the head of a loop whose own end has just
+// stored it:
+//     L: ldd <__rs0 ; bne B ; ...             ldd <__rs0
+//     B: ... ; addd #-1 ; std <__rs0     ->   L: bne B ; ...
+//        (falls into L)                       B: ... ; addd #-1 ; std <__rs0
+// The load moves to the end of each predecessor that lacks the value, if
+// the block is all that follows it: every path then makes the load once at
+// most, where it made it once exactly, and the ones through the holders do
+// not make it. The flags the load set may be read, as they are here. They
+// then come from whatever set them last in each predecessor, which has to
+// be a load or a store of this register and this value, and they are live
+// into the block.
+bool MC6809LateOptimization::elideLoadsHeldOnEntry(MachineFunction &MF) const {
+  const auto &TRI = *MF.getSubtarget().getRegisterInfo();
+  if (!MF.getRegInfo().tracksLiveness())
+    return false;
+
+  // What is held at the end of each block reached so far. A block not yet
+  // reached constrains nothing, so what a loop starts with is tried against
+  // its back edge and gives way only if the loop changes it.
+  using HeldSlots = SmallVector<HeldSlot, 4>;
+  DenseMap<const MachineBasicBlock *, HeldSlots> Out;
+  ReversePostOrderTraversal<MachineFunction *> RPOT(&MF);
+  auto InOf = [&](const MachineBasicBlock &MBB) {
+    HeldSlots In;
+    // Nothing is known where control arrives from outside.
+    if (&MBB == &MF.front() || MBB.isEHPad() || MBB.hasAddressTaken())
+      return In;
+    bool Any = false;
+    for (const MachineBasicBlock *P : MBB.predecessors()) {
+      auto It = Out.find(P);
+      if (It == Out.end())
+        continue;
+      if (Any)
+        erase_if(In, [&](const HeldSlot &H) { return !is_contained(It->second, H); });
+      else
+        In = It->second;
+      Any = true;
+    }
+    return In;
+  };
+  auto EndOf = [&](MachineBasicBlock &MBB) {
+    MC6809ValueTracker T(MF, TRI);
+    for (const HeldSlot &H : InOf(MBB))
+      T.setHeld(H.Slot, H.Reg);
+    for (MachineInstr &MI : MBB)
+      stepHeldSlots(T, MI);
+    HeldSlots End;
+    for (auto &E : T.entries())
+      if (E.second.Reg.isValid() && E.second.IsImaginary && E.first.Offset == 0)
+        End.push_back({MCPhysReg(E.first.Base.id()), MCPhysReg(E.second.Reg.id())});
+    sort(End, [](const HeldSlot &A, const HeldSlot &B) { return A.Slot < B.Slot; });
+    return End;
+  };
+  bool AnyHeld = false;
+  for (bool Again = true; Again;) {
+    Again = false;
+    for (MachineBasicBlock *MBB : RPOT) {
+      HeldSlots End = EndOf(*MBB);
+      AnyHeld |= !End.empty();
+      auto [It, New] = Out.try_emplace(MBB, End);
+      if (New || It->second != End) {
+        It->second = End;
+        Again = true;
+      }
+    }
+    if (!AnyHeld)
+      return false;
+  }
+
+  auto WritesFlags = [&](const MachineInstr &I) { return I.modifiesRegister(MC6809::N, &TRI) || I.modifiesRegister(MC6809::Z, &TRI) || I.modifiesRegister(MC6809::V, &TRI) || I.modifiesRegister(MC6809::NZ, &TRI); };
+  bool OptForSize = MF.getFunction().hasOptSize();
+
+  // The load that MBB starts with, moved to the predecessors that lack its
+  // value.
+  auto MoveFirstLoad = [&](MachineBasicBlock &MBB) {
+    if (&MBB == &MF.front() || MBB.isEHPad() || MBB.hasAddressTaken())
+      return false;
+    auto First = MBB.getFirstNonDebugInstr();
+    if (First == MBB.end())
+      return false;
+    MachineInstr &MI = *First;
+    Register LoadReg, StoreReg, Slot;
+    directPageAccess(MI, LoadReg, StoreReg, Slot);
+    if (!LoadReg || holderParts(MI, LoadReg, TRI).empty())
+      return false;
+    bool FlagsRead = !flagDeadAfter(MBB, MI, MC6809::N, TRI) || !flagDeadAfter(MBB, MI, MC6809::Z, TRI) || !flagDeadAfter(MBB, MI, MC6809::V, TRI);
+    HeldSlot Want{MCPhysReg(Slot.id()), MCPhysReg(LoadReg.id())};
+    SmallVector<MachineBasicBlock *, 4> Holders, Lacking;
+    for (MachineBasicBlock *P : MBB.predecessors()) {
+      auto It = Out.find(P);
+      if (It == Out.end())
+        return false;
+      (is_contained(It->second, Want) ? Holders : Lacking).push_back(P);
+    }
+    // With every predecessor a holder and the flags unread, the load goes
+    // with the others, below.
+    if (Holders.empty() || (Lacking.empty() && !FlagsRead))
+      return false;
+    // One load in, one out, where space matters; otherwise no more put in
+    // than there are ways round them.
+    if (Lacking.size() > 1 && (OptForSize || Lacking.size() > Holders.size()))
+      return false;
+    for (MachineBasicBlock *P : Lacking) {
+      if (P == &MBB || P->succ_size() != 1)
+        return false;
+      // What ends it neither reads what the load writes nor writes what it
+      // reads.
+      for (auto T = P->getFirstTerminator(); T != P->end(); ++T)
+        if (T->readsRegister(LoadReg, &TRI) || T->modifiesRegister(LoadReg, &TRI) || T->modifiesRegister(Slot, &TRI) || T->readsRegister(MC6809::N, &TRI) || T->readsRegister(MC6809::Z, &TRI) || T->readsRegister(MC6809::V, &TRI) || T->isCall())
+          return false;
+    }
+    // The flags, from each holder: what set them last is an access of this
+    // value in this register, which left them as the load would.
+    SmallVector<MachineInstr *, 4> FlagSetters;
+    if (FlagsRead)
+      for (MachineBasicBlock *P : Holders) {
+        MachineInstr *Setter = nullptr;
+        for (MachineInstr &I : reverse(*P))
+          if (!I.isDebugInstr() && WritesFlags(I)) {
+            Setter = &I;
+            break;
+          }
+        if (!Setter || Setter == &MI)
+          return false;
+        Register L, S, At;
+        directPageAccess(*Setter, L, S, At);
+        if (At != Slot || (L != LoadReg && S != LoadReg))
+          return false;
+        FlagSetters.push_back(Setter);
+      }
+
+    for (MachineBasicBlock *P : Lacking) {
+      MachineInstr *Copy = MF.CloneMachineInstr(&MI);
+      P->insert(P->getFirstTerminator(), Copy);
+      for (MachineOperand &MO : Copy->operands())
+        if (MO.isReg()) {
+          if (MO.isUse())
+            MO.setIsKill(false);
+          else
+            MO.setIsDead(false);
+        }
+      Out[P] = EndOf(*P);
+    }
+    for (MachineInstr *Setter : FlagSetters)
+      for (Register F : {MC6809::N, MC6809::Z, MC6809::V, MC6809::NZ})
+        Setter->clearRegisterDeads(F);
+    if (FlagsRead)
+      for (MCPhysReg F : {MC6809::N, MC6809::Z, MC6809::V})
+        if (!MBB.isLiveIn(F) && !(F != MC6809::V && MBB.isLiveIn(MC6809::NZ)))
+          MBB.addLiveIn(F);
+    extendHolderLiveness(MI, LoadReg, TRI);
+    MI.eraseFromParent();
+    NumDPLoadsMovedToPredecessors += Lacking.size();
+    if (Lacking.empty())
+      ++NumDPReloadsHeldOnEntry;
+    return true;
+  };
+
+  // A load removed leaves what its block ends with as it was, and one moved
+  // to a predecessor changes what only that predecessor ends with, so what
+  // was worked out above holds throughout.
+  bool Changed = false;
+  for (MachineBasicBlock *MBB : RPOT) {
+    Changed |= MoveFirstLoad(*MBB);
+    HeldSlots In = InOf(*MBB);
+    if (!In.empty())
+      Changed |= elideRedundantLoad(*MBB, In);
+  }
+  return Changed;
 }
 
 // Neither byte of D is read after From before it is written again, or

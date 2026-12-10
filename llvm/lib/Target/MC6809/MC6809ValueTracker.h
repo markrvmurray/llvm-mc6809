@@ -49,7 +49,8 @@ public:
     int SpillFI = INT_MIN;       // spill slot, or INT_MIN
     bool IsFrame = false;        // frame location (not a spill slot)
     bool IsImaginary = false;    // a direct-page imaginary register
-    MachineInstr *Est = nullptr; // the access that set it up
+    MachineInstr *Est = nullptr; // the access that set it up; none if it
+                                 // was held on entry to the block
   };
 
   MC6809ValueTracker(const MachineFunction &MF, const TargetRegisterInfo &TRI);
@@ -66,6 +67,11 @@ public:
   /// Record that Reg holds the value at K, set up by the load or store Est
   /// (whose memory operand says what the memory is).
   void set(const Key &K, Register Reg, MachineInstr &Est, bool SourceKilled = false);
+
+  /// Record that Reg holds the value of the direct-page imaginary register
+  /// Slot, and has since before the block: no access in it set the mirror up,
+  /// so it has no Est.
+  void setHeld(Register Slot, Register Reg);
 
   /// A def or kill of R: no mirror is held in R any more.
   void clearHolder(Register R);

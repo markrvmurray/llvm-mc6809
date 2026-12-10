@@ -94,6 +94,19 @@ tag with no section here is not published.
   the fourteen levels measured and 1.6% slower at one, and the C library is
   within 30 bytes of its size before. A call to any other function predicts
   nothing, as it may be the work the loop is there to do.
+* **A value in a direct-page register is not loaded twice running.** A value
+  kept in a direct-page register is loaded into D or X in each block that
+  uses it. The load was dropped when the register still held the value from
+  earlier in the same block, and no further: the block after a compare
+  loaded it again (`ldd <__rs3 ; cmpd #1024 ; beq ; ldd <__rs3`), and the
+  head of a loop loaded what the loop's end had just stored
+  (`std <__rs0 ; ldd <__rs0 ; bne`). What each register holds is now followed
+  from block to block. A load of what every way into the block already holds
+  goes, and one at the head of a block moves to the ways in that lack the
+  value, which for a loop is the block before it. The C library is 285 to
+  665 bytes smaller at every optimizing level, and its tests are 0.06% to
+  1.16% faster in total, most at `-Oz`, where newlib's `memcpy-1` is 15%
+  faster.
 * **D saved less often.** A value kept in a direct-page register is now
   tested, compared with a constant and stepped by a constant in a free index
   register (`ldx <__rs3 ; leax 1,x ; stx <__rs3 ; cmpx #1024`) where D used

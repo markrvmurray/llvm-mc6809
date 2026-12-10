@@ -136,6 +136,16 @@ void MC6809ValueTracker::set(const Key &K, Register Reg, MachineInstr &Est, bool
     Entries.push_back({K, New});
 }
 
+void MC6809ValueTracker::setHeld(Register Slot, Register Reg) {
+  assert((MC6809::Imag8RegClass.contains(Slot) || MC6809::Imag16RegClass.contains(Slot)) && "only a direct-page register is held across blocks");
+  Key K{Slot, 0};
+  Mirror New{Reg, false, INT_MIN, false, true, nullptr};
+  if (Mirror *M = find(K))
+    *M = New;
+  else
+    Entries.push_back({K, New});
+}
+
 void MC6809ValueTracker::clearHolder(Register R) {
   for (auto &E : Entries)
     if (E.second.Reg.isValid() && TRI.regsOverlap(E.second.Reg, R))
