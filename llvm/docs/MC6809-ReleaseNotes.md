@@ -121,6 +121,19 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **Loops are laid out with the reach of a short branch in mind.** The
+  blocks of a loop can start at any one of them, and the choice was made by
+  counting the jumps and fall-throughs each start gives. That count took a
+  branch to cost the same wherever it goes, where one out of the reach of an
+  8-bit offset is two bytes and two or three cycles more. So a long loop
+  body could be put between a loop's head and its step to turn one jump
+  into a fall-through, leaving the head, a `continue` and the step each a
+  long branch from the next (`lbsr wctomb ; cmpx #1 ; bge ; lbra`). The
+  branches each start would leave out of short range are now counted too.
+  `test-iconv`, most of which is one such loop, is 1.7% faster at `-O3` and
+  1.6% at `-O2` on the 6309, 0.8% to 1.4% elsewhere; `memcpy-1` is 2.3%
+  faster at `-Os`. The C library's tests are faster in total at all ten
+  levels measured, by up to 0.23%.
 * **At `-Os` and `-Oz` a two-way branch tests for the likely target.** A
   block that ends in a conditional branch and a jump, neither to the code
   that follows it, runs the jump whenever the branch is not taken. Above

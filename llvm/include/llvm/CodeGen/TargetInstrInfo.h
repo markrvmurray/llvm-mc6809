@@ -693,6 +693,16 @@ public:
 
   /// \returns true if a branch from an instruction with opcode \p BranchOpc
   ///  bytes is capable of jumping to a position \p BrOffset bytes away.
+  /// \returns What a branch costs for its target being \p Distance bytes
+  /// from it, over what it costs to one close by, in the units of block
+  /// placement's cost of a jump instruction (-jump-inst-cost). Zero, the
+  /// default, for every distance: a branch costs the same wherever it goes.
+  /// Where a target answers otherwise, block placement counts, for each way
+  /// of rotating a loop's blocks, the branches inside the loop that the
+  /// rotation would leave this far apart. For a target whose branch to a
+  /// distant block is a longer and slower instruction.
+  virtual unsigned getBranchDistanceCost(int64_t Distance) const { return 0; }
+
   virtual bool isBranchOffsetInRange(unsigned BranchOpc,
                                      int64_t BrOffset) const {
     llvm_unreachable("target did not implement");

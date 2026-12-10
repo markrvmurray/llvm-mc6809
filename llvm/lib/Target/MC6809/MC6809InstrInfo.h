@@ -148,6 +148,8 @@ public:
 
   bool isBranchOffsetInRange(unsigned BranchOpc, int64_t BrOffset) const override;
 
+  unsigned getBranchDistanceCost(int64_t Distance) const override;
+
   void copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, const DebugLoc &DL, Register DestReg, Register SrcReg, bool KillSrc, bool RenamableDest = false, bool RenamableSrc = false) const override;
 
   // An inline-asm memory operand prints as `0,r` (see PrintAsmMemoryOperand),

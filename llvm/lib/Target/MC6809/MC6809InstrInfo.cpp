@@ -684,6 +684,11 @@ unsigned MC6809InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
 
 // XXXX FixMe: MarkM. Branch offset relaxation should cover for all sins committed, but only
 // once we have lowered to non-pseudo instructions.
+// A branch out of the reach of an 8-bit offset is the long form: two bytes
+// more, and two cycles more (three for a conditional one that is taken).
+// Block placement has a jump (`bra`, 3 cycles) at 6, so 5.
+unsigned MC6809InstrInfo::getBranchDistanceCost(int64_t Distance) const { return isInt<8>(Distance) ? 0 : 5; }
+
 bool MC6809InstrInfo::isBranchOffsetInRange(unsigned BranchOpc, int64_t BrOffset) const {
   // Branch ranges (signed offset from PC after the instruction):
   //   Short branches (BRA, BCC, BCS, etc.):    8-bit signed: -128..+127

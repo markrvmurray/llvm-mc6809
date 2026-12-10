@@ -2571,12 +2571,45 @@ void MachineBlockPlacement::rotateLoopWithProfile(
     }
   }
 
+  // Where the target's branches cost more the further they go, a rotation
+  // also decides which of the loop's own branches are long: the blocks on
+  // either side of the point of rotation, neighbours before, end up the
+  // length of the loop apart. Collect each block's place in the chain and
+  // each edge between two of its blocks.
+  struct ChainEdge {
+    unsigned From, To;
+    BlockFrequency Freq;
+  };
+  SmallVector<ChainEdge, 32> ChainEdges;
+  SmallVector<int64_t, 32> ChainOffset;
+  int64_t ChainSize = 0;
+  bool CountDistance = TII->getBranchDistanceCost(INT32_MAX) != 0 ||
+                       TII->getBranchDistanceCost(INT32_MIN) != 0;
+  if (CountDistance) {
+    DenseMap<const MachineBasicBlock *, unsigned> ChainIndex;
+    for (MachineBasicBlock *BB : LoopChain) {
+      ChainIndex[BB] = ChainOffset.size();
+      ChainOffset.push_back(ChainSize);
+      for (const MachineInstr &MI : *BB)
+        ChainSize += TII->getInstSizeInBytes(MI);
+    }
+    for (MachineBasicBlock *BB : LoopChain)
+      for (MachineBasicBlock *Succ : BB->successors())
+        if (auto It = ChainIndex.find(Succ); It != ChainIndex.end())
+          ChainEdges.push_back(
+              {ChainIndex[BB], It->second,
+               MBFI->getBlockFreq(BB) * MBPI->getEdgeProbability(BB, Succ)});
+    ChainOffset.push_back(ChainSize);
+  }
+  unsigned ChainLength = ChainOffset.empty() ? 0 : ChainOffset.size() - 1;
+
   // In this loop we iterate every block in the loop chain and calculate the
   // cost assuming the block is the head of the loop chain. When the loop ends,
   // we should have found the best candidate as the loop chain's head.
+  unsigned HeadIndex = 0;
   for (auto Iter = LoopChain.begin(), TailIter = std::prev(LoopChain.end()),
             EndIter = LoopChain.end();
-       Iter != EndIter; Iter++, TailIter++) {
+       Iter != EndIter; Iter++, TailIter++, HeadIndex++) {
     // TailIter is used to track the tail of the loop chain if the block we are
     // checking (pointed by Iter) is the head of the chain.
     if (TailIter == LoopChain.end())
@@ -2625,6 +2658,27 @@ void MachineBlockPlacement::rotateLoopWithProfile(
                                   : TailToHeadFreq;
         Cost += ScaleBlockFrequency(TailToHeadFreq, MisfetchCost) +
                 ScaleBlockFrequency(ColderEdgeFreq, JumpInstCost);
+      }
+    }
+
+    // The branches inside the loop that this rotation leaves far from their
+    // targets. A block's place is its old one, taken round from the new
+    // head; a branch leaves from its block's end, and one to the block laid
+    // out next is no branch.
+    if (CountDistance && ChainSize) {
+      int64_t HeadOffset = ChainOffset[HeadIndex];
+      auto Place = [&](unsigned I) {
+        int64_t Off = ChainOffset[I] - HeadOffset;
+        return Off < 0 ? Off + ChainSize : Off;
+      };
+      for (const ChainEdge &E : ChainEdges) {
+        unsigned Next = E.From + 1 == ChainLength ? 0 : E.From + 1;
+        if (E.To == Next && Next != HeadIndex)
+          continue;
+        int64_t End =
+            Place(E.From) + ChainOffset[E.From + 1] - ChainOffset[E.From];
+        Cost += ScaleBlockFrequency(
+            E.Freq, TII->getBranchDistanceCost(Place(E.To) - End));
       }
     }
 
