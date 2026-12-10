@@ -31,9 +31,9 @@ define dso_local i16 @cmp_imm_byte_load_phi_no_wrap(ptr noundef readonly capture
 ; CHECK-LABEL: cmp_imm_byte_load_phi_no_wrap:
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    pshs u,d
-; CHECK-NEXT:    lda ,x
-; CHECK-NEXT:    sta ,s ; 1-byte Folded Spill
-; CHECK-NEXT:    cmpa #45
+; CHECK-NEXT:    ldb ,x
+; CHECK-NEXT:    stb ,s ; 1-byte Folded Spill
+; CHECK-NEXT:    cmpb #45
 ; CHECK-NEXT:    beq .LBB0_2
 ; CHECK-NEXT:  ; %bb.1: ; %entry
 ; CHECK-NEXT:    clrb

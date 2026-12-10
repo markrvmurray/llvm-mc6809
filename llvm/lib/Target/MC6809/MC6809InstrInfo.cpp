@@ -2084,21 +2084,6 @@ void MC6809InstrInfo::copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::ite
   }
 }
 
-const TargetRegisterClass *MC6809InstrInfo::canFoldCopy(const MachineInstr &MI, const TargetInstrInfo &TII, unsigned FoldIdx) const {
-  if (!MI.getMF()->getFunction().doesNotRecurse())
-    return TargetInstrInfo::canFoldCopy(MI, TII, FoldIdx);
-
-  Register FoldReg = MI.getOperand(FoldIdx).getReg();
-  if (MC6809::ACC8RegClass.contains(FoldReg))
-    return TargetInstrInfo::canFoldCopy(MI, TII, FoldIdx);
-  if (FoldReg.isVirtual()) {
-    const auto *RC = MI.getMF()->getRegInfo().getRegClass(FoldReg);
-    if (RC == &MC6809::ACC8RegClass)
-      return TargetInstrInfo::canFoldCopy(MI, TII, FoldIdx);
-  }
-  return nullptr;
-}
-
 // A byte operand that may be read in a direct-page byte (ACC8_AB_DP) is only
 // read there by the operation that takes it. Spilled and reloaded, it is a
 // byte in A or B like any other: narrow the class before the spill code

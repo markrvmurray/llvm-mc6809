@@ -121,6 +121,19 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A value kept in the frame is reloaded straight into the register that wants it.**
+  When the register allocator splits a value into pieces, a copy starts each
+  new piece, and where the value is in the frame that copy is simply a
+  reload.  It was made one only for byte registers: for anything wider, in a
+  function that does not recurse (nearly every one), the value was reloaded
+  into a register of its own and copied from there.  The rule came with the
+  6502 backend this one started from, where a non-recursive function's frame
+  is static memory.  Without it the C library is 764 to 801 bytes smaller at
+  `-O2`, `-Os` and `-Oz` (600 at `-Og`, 33 for the 6309 at `-Os`), and the
+  tests are faster at each of the fourteen levels measured: 0.27% at `-Os`,
+  1.0% for the 6309 at `-Os`, 0.12% at `-Og`.  `test-many-malloc` is 10.5%
+  faster at `-Os` and 15.2% on the 6309.  With floating point on the 6309
+  the library is 130 bytes larger at `-Os`.
 * **A loop's count is stepped and tested by one instruction where the loop leaves on several conditions.**
   `strncmp` leaves its loop when the bytes differ, when one is zero, or when
   the count runs out.  The three were one branch when the loop strength

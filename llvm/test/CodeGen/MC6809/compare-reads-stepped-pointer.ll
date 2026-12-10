@@ -14,7 +14,7 @@ target triple = "mc6809-unknown-unknown"
 ; CHECK-LABEL: differ:
 ; CHECK:       .LBB0_1:
 ; CHECK:         ldb ,x+
-; CHECK-NEXT:    cmpb ,u+
+; CHECK-NEXT:    cmpb ,y+
 ; CHECK-NEXT:    beq .LBB0_1
 ; CHECK-NOT:     [
 ; CHECK:       .Lfunc_end0:
