@@ -1356,7 +1356,11 @@ bool MC6809LegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &
       MachineBasicBlock &MBB = *MI.getParent();
       unsigned FrameDestroyOpc = B.getTII().getCallFrameDestroyOpcode();
       MachineBasicBlock::iterator FrameUp = MBB.end();
+      const unsigned FrameSetupOpc = B.getTII().getCallFrameSetupOpcode();
       for (auto It = std::next(MI.getIterator()); It != MBB.end(); ++It) {
+        // The start of another call's sequence: MI is inside none.
+        if (It->getOpcode() == FrameSetupOpc)
+          break;
         if (It->getOpcode() == FrameDestroyOpc) {
           FrameUp = It;
           break;
@@ -1364,7 +1368,7 @@ bool MC6809LegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &
       }
       bool UseBeforeFrameUp = false;
       if (FrameUp != MBB.end()) {
-        for (const MachineInstr &User : MRI.use_instructions(DstReg)) {
+        for (const MachineInstr &User : MRI.use_nodbg_instructions(DstReg)) {
           if (User.getParent() != &MBB)
             continue; // Cross-MBB uses are naturally after FrameUp.
           for (auto It = std::next(MI.getIterator()); It != FrameUp; ++It) {
@@ -1377,8 +1381,21 @@ bool MC6809LegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &
             break;
         }
       }
-      if (FrameUp != MBB.end() && !UseBeforeFrameUp)
-        B.setInsertPt(MBB, std::next(FrameUp));
+      if (FrameUp != MBB.end() && !UseBeforeFrameUp) {
+        // Debug values of the result inside the sequence follow it out, to
+        // stand after the expansion.
+        const MachineBasicBlock::iterator AfterFrame = std::next(FrameUp);
+        MachineBasicBlock::iterator Where = AfterFrame;
+        for (auto It = std::next(MI.getIterator()); It != FrameUp;) {
+          MachineInstr &Dbg = *It++;
+          if (!Dbg.isDebugInstr() || !Dbg.readsRegister(DstReg, /*TRI=*/nullptr))
+            continue;
+          MBB.splice(AfterFrame, &MBB, Dbg.getIterator());
+          if (Where == AfterFrame)
+            Where = Dbg.getIterator();
+        }
+        B.setInsertPt(MBB, Where);
+      }
 
       auto Unmerge = B.buildUnmerge(S8, SrcReg);
       SmallVector<Register, 8> Bytes;
@@ -3194,6 +3211,9 @@ bool MC6809LegalizerInfo::legalizeLshrEShlE(LegalizerHelper &Helper, MachineRegi
 struct AfterCallSequence {
   MachineBasicBlock::iterator Where;
   SmallVector<MachineInstr *, 2> BackToLoaded;
+  // Debug values of the extended value inside the sequence: they go where
+  // the extension goes.
+  SmallVector<MachineInstr *, 2> DebugUsers;
 };
 static std::optional<AfterCallSequence> afterCallSequence(MachineInstr &Load, Register Dst, LLT Loaded, const MachineRegisterInfo &MRI, const TargetInstrInfo &TII) {
   MachineBasicBlock &MBB = *Load.getParent();
@@ -3207,6 +3227,10 @@ static std::optional<AfterCallSequence> afterCallSequence(MachineInstr &Load, Re
       break;
     if (!It->readsRegister(Dst, /*TRI=*/nullptr))
       continue;
+    if (It->isDebugInstr()) {
+      After.DebugUsers.push_back(&*It);
+      continue;
+    }
     if (It->getOpcode() != TargetOpcode::G_TRUNC || MRI.getType(It->getOperand(0).getReg()) != Loaded)
       break;
     After.BackToLoaded.push_back(&*It);
@@ -3239,6 +3263,10 @@ bool MC6809LegalizerInfo::legalizeLoad(LegalizerHelper &Helper, MachineRegisterI
         Trunc->eraseFromParent();
       }
       Builder.setInsertPt(Builder.getMBB(), After->Where);
+      Builder.buildSExt(MI.getDstReg(), Tmp);
+      for (MachineInstr *Dbg : After->DebugUsers)
+        Builder.getMBB().splice(After->Where, &Builder.getMBB(), Dbg->getIterator());
+      break;
     }
     Builder.buildSExt(MI.getDstReg(), Tmp);
     break;

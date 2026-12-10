@@ -121,6 +121,16 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **`-g` gives the same code as no `-g`.**
+  Debug information is carried through the compiler as instructions of its
+  own, and five passes counted them: as a reader of a direct-page register
+  (so a store and a reload stayed where a transfer would do), as a user of
+  a value about to be moved, as the instruction above a branch, as a read
+  of a frame slot.  Eleven of the 566 C files of the library compiled
+  differently with `-g` at `-Os`.  Now none does, at any of eighteen
+  levels.  The library the bench builds is built with
+  `-g`, and is 3 bytes larger at `-Os` and 7 to 133 bytes smaller at the
+  eight other optimised levels measured (24 at `-O2`, 101 at `-Og`).
 * **A value kept in the frame is reloaded straight into the register that wants it.**
   When the register allocator splits a value into pieces, a copy starts each
   new piece, and where the value is in the frame that copy is simply a
