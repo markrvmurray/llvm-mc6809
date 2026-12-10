@@ -10,9 +10,10 @@
 # directory was configured with (the meson cross file names it).
 #
 # PICOLIBC_DIR defaults to ~/GitHub/picolibc; LEVELs default to
-# O0 O2 Os-hd6309 os9-Os -- no optimisation, both CPUs, and the OS-9
-# target -- about 2,250 compiles, two minutes at 16 jobs. JOBS sets the
-# parallelism (default 16).
+# O0 O2 Os-hd6309 os9-Os Os-hd6309-fp -- no optimisation, both CPUs, the
+# OS-9 target, and the 6309 with floating point (the math library, and the
+# long and long long work that goes through Q) -- about 3,400 compiles.
+# JOBS sets the parallelism (default 16).
 #
 # The verifier checks after every pass what the backend's lit tests check
 # only where someone wrote a test: operands an instruction's description
@@ -27,7 +28,7 @@ set -u
 
 pico=${1:-$HOME/GitHub/picolibc}
 [ $# -ge 1 ] && shift
-levels=${*:-O0 O2 Os-hd6309 os9-Os}
+levels=${*:-O0 O2 Os-hd6309 os9-Os Os-hd6309-fp}
 jobs=${JOBS:-16}
 
 # One compile: "BUILD_DIR OBJECT" on stdin's line.
