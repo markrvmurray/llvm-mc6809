@@ -153,6 +153,7 @@ private:
   bool isKnownZeroOrOne(Register R) const;
   bool selectFrameIndex(MachineInstr &MI) const;
   bool selectFrameAddressPlusConstant(MachineInstr &MI) const;
+  bool selectPointerAccessAtOffset(MachineInstr &MI, unsigned Opcode) const;
   bool selectLoadStackGuard(MachineInstr &MI);
   bool selectAddrSpaceCast(MachineInstr &MI);
   Register buildDirectPageAddress(MachineBasicBlock &BB, MachineInstr &Before, const DebugLoc &DL, Register InPageOff) const;
@@ -2792,6 +2793,8 @@ skip_globalvalue_fold:
       MI.addOperand(MachineOperand::CreateImm(SSOff));
       constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
       return true;
+    } else if (selectPointerAccessAtOffset(MI, MC6809::Load_iPtr_Mem)) {
+      return true;
     } else {
       MRI->setRegClass(AddrReg, &MC6809::INDEX16RegClass);
     }
@@ -2820,6 +2823,8 @@ skip_globalvalue_fold:
       MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
       MI.addOperand(MachineOperand::CreateImm(SSOff));
       constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
+      return true;
+    } else if (selectPointerAccessAtOffset(MI, MC6809::Store_iPtr_Mem)) {
       return true;
     } else {
       MRI->setRegClass(AddrReg, &MC6809::INDEX16RegClass);
@@ -3705,6 +3710,34 @@ bool MC6809InstructionSelector::selectFrameAddressPlusConstant(MachineInstr &MI)
   auto Instr = Builder.buildInstr(MC6809::LEA_Ptr_Imm).add(MI.getOperand(0)).addFrameIndex(Frame->getOperand(1).getIndex()).addImm(*Offset);
   constrainSelectedInstRegOperands(*Instr, TII, TRI, RBI);
   MI.eraseFromParent();
+  return true;
+}
+
+/// A pointer loaded or stored at a base plus a constant (`p->next`,
+/// `f.put = fn` for a local `f`) takes the constant as its own offset,
+/// `ldx 4,x` and `stx 3,s`, as an integer there does through the imported
+/// patterns. The add is not made first in a register of its own, which was
+/// a copy of a base still wanted and a register for the allocator to find
+/// (`tfr x,u ; leau 4,u ; ldu ,u`).
+bool MC6809InstructionSelector::selectPointerAccessAtOffset(MachineInstr &MI, unsigned Opcode) const {
+  const MachineInstr *Add = getOpcodeDef(TargetOpcode::G_PTR_ADD, MI.getOperand(1).getReg(), *MRI);
+  if (!Add)
+    return false;
+  const Register Base = Add->getOperand(1).getReg();
+  // A direct-page pointer is a byte, and no base for an indexed operand.
+  if (MRI->getType(Base).getAddressSpace() == MC6809::AS_DirectPage)
+    return false;
+  auto Offset = getIConstantVRegSExtVal(Add->getOperand(2).getReg(), *MRI);
+  if (!Offset)
+    return false;
+  if (const MachineInstr *Frame = frameObjectBase(Base))
+    MI.getOperand(1).ChangeToFrameIndex(Frame->getOperand(1).getIndex());
+  else
+    MI.getOperand(1).setReg(Base);
+  MI.setDesc(TII.get(Opcode));
+  MC6809::addMissingImplicitOperands(MI, /*DeadDefs=*/true);
+  MI.addOperand(MachineOperand::CreateImm(*Offset));
+  constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
   return true;
 }
 

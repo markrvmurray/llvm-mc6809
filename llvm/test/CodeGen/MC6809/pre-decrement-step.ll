@@ -53,9 +53,8 @@ declare ptr @find(ptr, ptr)
 ;
 ; STEPPED-LABEL: remove:
 ; STEPPED:       ldx environ
-; STEPPED:       leay -2,x
-; STEPPED-NEXT:  ldd ,x
-; STEPPED-NEXT:  std ,y
+; STEPPED:       ldy ,x
+; STEPPED-NEXT:  sty -2,x
 ; STEPPED-NEXT:  leax 2,x
 ; STEPPED-NOT:   ,--x
 ;

@@ -121,6 +121,14 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A pointer member is read and written in one instruction.**
+  `p->next` was an add and a load through its result, where an `int`
+  member is `ldd 4,x`: pointers are selected by hand, and that code did
+  not take a constant offset.  It does now, for loads and stores, and for
+  members of a local struct.  A `FILE` set up in the frame with three
+  pointers in it was eighteen instructions and is fourteen.  The C
+  library is 1,408 bytes smaller at `-Os`, 1,626 at `-O2`, 1,744 at `-Og`
+  and 1,869 for OS-9; `sprintf` of a time is 4.8% faster.
 * **The address of a place inside a local is one instruction.**
   `&buf[7]`, or a member of a local struct handed to a function, was the
   local's address and then an add (`leax ,s ; leax 7,x`).  It is
