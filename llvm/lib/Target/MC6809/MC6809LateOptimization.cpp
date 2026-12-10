@@ -115,6 +115,7 @@ public:
   bool formWalkingCompareBranch(MachineBasicBlock &MBB) const;
   bool hoistDiamondFalseLoad(MachineBasicBlock &MBB) const;
   bool foldMemoryRMW(MachineBasicBlock &MBB) const;
+  bool likelyTargetFirst(MachineBasicBlock &MBB) const;
 };
 } // namespace
 
@@ -154,7 +155,41 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
   }
   if (Changed)
     removeEmptyBlocks(MF);
+  // With the blocks that are going gone: which block follows which decides
+  // whether a block ends in two branches.
+  for (MachineBasicBlock &MBB : MF)
+    Changed |= likelyTargetFirst(MBB);
   return Changed;
+}
+
+// A block that ends in a conditional branch and a jump, neither of them to
+// the block laid out after it, runs the jump whenever the conditional branch
+// is not taken:
+//     bne Report ; bra Next
+// costs the likely path a `bra` (3 cycles) that
+//     beq Next ; bra Report
+// does not, at the same size. Block placement puts the likelier target on
+// the conditional branch, except in a function optimized for size, where it
+// leaves the branches as they were written so that a linker which folds
+// identical code finds more of it. Nothing folds code here, so the same is
+// done for every function.
+bool MC6809LateOptimization::likelyTargetFirst(MachineBasicBlock &MBB) const {
+  const TargetInstrInfo &TII = *MBB.getParent()->getSubtarget().getInstrInfo();
+  MachineBasicBlock *TBB = nullptr, *FBB = nullptr;
+  SmallVector<MachineOperand, 4> Cond;
+  if (TII.analyzeBranch(MBB, TBB, FBB, Cond) || !TBB || !FBB || TBB == FBB || Cond.empty())
+    return false;
+  if (MBB.isLayoutSuccessor(TBB) || MBB.isLayoutSuccessor(FBB))
+    return false;
+  auto T = find(MBB.successors(), TBB), F = find(MBB.successors(), FBB);
+  if (T == MBB.succ_end() || F == MBB.succ_end() || MBB.getSuccProbability(F) <= MBB.getSuccProbability(T))
+    return false;
+  if (TII.reverseBranchCondition(Cond))
+    return false;
+  DebugLoc DL = MBB.findBranchDebugLoc();
+  TII.removeBranch(MBB);
+  TII.insertBranch(MBB, FBB, TBB, Cond, DL);
+  return true;
 }
 
 // A block left with nothing in it (its one constant load was already held)

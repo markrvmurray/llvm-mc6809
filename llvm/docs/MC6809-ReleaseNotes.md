@@ -121,6 +121,15 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **At `-Os` and `-Oz` a two-way branch tests for the likely target.** A
+  block that ends in a conditional branch and a jump, neither to the code
+  that follows it, runs the jump whenever the branch is not taken. Above
+  `-Os` the branch already tested for the likelier target; for size the
+  pair was left as written, so the likely path could pay for both
+  (`bne Report ; bra Next`, 6 cycles, where `beq Next ; bra Report` is 3).
+  The two are the same size, so it is now done at every level. The C
+  library's tests are 0.27% faster in total at `-Os` and 0.43% on the 6309
+  (`memmove1` 3.3% and 4.5%); the library's size does not change.
 * **A loop counter is not left in U while Y holds something used less.** A
   counter stepped by LEA and tested for zero costs nothing to test in X or
   Y, whose LEA sets Z (`leay -1,y ; bne`), and a `cmpu #0` on every pass

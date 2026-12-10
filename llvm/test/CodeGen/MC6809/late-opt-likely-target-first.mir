@@ -1,0 +1,88 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+# Hand-authored: a block that ends in a conditional branch and a jump, neither
+# of them to the block laid out after it, tests for the likelier of the two
+# targets, so that the likely path does not run the jump as well. Block
+# placement leaves such a pair as written in a function optimized for size.
+
+--- |
+  define void @likely_on_jump() optsize { ret void }
+  define void @likely_on_branch() optsize { ret void }
+  define void @falls_through() optsize { ret void }
+...
+
+# The jump's target is the likely one: the test is reversed.
+# CHECK-LABEL: name: likely_on_jump
+# CHECK:      bb.0:
+# CHECK:        Bbc_OnlyZ 7, %bb.3, implicit $z
+# CHECK-NEXT:   BRAb %bb.2
+---
+name: likely_on_jump
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $z
+    successors: %bb.2(0x10000000), %bb.3(0x70000000)
+    Bbc_OnlyZ 6, %bb.2, implicit $z
+    BRAb %bb.3
+  bb.1:
+    RTSr
+  bb.2:
+    successors: %bb.1(0x80000000)
+    LDAi8 1, implicit-def $aa, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v
+    BRAb %bb.1
+  bb.3:
+    successors: %bb.1(0x80000000)
+    LDAi8 2, implicit-def $aa, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v
+    BRAb %bb.1
+...
+
+# The conditional branch already has the likely target: left alone.
+# CHECK-LABEL: name: likely_on_branch
+# CHECK:      bb.0:
+# CHECK:        Bbc_OnlyZ 6, %bb.2, implicit $z
+# CHECK-NEXT:   BRAb %bb.3
+---
+name: likely_on_branch
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $z
+    successors: %bb.2(0x70000000), %bb.3(0x10000000)
+    Bbc_OnlyZ 6, %bb.2, implicit $z
+    BRAb %bb.3
+  bb.1:
+    RTSr
+  bb.2:
+    successors: %bb.1(0x80000000)
+    LDAi8 1, implicit-def $aa, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v
+    BRAb %bb.1
+  bb.3:
+    successors: %bb.1(0x80000000)
+    LDAi8 2, implicit-def $aa, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v
+    BRAb %bb.1
+...
+
+# One branch only, the other target being the next block: nothing to gain.
+# CHECK-LABEL: name: falls_through
+# CHECK:      bb.0:
+# CHECK:        Bbc_OnlyZ 6, %bb.2, implicit $z
+# CHECK-NOT:    BRAb %bb.1
+# CHECK:      bb.1:
+---
+name: falls_through
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $z
+    successors: %bb.2(0x10000000), %bb.1(0x70000000)
+    Bbc_OnlyZ 6, %bb.2, implicit $z
+  bb.1:
+    successors: %bb.3(0x80000000)
+    LDAi8 2, implicit-def $aa, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v
+    BRAb %bb.3
+  bb.2:
+    successors: %bb.3(0x80000000)
+    LDAi8 1, implicit-def $aa, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v
+  bb.3:
+    RTSr
+...
