@@ -137,9 +137,15 @@ bool MC6809SinkCarryProducers::runOnMachineFunction(MachineFunction &MF) {
         MachineInstr *D = MRI.getVRegDef(MO.getReg());
         return D && Moving.count(D);
       });
+      // A debug value is neither a gap nor a reason to stay. One that
+      // describes a moved value follows it down, to stand below it still.
+      if (I.isDebugInstr()) {
+        if (UsesMoved)
+          Order.push_back(&I);
+        continue;
+      }
       if (!UsesMoved) {
-        if (!I.isDebugInstr())
-          Gap = true;
+        Gap = true;
         continue;
       }
       if (!movesAlong(I)) {
