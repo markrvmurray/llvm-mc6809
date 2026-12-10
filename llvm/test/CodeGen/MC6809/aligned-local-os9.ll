@@ -120,19 +120,19 @@ define void @result_through() {
 ; CHECK-LABEL: result_through:
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    pshs y
-; CHECK-NEXT:    leas -17,s
-; CHECK-NEXT:    leax 9,s
+; CHECK-NEXT:    leas -19,s
+; CHECK-NEXT:    leax 11,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #248
-; CHECK-NEXT:    tfr d,y
 ; CHECK-NEXT:    tfr d,x
+; CHECK-NEXT:    stx 2,s ; 2-byte Folded Spill
 ; CHECK-NEXT:    lbsr use
-; CHECK-NEXT:    leax mc6809_os9_data(slot),u
-; CHECK-NEXT:    stx ,s
-; CHECK-NEXT:    tfr y,x
+; CHECK-NEXT:    leay mc6809_os9_data(slot),u
+; CHECK-NEXT:    sty ,s
+; CHECK-NEXT:    ldx 2,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    lbsr twoptr
-; CHECK-NEXT:    stx mc6809_os9_data(slot),u
-; CHECK-NEXT:    leas 17,s
+; CHECK-NEXT:    stx ,y
+; CHECK-NEXT:    leas 19,s
 ; CHECK-NEXT:    puls y,pc
 entry:
   %buf = alloca [8 x i8], align 8

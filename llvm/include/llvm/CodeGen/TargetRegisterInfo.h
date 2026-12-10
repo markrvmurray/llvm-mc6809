@@ -816,6 +816,16 @@ public:
   virtual float getSpillWeightScaleFactor(Register Reg,
                                           const MachineRegisterInfo &MRI) const;
 
+  /// Get the scale factor of the spill weight that one instruction \p MI
+  /// adds to virtual register \p Reg, which it reads or writes. A target on
+  /// which some use costs nothing more when the value is in the frame (a
+  /// copy to a physical register that a reload makes as cheaply) can
+  /// discount it. The default is 1.
+  virtual float getSpillWeightScaleFactor(const MachineInstr &MI,
+                                          Register Reg) const {
+    return 1.0f;
+  }
+
   /// Returns the preferred order for allocating registers from this register
   /// class in MF. The raw order comes directly from the .td file and may
   /// include reserved registers that are not allocatable.

@@ -17,8 +17,8 @@
 ; unlikely. The count is stepped in a direct-page register.
 
 ; CHECK-LABEL: main:
-; CHECK:       leay 1,y
-; CHECK-NEXT:  leau 1,u
+; CHECK:       lea{{[yu]}} 1,{{[yu]}}
+; CHECK-NEXT:  lea{{[yu]}} 1,{{[yu]}}
 ; CHECK-NEXT:  ldd <__rs[[#R:]]
 ; CHECK-NEXT:  addd #-1
 ; CHECK-NEXT:  std <__rs[[#R]]

@@ -340,6 +340,8 @@ float VirtRegAuxInfo::weightCalcHelper(LiveInterval &LI) {
       if (Writes && IsExiting && LIS.isLiveOutOfMBB(LI, MBB))
         Weight *= 3;
 
+      Weight *= TRI.getSpillWeightScaleFactor(*MI, LI.reg());
+
       TotalWeight += Weight;
     }
 

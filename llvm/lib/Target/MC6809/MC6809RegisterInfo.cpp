@@ -532,6 +532,35 @@ float MC6809RegisterInfo::getSpillWeightScaleFactor(Register Reg, const MachineR
   return TargetRegisterInfo::getSpillWeightScaleFactor(Reg, MRI);
 }
 
+// A value handed to a real register (an argument on its way to a call, a
+// result on its way out) is no slower on the 6809 for being kept in the
+// frame: it is loaded straight into that register, `ldx 4,s` for
+// `tfr u,x`, which is a cycle less. Such a copy is no reason to keep the
+// value in a register across what lies before it. Counted like any other
+// use, it lets a pointer that is only ever passed on outweigh, say, the
+// address a loop calls through, which is then reached through the frame at
+// every call.
+//
+// Only where speed is asked for: the value in the frame is often a byte
+// more at each such use, and the store that puts it there besides. And not
+// on the 6309, whose transfers in native mode are two cycles quicker than
+// the 6809's and its loads no quicker: measured there, it was a loss.
+float MC6809RegisterInfo::getSpillWeightScaleFactor(const MachineInstr &MI, Register Reg) const {
+  if (!MI.isCopy())
+    return 1.0f;
+  const MachineFunction &MF = *MI.getMF();
+  if (MF.getFunction().hasOptSize() || MF.getFunction().hasOptNone() || MF.getSubtarget<MC6809Subtarget>().has6309())
+    return 1.0f;
+  const MachineOperand &Dst = MI.getOperand(0), &Src = MI.getOperand(1);
+  if (Src.getReg() != Reg || Src.getSubReg() || !Dst.getReg().isPhysical())
+    return 1.0f;
+  // A direct-page register is itself memory: the value goes to it by way of
+  // a real one.
+  if (MC6809::Imag8RegClass.contains(Dst.getReg()) || MC6809::Imag16RegClass.contains(Dst.getReg()))
+    return 1.0f;
+  return 0.0f;
+}
+
 // Coalescing merges Reg into NewReg: keep a D preference (see
 // MC6809AccumulatorHints) on the merged value, unless it has a target hint of
 // its own.

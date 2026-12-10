@@ -33,15 +33,16 @@ declare i16 @g1(i16)
 ; MIR:       TailJump @g1
 ;
 ; ASM-LABEL: guarded:
-; ASM:         leas -10,s
+; ASM:         leas -{{10|12}},s
 ; ELF:         ldx __stack_chk_guard
-; OS9:         ldx mc6809_os9_data(__stack_chk_guard),u
-; ASM-NEXT:    stx 8,s
-; ASM-NEXT:    leax ,s
+; OS9:         leay mc6809_os9_data(__stack_chk_guard),u
+; OS9-NEXT:    ldx ,y
+; ASM-NEXT:    stx [[#SLOT:]],s
+; ASM-NEXT:    leax {{[0-9]*}},s
 ; ASM-NEXT:    lbsr use
-; ASM-NEXT:    ldd 8,s
+; ASM-NEXT:    ldd [[#SLOT]],s
 ; ELF:         ldd __stack_chk_guard
-; OS9:         ldd mc6809_os9_data(__stack_chk_guard),u
+; OS9:         ldd ,y
 ; ASM-NEXT:    cmpd
 ; ASM-NEXT:    b{{ne|eq}}
 ; ASM-DAG:     lbra g1
