@@ -214,6 +214,100 @@ struct WayIn {
 
 } // namespace
 
+// Past the loop a pointer is wanted from its last step on (`p + 1` after
+// `while (*(p += 4))`), and InstCombine writes that as a step from where
+// the pointer was before its last one (`gep %carried, 5`): one add fewer
+// to its eye, though the step is still made for the loop's own sake. The
+// pointer as it was then has to be kept beside the stepped one each time
+// round, a copy in the loop, for the one use after it. Such a use is put
+// back on the stepped pointer, which is there in any case.
+//
+// A use past the loop of the pointer just as it was costs an instruction
+// there to step back, for the copy saved each time round: worth it when
+// the loop itself reads the pointer only to step it, and not where size is
+// all that counts. The instruction goes in the block that wants it; a phi
+// that takes the pointer straight from the loop has no such block, and is
+// left.
+static bool readExitUsesFromStep(Loop &L, const DominatorTree &DT) {
+  BasicBlock *Latch = L.getLoopLatch();
+  if (!Latch)
+    return false;
+  const DataLayout &DL = L.getHeader()->getDataLayout();
+  const bool MinSize = L.getHeader()->getParent()->hasMinSize();
+  bool Changed = false;
+  for (PHINode &Carried : L.getHeader()->phis()) {
+    if (!Carried.getType()->isPointerTy())
+      continue;
+    auto *Stepped = dyn_cast<GetElementPtrInst>(Carried.getIncomingValueForBlock(Latch));
+    if (!Stepped || Stepped->getPointerOperand() != &Carried || !L.contains(Stepped))
+      continue;
+    const unsigned Bits = DL.getIndexTypeSizeInBits(Stepped->getType());
+    APInt Step(Bits, 0);
+    if (!Stepped->accumulateConstantOffset(DL, Step))
+      continue;
+
+    // Every use past the loop has to go, or the pointer is kept for the
+    // ones that stay and the stepped one beside it for the ones that went.
+    SmallVector<Use *, 4> Outside;
+    bool OnlySteppedInLoop = true, Movable = true;
+    for (Use &U : Carried.uses()) {
+      auto *User = cast<Instruction>(U.getUser());
+      if (L.contains(User)) {
+        OnlySteppedInLoop &= User == Stepped;
+        continue;
+      }
+      Outside.push_back(&U);
+      Movable &= DT.dominates(Stepped, U);
+      if (auto *Phi = dyn_cast<PHINode>(User))
+        Movable &= !L.contains(Phi->getIncomingBlock(U));
+    }
+    if (Outside.empty() || !Movable)
+      continue;
+    auto ConstantStepFrom = [&](const Use &U) -> std::optional<APInt> {
+      auto *GEP = dyn_cast<GetElementPtrInst>(U.getUser());
+      APInt Offset(Bits, 0);
+      if (!GEP || GEP->getPointerOperand() != &Carried || !GEP->accumulateConstantOffset(DL, Offset))
+        return std::nullopt;
+      return Offset;
+    };
+    if ((!OnlySteppedInLoop || MinSize) && !all_of(Outside, [&](const Use *U) { return ConstantStepFrom(*U).has_value(); }))
+      continue;
+
+    // What is not computed in the loop is not known to stay inside the
+    // object, nor to be reached without wrapping. Nor may the step go on
+    // promising as much once a use that never relied on the promise reads
+    // it: a step past the end of the object, made and not used, was no
+    // error while the use past the loop was worked out without it.
+    Stepped->dropPoisonGeneratingFlags();
+    Type *I8 = Type::getInt8Ty(Stepped->getContext());
+    DenseMap<BasicBlock *, Value *> SteppedBack;
+    for (Use *U : Outside) {
+      auto *User = cast<Instruction>(U->getUser());
+      if (auto Offset = ConstantStepFrom(*U)) {
+        IRBuilder<> Builder(User);
+        Value *Moved = *Offset == Step ? static_cast<Value *>(Stepped) : Builder.CreateGEP(I8, Stepped, ConstantInt::get(Stepped->getContext(), *Offset - Step));
+        if (auto *MovedInst = dyn_cast<Instruction>(Moved); MovedInst && MovedInst != Stepped)
+          MovedInst->takeName(User);
+        User->replaceAllUsesWith(Moved);
+        User->eraseFromParent();
+        continue;
+      }
+      // One step back for each block that wants it: at the end of the
+      // block a phi's value comes from, ahead of any other reader.
+      auto *Phi = dyn_cast<PHINode>(User);
+      BasicBlock *BB = Phi ? Phi->getIncomingBlock(*U) : User->getParent();
+      Value *&Back = SteppedBack[BB];
+      if (!Back) {
+        IRBuilder<> Builder(BB, Phi ? BB->getTerminator()->getIterator() : BB->getFirstInsertionPt());
+        Back = Builder.CreateGEP(I8, Stepped, ConstantInt::get(Stepped->getContext(), -Step), Carried.getName() + ".back");
+      }
+      U->set(Back);
+    }
+    Changed = true;
+  }
+  return Changed;
+}
+
 static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT, const TargetTransformInfo &TTI) {
   BasicBlock *Preheader = L.getLoopPreheader();
   BasicBlock *Latch = L.getLoopLatch();
@@ -367,8 +461,15 @@ bool MC6809StepAfterAccess::runOnFunction(Function &F) {
   const LoopInfo &LI = getAnalysis<LoopInfoWrapperPass>().getLoopInfo();
   const TargetTransformInfo &TTI = getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F);
   bool Changed = false;
-  for (Loop *L : LI.getLoopsInPreorder())
-    Changed |= stepAfterAccess(*L, LI, DT, TTI);
+  for (Loop *L : LI.getLoopsInPreorder()) {
+    Changed |= readExitUsesFromStep(*L, DT);
+    // The pointer that then goes round the loop is another, a step on, and
+    // what was a use of the stepped one is a use of it.
+    if (stepAfterAccess(*L, LI, DT, TTI)) {
+      readExitUsesFromStep(*L, DT);
+      Changed = true;
+    }
+  }
   return Changed;
 }
 

@@ -207,8 +207,17 @@ static unsigned indexSibling(const MachineInstr &MI, unsigned OpIdx, const Machi
       for (unsigned I = 1; I < MI.getNumOperands(); I += 2)
         if (!Crosses(PhiLoop, LoopOf(MI.getOperand(I + 1).getMBB())))
           Linked.push_back(MI.getOperand(I).getReg());
-    } else if (!Crosses(LoopOf(MI.getOperand(OpIdx + 1).getMBB()), PhiLoop)) {
-      Linked.push_back(MI.getOperand(0).getReg());
+    } else {
+      // An edge out of a loop may have a block of its own already (one that
+      // works out what is wanted of a stepped pointer after the loop, say):
+      // the copy goes there, outside the loop the value was made in, as it
+      // would on an edge split for it.
+      const MachineBasicBlock *From = MI.getOperand(OpIdx + 1).getMBB();
+      const MachineInstr *Def = MRI.getVRegDef(MI.getOperand(OpIdx).getReg());
+      const MachineLoop *DefLoop = Def ? LoopOf(Def->getParent()) : nullptr;
+      const bool LeftLoop = DefLoop && !DefLoop->contains(From) && Crosses(DefLoop, PhiLoop);
+      if (!LeftLoop && !Crosses(LoopOf(From), PhiLoop))
+        Linked.push_back(MI.getOperand(0).getReg());
     }
     return KeepOpcode;
   }

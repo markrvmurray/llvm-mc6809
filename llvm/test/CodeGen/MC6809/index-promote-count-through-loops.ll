@@ -21,8 +21,7 @@
 ; ASM-NEXT:  ldb 12,s
 ; ASM-NEXT:  cmpb -1,u
 ; ASM-NEXT:  bne
-; ASM:       leau -4,u
-; ASM-NEXT:  leay -4,y
+; ASM:       leay -4,y
 ; ASM-NEXT:  cmpy #3
 ; ASM-NEXT:  bhi
 ; ASM:       cmpb ,[[P:[xu]]]

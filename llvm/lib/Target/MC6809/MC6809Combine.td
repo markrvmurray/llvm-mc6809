@@ -84,6 +84,20 @@ def extend_through_phis_where_folded : GICombineRule<
           [{ return matchExtendThroughPhisWhereFolded(*${root}, ${matchinfo}); }]),
   (apply [{ Helper.applyExtendThroughPhis(*${root}, ${matchinfo}); }])>;
 
+// The generic rules that make `(p + c1) + c2` into `p + (c1 + c2)`, kept
+// off the step of a pointer carried round a loop (see addsToLoopStep).
+def mc6809_ptr_add_immed_chain : GICombineRule<
+  (defs root:$d, ptr_add_immed_matchdata:$matchinfo),
+  (match (G_PTR_ADD $dst, $base, $offset):$d,
+         [{ return !addsToLoopStep(*${d}) && Helper.matchPtrAddImmedChain(*${d}, ${matchinfo}); }]),
+  (apply [{ Helper.applyPtrAddImmedChain(*${d}, ${matchinfo}); }])>;
+
+def mc6809_reassoc_ptradd : GICombineRule<
+  (defs root:$root, build_fn_matchinfo:$matchinfo),
+  (match (G_PTR_ADD $dst, $base, $offset):$root,
+    [{ return !addsToLoopStep(*${root}) && Helper.matchReassocPtrAdd(*${root}, ${matchinfo}); }]),
+  (apply [{ Helper.applyBuildFnNoErase(*${root}, ${matchinfo}); }])>;
+
 // Custom all_combines without hoist_logic_op_with_same_opcode_hands,
 // which causes an infinite loop on MC6809 (bug #10): the transformation
 // creates a pattern that re-matches the same rule.
@@ -93,7 +107,7 @@ def mc6809_all_combines : GICombineGroup<[integer_reassoc_combines,
     combine_extracted_vector_load,
     undef_combines, identity_combines, extend_through_phis_where_folded,
     simplify_add_to_sub, /* hoist_logic_op_with_same_opcode_hands, */ shifts_too_big,
-    reassocs, ptr_add_immed_chain, cmp_combines,
+    mc6809_reassoc_ptradd, reassoc_comm_binops, mc6809_ptr_add_immed_chain, cmp_combines,
     shl_ashr_to_sext_inreg, neg_and_one_to_sext_inreg, sext_inreg_of_load,
     width_reduction_combines, select_combines,
     known_bits_simplifications, trunc_shift,

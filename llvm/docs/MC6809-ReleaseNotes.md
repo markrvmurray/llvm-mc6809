@@ -121,6 +121,15 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A pointer stepped in a loop is not copied each time round for a use after it.**
+  `p + 1` after `while (*(p += 4))` was worked out from where the pointer
+  was before its last step, so that pointer was kept beside the stepped
+  one, `tfr u,x` every time round.  The use now reads the stepped
+  pointer (`leax 4,x ; ldd ,x ; bne` and `leax 1,x` after), and a use of
+  the pointer as it was before its last step is one `leax -4,x` after the
+  loop where the loop itself only steps it.  `-Og` is 0.08% faster; the
+  C library is 67 bytes smaller at `-O2`, 5 at `-Os` and 9 larger at
+  `-Og`.
 * **A value that is only handed on does not hold a register others need.**
   An argument on its way to a call is loaded from the frame straight into
   its register (`ldx ,s`), a cycle less than a transfer from the register

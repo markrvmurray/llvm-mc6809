@@ -85,6 +85,9 @@ public:
   bool matchFoldGlobalOffsetInt(MachineInstr &MI, std::pair<const MachineOperand *, int64_t> &MatchInfo) const;
   bool worthFoldingGlobalOffset(const MachineInstr &GlobalBase, int64_t NewOffset) const;
 
+  // Whether MI adds to the step of a pointer carried round a loop.
+  bool addsToLoopStep(const MachineInstr &MI) const;
+
   bool matchLoadAddressIntoAccumulator(MachineInstr &MI) const;
   void applyLoadAddressIntoAccumulator(MachineInstr &MI) const;
 
@@ -195,6 +198,23 @@ bool MC6809CombinerImpl::worthFoldingGlobalOffset(const MachineInstr &GlobalBase
 
 // G_PTR_ADD (GLOBAL_VALUE @x + y_const), z_const =>
 // GLOBAL_VALUE @x + (y_const + z_const)
+// `(p + 4) + 1` is `p + 5` to the generic rules, one add for two. Where
+// `p + 4` is the step of a pointer carried round a loop it is made all the
+// same, so nothing is saved, and the new add reads `p`, which died at the
+// step: the pointer as it was before each step then has to be kept beside
+// the stepped one, a copy every time round. An add to such a step is left
+// on it.
+bool MC6809CombinerImpl::addsToLoopStep(const MachineInstr &MI) const {
+  const Register Stepped = MI.getOperand(1).getReg();
+  const MachineInstr *Step = MRI.getVRegDef(Stepped);
+  if (!Step || Step->getOpcode() != TargetOpcode::G_PTR_ADD)
+    return false;
+  const MachineInstr *Carried = MRI.getVRegDef(Step->getOperand(1).getReg());
+  if (!Carried || !Carried->isPHI())
+    return false;
+  return any_of(Carried->uses(), [&](const MachineOperand &MO) { return MO.isReg() && MO.getReg() == Stepped; });
+}
+
 bool MC6809CombinerImpl::matchFoldGlobalOffset(MachineInstr &MI, std::pair<const MachineOperand *, int64_t> &MatchInfo) const {
   const auto &Add = cast<GPtrAdd>(MI);
   using namespace TargetOpcode;
