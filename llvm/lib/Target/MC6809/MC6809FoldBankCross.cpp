@@ -291,7 +291,7 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
             ++Carried;
       bool Bytes = false;
       for (const MachineBasicBlock *MBB : L->getBlocks())
-        for (const MachineInstr &MI : *MBB)
+        for (const MachineInstr &MI : instructionsWithoutDebug(MBB->begin(), MBB->end()))
           for (const MachineOperand &MO : MI.operands())
             if (MO.isReg() && MO.getReg().isVirtual())
               if (const TargetRegisterClass *RC = MRI.getRegClassOrNull(MO.getReg()))
@@ -454,7 +454,7 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
   DenseSet<Register> LoopCandRoots;
   for (MachineBasicBlock &MBB : MF)
     if (MLI.getLoopFor(&MBB))
-      for (MachineInstr &MI : MBB)
+      for (MachineInstr &MI : instructionsWithoutDebug(MBB.begin(), MBB.end()))
         for (const MachineOperand &MO : MI.operands())
           if (MO.isReg() && MO.getReg().isVirtual() && Cand.count(MO.getReg()))
             LoopCandRoots.insert(Find(MO.getReg()));
@@ -551,7 +551,7 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI) 
           }
         }
     for (MachineBasicBlock *MBB : Blocks)
-      for (MachineInstr &MI : *MBB)
+      for (MachineInstr &MI : instructionsWithoutDebug(MBB->begin(), MBB->end()))
         for (const MachineOperand &MO : MI.operands()) {
           if (!MO.isReg() || !MO.getReg().isVirtual())
             continue;

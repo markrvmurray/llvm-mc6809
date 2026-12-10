@@ -121,6 +121,14 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **Debug information no longer decides which values get an index register.**
+  The pass that moves a 16-bit value from the accumulator to an index
+  register shares out the index registers of each loop and block, and it
+  counted debug records among their users: built with `-g`, `strncmp` kept
+  its count in a direct-page register, and built without, in Y.  The two now
+  give the same code.  The C library is built with `-g`, and is 10 bytes
+  smaller at `-O2` and 7 at `-Os`; test-getsubopt is 1.1% faster at `-Os`
+  and test-setenv 0.8%.
 * **A value a loop hands on when it is left is copied on the way out, not in
   the loop.** A search that returns the pointer it walks keeps using that
   pointer while it runs, so the copy into the result's register was made
