@@ -39,6 +39,7 @@
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 
 #include "llvm/Analysis/AliasAnalysis.h"
+#include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
@@ -69,6 +70,7 @@ public:
   StringRef getPassName() const override { return "MC6809 fold load into consumer"; }
   void getAnalysisUsage(AnalysisUsage &AU) const override {
     AU.addRequired<AAResultsWrapperPass>();
+    AU.addRequired<MachineDominatorTreeWrapperPass>();
     AU.addRequired<MachineLoopInfoWrapperPass>();
     AU.setPreservesCFG();
     MachineFunctionPass::getAnalysisUsage(AU);
@@ -81,6 +83,7 @@ char MC6809FoldLoadIntoConsumer::ID = 0;
 
 INITIALIZE_PASS_BEGIN(MC6809FoldLoadIntoConsumer, DEBUG_TYPE, "MC6809 fold load into consumer", false, false)
 INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
+INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
 INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
 INITIALIZE_PASS_END(MC6809FoldLoadIntoConsumer, DEBUG_TYPE, "MC6809 fold load into consumer", false, false)
 
@@ -130,11 +133,12 @@ static unsigned steppingLoadSize(unsigned Opc) {
 //     cmpb ,u+ ; bne DIFFER
 //     DIFFER: subb -1,u
 //
-// The other readers are all in one block, or phi inputs arriving from it:
-// a successor of the load's block that only that block leads to, outside
-// the loop. The load is repeated at its top, where nothing has run since
-// the compare. A stepping load with no reader but the compare has no such
-// block and needs none.
+// The other readers are all down one way out: in blocks reached only
+// through one successor of the load's block, which only that block leads
+// to and which is outside the loop (a phi reads where its input arrives
+// from). The load is repeated at the top of that successor, where nothing
+// has run since the compare. A stepping load with no reader but the compare
+// has no such block and needs none.
 namespace {
 struct ReadAgain {
   MachineInstr *Branch = nullptr;
@@ -142,9 +146,10 @@ struct ReadAgain {
 };
 } // end anonymous namespace
 
-static std::optional<ReadAgain> readAgainAfterBranch(MachineInstr &Load, const MachineRegisterInfo &MRI, const MachineLoopInfo &MLI) {
+static std::optional<ReadAgain> readAgainAfterBranch(MachineInstr &Load, const MachineRegisterInfo &MRI, const MachineLoopInfo &MLI, const MachineDominatorTree &MDT) {
   MachineBasicBlock &MBB = *Load.getParent();
   ReadAgain R;
+  SmallPtrSet<MachineBasicBlock *, 4> Readers;
   for (MachineOperand &MO : MRI.use_nodbg_operands(Load.getOperand(0).getReg())) {
     MachineInstr &U = *MO.getParent();
     if (!U.isPHI() && U.getParent() == &MBB) {
@@ -154,19 +159,24 @@ static std::optional<ReadAgain> readAgainAfterBranch(MachineInstr &Load, const M
       R.Branch = &U;
       continue;
     }
-    MachineBasicBlock *In = U.isPHI() ? U.getOperand(MO.getOperandNo() + 1).getMBB() : U.getParent();
-    if (R.Later && R.Later != In)
-      return std::nullopt;
-    R.Later = In;
+    Readers.insert(U.isPHI() ? U.getOperand(MO.getOperandNo() + 1).getMBB() : U.getParent());
   }
   if (!R.Branch || (R.Branch->getOpcode() != MC6809::CompareBranch_i8_Reg && R.Branch->getOpcode() != MC6809::CompareBranch_i16_Reg))
     return std::nullopt;
-  if (R.Later) {
-    const MachineLoop *L = MLI.getLoopFor(&MBB);
-    if (!L || L->contains(R.Later) || R.Later->pred_size() != 1 || !MBB.isSuccessor(R.Later))
-      return std::nullopt;
+  if (Readers.empty())
+    return R;
+  const MachineLoop *L = MLI.getLoopFor(&MBB);
+  if (!L)
+    return std::nullopt;
+  for (MachineBasicBlock *Succ : MBB.successors()) {
+    if (L->contains(Succ) || Succ->pred_size() != 1)
+      continue;
+    if (all_of(Readers, [&](const MachineBasicBlock *B) { return MDT.dominates(Succ, B); })) {
+      R.Later = Succ;
+      return R;
+    }
   }
-  return R;
+  return std::nullopt;
 }
 
 // Nothing between the load and its consumer may disturb the loaded memory
@@ -553,6 +563,7 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
   const auto &TRI = *MF.getSubtarget().getRegisterInfo();
   AAResults *AA = &getAnalysis<AAResultsWrapperPass>().getAAResults();
   const MachineLoopInfo &MLI = getAnalysis<MachineLoopInfoWrapperPass>().getLI();
+  const MachineDominatorTree &MDT = getAnalysis<MachineDominatorTreeWrapperPass>().getDomTree();
   bool Changed = false;
 
   for (MachineBasicBlock &MBB : MF) {
@@ -581,7 +592,7 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
       MachineInstr *UserPtr;
       if (!StepSize && MRI.hasOneNonDBGUse(Val))
         UserPtr = &*MRI.use_instr_nodbg_begin(Val);
-      else if ((Again = readAgainAfterBranch(Load, MRI, MLI)))
+      else if ((Again = readAgainAfterBranch(Load, MRI, MLI, MDT)))
         UserPtr = Again->Branch;
       else
         continue;
@@ -659,7 +670,7 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
           MachineInstr *Other = MRI.getUniqueVRegDef(User.getOperand(Fold->FoldIdx).getReg());
           bool OtherSym;
           if (Other && Other->getParent() == &MBB && (steppingLoadSize(Other->getOpcode()) || isFoldableLoad(Other->getOpcode(), OtherSym)))
-            if (std::optional<ReadAgain> OtherAgain = readAgainAfterBranch(*Other, MRI, MLI); OtherAgain && OtherAgain->Later)
+            if (std::optional<ReadAgain> OtherAgain = readAgainAfterBranch(*Other, MRI, MLI, MDT); OtherAgain && OtherAgain->Later)
               continue;
         }
         // An unfused compare's flags are read by other instructions, which

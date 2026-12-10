@@ -130,7 +130,10 @@ tag with no section here is not published.
   (`subb -1,u`). `memcmp`'s loop takes 23 cycles a pass where it took 35 and
   the function is 8 bytes smaller at `-Os` (12 on the 6309); memmove1 is
   12.4% faster at `-Os` on the 6809 and 5.7% on the 6309. A volatile byte is
-  never read twice and stays loaded.
+  never read twice and stays loaded. The byte may be wanted anywhere down
+  that way out of the loop, not only in the first block after it:
+  `strverscmp`'s loop is `lda ,x+ ; cmpa ,y+ ; bne`, 12 cycles a pass
+  shorter, for 14 bytes more after the loop at `-O2` and `-Os` on the 6809.
 * **A byte wanted wide after a loop is no longer widened inside it.** A
   generic rule moves an extension from after a phi to the phi's inputs,
   expecting each to take it in; it counts a load among those, for CPUs with
