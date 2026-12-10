@@ -375,6 +375,23 @@ void LiveIntervals::computeRegUnitRange(LiveRange &LR, MCRegUnit Unit) {
   assert(IsReserved == MRI->isReservedRegUnit(Unit) &&
          "reserved computation mismatch");
 
+  // A unit that is live in to the function, or to a landing pad, is defined
+  // where that block starts. computeLiveInRegUnits() gives those values to
+  // the ranges it makes when the function is analysed; a range that has been
+  // dropped since (removeAllRegUnitsForPhysReg()) and is computed again on
+  // demand needs them as well, or a use that only the live-in reaches has no
+  // definition. createDeadDef() is idempotent.
+  for (const MachineBasicBlock &MBB : *MF) {
+    if (&MBB != &MF->front() && !MBB.isEHPad())
+      continue;
+    for (const auto &LI : MBB.liveins()) {
+      if (!is_contained(TRI->regunits(LI.PhysReg), Unit))
+        continue;
+      LR.createDeadDef(Indexes->getMBBStartIdx(&MBB), getVNInfoAllocator());
+      break;
+    }
+  }
+
   // Now extend LR to reach all uses.
   // Ignore uses of reserved registers. We only track defs of those.
   if (!IsReserved) {
