@@ -634,6 +634,14 @@ with none larger.
 
 ### Compiler failures fixed
 
+* **An overflow flag kept in a variable, with `-g`.** `_Bool c =
+  __builtin_add_overflow(a, b, &s);` on `long` operands, branched on,
+  stopped the compiler at `-O1` and above when debug information was asked
+  for ("PHANTOM_CARRY physreg in EXPLICIT operand"). The flag goes from the
+  add to the branch in the carry bit, which is no register a debugger can
+  be pointed at, and the debug information named the compiler's stand-in
+  for it. The variable now has no location there.
+
 * **"Ran out of registers" on the 6309 with a 32-bit value in a loop.** A
   32-bit value lives in Q, which is all four byte accumulators at once. A
   loop that kept one while storing its low byte through a pointer (a

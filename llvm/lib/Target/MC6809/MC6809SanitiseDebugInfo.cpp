@@ -45,6 +45,7 @@
 #include "MC6809SanitiseDebugInfo.h"
 
 #include "MC6809.h"
+#include "MC6809RegisterInfo.h"
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -105,7 +106,10 @@ bool MC6809SanitiseDebugInfo::runOnMachineFunction(MachineFunction &MF) {
         Register R = MO.getReg();
         if (!R.isVirtual())
           continue;
-        if (MRI.def_empty(R)) {
+        // A carry kept in C is in no register a debugger can name, and the
+        // register that stands for it must appear in no explicit operand.
+        const TargetRegisterClass *RC = MRI.getRegClassOrNull(R);
+        if (MRI.def_empty(R) || RC == &MC6809::PHANTOM_CARRYRegClass) {
           MO.ChangeToRegister(/*Reg=*/0, /*isDef=*/false);
           Changed = true;
         }
