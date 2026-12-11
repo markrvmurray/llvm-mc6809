@@ -901,6 +901,18 @@ with none larger.
   A picolibc from before this change does not link with this runtime:
   build the two together.
 
+### OS-9 time functions
+
+* An OS-9 program that called `clock()` did not link (`undefined symbol:
+  times`), nor one that called `clock_gettime`, `clock_getres`,
+  `clock_settime`, `clock_nanosleep` or `nanosleep`: picolibc's OS-9 layer
+  had `gettimeofday` and nothing else. It has them now. The one clock is
+  the time of day in whole seconds (`CLOCK_REALTIME`, `F$Time` and
+  `F$STime`); a wait gives up the processor a tick at a time until that
+  clock reaches the second wanted, so it is never short and up to a second
+  long. OS-9 keeps no processor time for a process, so `times` fails with
+  `ENOSYS` and `clock()` returns -1, as C says it should.
+
 ### A fast C library beside the small one
 
 * Every C library in the bundle is there twice: built for the smallest code

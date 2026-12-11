@@ -46,7 +46,7 @@ is `defs/os9.d` in the NitrOS-9 tree.
 | $07 | F$Mem | change the data area size | [x] | [x] | `n9_mem` / `_os_mem`; the heap claim at start-up, and `sbrk` growing it (`heap-grow` cases) |
 | $08 | F$Send | send a signal to a process | [ ] | [ ] | `_os_send`; half of `kill()` |
 | $09 | F$Icpt | install a signal handler | [ ] | [ ] | `n9_icpt`; half of `signal()` |
-| $0A | F$Sleep | suspend for a time | [ ] | [ ] | `n9_sleep` / `_os_sleep`; native entry; prior toolchain table had no dedicated runtime case |
+| $0A | F$Sleep | suspend for a time | [ ] | [ ] | `n9_sleep` / `_os_sleep`; native entry; prior toolchain table had no dedicated runtime case; `clock_nanosleep()` and `nanosleep()` call it, and wait correctly even if it returns at once, so no box |
 | $0B | F$SSpd | suspend a process | [ ] | [ ] | no dedicated native entry |
 | $0C | F$ID | this process's ID, user number and priority | [ ] | [x] | `n9_id` / `_os_id`; `getpid()` |
 | $0D | F$SPrior | set a process's priority | [ ] | [ ] | `_os_setpr`;  |
@@ -58,7 +58,7 @@ is `defs/os9.d` in the NitrOS-9 tree.
 | $13 | F$AllBit | allocate in a bitmap | [ ] | [ ] | no dedicated native entry |
 | $14 | F$DelBit | deallocate in a bitmap | [ ] | [ ] | no dedicated native entry |
 | $15 | F$Time | the current date and time | [x] | [x] | `_os_getime` / `_os_time`; `gettimeofday()` |
-| $16 | F$STime | set the date and time | [ ] | [ ] | `_os_setime`;  |
+| $16 | F$STime | set the date and time | [x] | [x] | `_os_setime`; `clock_settime()` |
 | $17 | F$CRC | compute an OS-9 CRC | [ ] | [ ] | no dedicated native entry |
 | $18 | F$GPrDsc | copy a process descriptor | ✗ | [ ] | no dedicated native entry; Level 2 only |
 | $19 | F$GBlkMp | copy the system block map | ✗ | [ ] | no dedicated native entry; Level 2 only |
