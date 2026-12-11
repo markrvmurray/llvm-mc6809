@@ -45,6 +45,7 @@
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -259,7 +260,11 @@ static bool readBytesFromMerge(MachineFunction &MF) {
         MachineInstr *First = nullptr;
         const TargetRegisterClass *RC[2] = {&MC6809::ACC8_ABRegClass, &MC6809::ACC8_ABRegClass};
       };
-      DenseMap<MachineBasicBlock *, Site> Sites;
+      // Kept in the order the blocks are met: each is given two new
+      // registers below, and a map walked in the order of the blocks'
+      // addresses would number them differently from one run of the
+      // compiler to the next.
+      MapVector<MachineBasicBlock *, Site> Sites;
       for (auto [MO, IsHi] : Others) {
         MachineInstr &U = *MO->getParent();
         Site &S = Sites[U.getParent()];

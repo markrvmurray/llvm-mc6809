@@ -1,0 +1,383 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-fold-bank-cross -verify-machineinstrs -o - %s | FileCheck %s
+#
+# The compiler gives the same code for the same input, every time it runs.
+#
+# Ten loops, each stepping a count in an index register and leaving with
+# the count wanted in the accumulator bank. The phi after each loop is
+# rewritten to join its inputs in the index bank, and each rewrite makes a
+# new register. The phis were kept in a set keyed by their addresses, and
+# past eight of them the set hands them back in the order of those
+# addresses: the new registers were numbered differently from one run of
+# the compiler to the next, the register allocator breaks ties by number,
+# and one large function of the C library came out in two sizes.
+#
+# The new registers are numbered in the order of the blocks.
+
+# CHECK:      bb.4:
+# CHECK:        %[[#A:]]:index16 = PHI
+# CHECK-NEXT:   %{{[0-9]+}}:adc = COPY %[[#A]]
+# CHECK:      bb.8:
+# CHECK:        %[[#A+1]]:index16 = PHI
+# CHECK-NEXT:   %{{[0-9]+}}:adc = COPY %[[#A+1]]
+# CHECK:      bb.12:
+# CHECK:        %[[#A+2]]:index16 = PHI
+# CHECK-NEXT:   %{{[0-9]+}}:adc = COPY %[[#A+2]]
+# CHECK:      bb.16:
+# CHECK:        %[[#A+3]]:index16 = PHI
+# CHECK-NEXT:   %{{[0-9]+}}:adc = COPY %[[#A+3]]
+# CHECK:      bb.20:
+# CHECK:        %[[#A+4]]:index16 = PHI
+# CHECK-NEXT:   %{{[0-9]+}}:adc = COPY %[[#A+4]]
+# CHECK:      bb.24:
+# CHECK:        %[[#A+5]]:index16 = PHI
+# CHECK-NEXT:   %{{[0-9]+}}:adc = COPY %[[#A+5]]
+# CHECK:      bb.28:
+# CHECK:        %[[#A+6]]:index16 = PHI
+# CHECK-NEXT:   %{{[0-9]+}}:adc = COPY %[[#A+6]]
+# CHECK:      bb.32:
+# CHECK:        %[[#A+7]]:index16 = PHI
+# CHECK-NEXT:   %{{[0-9]+}}:adc = COPY %[[#A+7]]
+# CHECK:      bb.36:
+# CHECK:        %[[#A+8]]:index16 = PHI
+# CHECK-NEXT:   %{{[0-9]+}}:adc = COPY %[[#A+8]]
+# CHECK:      bb.40:
+# CHECK:        %[[#A+9]]:index16 = PHI
+# CHECK-NEXT:   %{{[0-9]+}}:adc = COPY %[[#A+9]]
+
+--- |
+  target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
+  target triple = "mc6809"
+
+  define i16 @ten(ptr %p, i8 %c, i16 %n) {
+  entry:
+    ret i16 0
+  }
+...
+---
+name:            ten
+alignment:       1
+legalized:       true
+regBankSelected: true
+selected:        true
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, type: default, offset: 0, size: 2, alignment: 1, isImmutable: true }
+  - { id: 1, type: default, offset: 2, size: 2, alignment: 1, isImmutable: true }
+stack:
+  - { id: 0, size: 2, alignment: 1 }
+body:             |
+  bb.0.entry:
+    successors: %bb.1(0x80000000)
+    liveins: $ab
+
+    %0:acc8 = COPY $ab
+    %1:acc16 = Load_i16_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.0, align 1)
+    %2:index16 = Load_iPtr_Mem %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.1, align 1)
+
+  bb.1:
+    successors: %bb.4(0x04000000), %bb.2(0x7c000000)
+
+    %3:acc16 = PHI %1, %bb.0, %7, %bb.3
+    %4:index16 = PHI %2, %bb.0, %6, %bb.3
+    %5:acc8, %6:index16 = Load_i8_PostInc %4, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.p)
+    CompareBranch_i8_Reg 7, %5, %0, %bb.4, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.2
+
+  bb.2:
+    successors: %bb.4(0x04000000), %bb.3(0x7c000000)
+
+    %7:acc16 = Add_i16_Imm %3, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    TestBranch_i8_Reg 7, %5, %bb.4, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.3
+
+  bb.3:
+    successors: %bb.4(0x04000000), %bb.1(0x7c000000)
+
+    TestBranch_i16_Reg 7, %7, %bb.4, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.1
+
+  bb.4:
+    successors: %bb.5(0x80000000)
+
+    %8:adc = PHI %3, %bb.1, %7, %bb.2, %7, %bb.3
+    %9:adc = LSL_i16_Reg %8, 2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    Store_i16_Mem %9, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into %stack.0, align 1)
+    %10:acc16 = Load_i16_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.0, align 1)
+    %11:index16 = Load_iPtr_Mem %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.1, align 1)
+
+  bb.5:
+    successors: %bb.8(0x04000000), %bb.6(0x7c000000)
+
+    %12:acc16 = PHI %10, %bb.4, %16, %bb.7
+    %13:index16 = PHI %11, %bb.4, %15, %bb.7
+    %14:acc8, %15:index16 = Load_i8_PostInc %13, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.p)
+    CompareBranch_i8_Reg 7, %14, %0, %bb.8, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.6
+
+  bb.6:
+    successors: %bb.8(0x04000000), %bb.7(0x7c000000)
+
+    %16:acc16 = Add_i16_Imm %12, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    TestBranch_i8_Reg 7, %14, %bb.8, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.7
+
+  bb.7:
+    successors: %bb.8(0x04000000), %bb.5(0x7c000000)
+
+    TestBranch_i16_Reg 7, %16, %bb.8, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.5
+
+  bb.8:
+    successors: %bb.9(0x80000000)
+
+    %17:adc = PHI %12, %bb.5, %16, %bb.6, %16, %bb.7
+    %18:adc = LSL_i16_Reg %17, 2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    Store_i16_Mem %18, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into %stack.0, align 1)
+    %19:acc16 = Load_i16_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.0, align 1)
+    %20:index16 = Load_iPtr_Mem %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.1, align 1)
+
+  bb.9:
+    successors: %bb.12(0x04000000), %bb.10(0x7c000000)
+
+    %21:acc16 = PHI %19, %bb.8, %25, %bb.11
+    %22:index16 = PHI %20, %bb.8, %24, %bb.11
+    %23:acc8, %24:index16 = Load_i8_PostInc %22, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.p)
+    CompareBranch_i8_Reg 7, %23, %0, %bb.12, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.10
+
+  bb.10:
+    successors: %bb.12(0x04000000), %bb.11(0x7c000000)
+
+    %25:acc16 = Add_i16_Imm %21, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    TestBranch_i8_Reg 7, %23, %bb.12, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.11
+
+  bb.11:
+    successors: %bb.12(0x04000000), %bb.9(0x7c000000)
+
+    TestBranch_i16_Reg 7, %25, %bb.12, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.9
+
+  bb.12:
+    successors: %bb.13(0x80000000)
+
+    %26:adc = PHI %21, %bb.9, %25, %bb.10, %25, %bb.11
+    %27:adc = LSL_i16_Reg %26, 2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    Store_i16_Mem %27, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into %stack.0, align 1)
+    %28:acc16 = Load_i16_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.0, align 1)
+    %29:index16 = Load_iPtr_Mem %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.1, align 1)
+
+  bb.13:
+    successors: %bb.16(0x04000000), %bb.14(0x7c000000)
+
+    %30:acc16 = PHI %28, %bb.12, %34, %bb.15
+    %31:index16 = PHI %29, %bb.12, %33, %bb.15
+    %32:acc8, %33:index16 = Load_i8_PostInc %31, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.p)
+    CompareBranch_i8_Reg 7, %32, %0, %bb.16, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.14
+
+  bb.14:
+    successors: %bb.16(0x04000000), %bb.15(0x7c000000)
+
+    %34:acc16 = Add_i16_Imm %30, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    TestBranch_i8_Reg 7, %32, %bb.16, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.15
+
+  bb.15:
+    successors: %bb.16(0x04000000), %bb.13(0x7c000000)
+
+    TestBranch_i16_Reg 7, %34, %bb.16, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.13
+
+  bb.16:
+    successors: %bb.17(0x80000000)
+
+    %35:adc = PHI %30, %bb.13, %34, %bb.14, %34, %bb.15
+    %36:adc = LSL_i16_Reg %35, 2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    Store_i16_Mem %36, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into %stack.0, align 1)
+    %37:acc16 = Load_i16_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.0, align 1)
+    %38:index16 = Load_iPtr_Mem %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.1, align 1)
+
+  bb.17:
+    successors: %bb.20(0x04000000), %bb.18(0x7c000000)
+
+    %39:acc16 = PHI %37, %bb.16, %43, %bb.19
+    %40:index16 = PHI %38, %bb.16, %42, %bb.19
+    %41:acc8, %42:index16 = Load_i8_PostInc %40, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.p)
+    CompareBranch_i8_Reg 7, %41, %0, %bb.20, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.18
+
+  bb.18:
+    successors: %bb.20(0x04000000), %bb.19(0x7c000000)
+
+    %43:acc16 = Add_i16_Imm %39, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    TestBranch_i8_Reg 7, %41, %bb.20, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.19
+
+  bb.19:
+    successors: %bb.20(0x04000000), %bb.17(0x7c000000)
+
+    TestBranch_i16_Reg 7, %43, %bb.20, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.17
+
+  bb.20:
+    successors: %bb.21(0x80000000)
+
+    %44:adc = PHI %39, %bb.17, %43, %bb.18, %43, %bb.19
+    %45:adc = LSL_i16_Reg %44, 2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    Store_i16_Mem %45, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into %stack.0, align 1)
+    %46:acc16 = Load_i16_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.0, align 1)
+    %47:index16 = Load_iPtr_Mem %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.1, align 1)
+
+  bb.21:
+    successors: %bb.24(0x04000000), %bb.22(0x7c000000)
+
+    %48:acc16 = PHI %46, %bb.20, %52, %bb.23
+    %49:index16 = PHI %47, %bb.20, %51, %bb.23
+    %50:acc8, %51:index16 = Load_i8_PostInc %49, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.p)
+    CompareBranch_i8_Reg 7, %50, %0, %bb.24, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.22
+
+  bb.22:
+    successors: %bb.24(0x04000000), %bb.23(0x7c000000)
+
+    %52:acc16 = Add_i16_Imm %48, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    TestBranch_i8_Reg 7, %50, %bb.24, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.23
+
+  bb.23:
+    successors: %bb.24(0x04000000), %bb.21(0x7c000000)
+
+    TestBranch_i16_Reg 7, %52, %bb.24, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.21
+
+  bb.24:
+    successors: %bb.25(0x80000000)
+
+    %53:adc = PHI %48, %bb.21, %52, %bb.22, %52, %bb.23
+    %54:adc = LSL_i16_Reg %53, 2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    Store_i16_Mem %54, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into %stack.0, align 1)
+    %55:acc16 = Load_i16_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.0, align 1)
+    %56:index16 = Load_iPtr_Mem %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.1, align 1)
+
+  bb.25:
+    successors: %bb.28(0x04000000), %bb.26(0x7c000000)
+
+    %57:acc16 = PHI %55, %bb.24, %61, %bb.27
+    %58:index16 = PHI %56, %bb.24, %60, %bb.27
+    %59:acc8, %60:index16 = Load_i8_PostInc %58, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.p)
+    CompareBranch_i8_Reg 7, %59, %0, %bb.28, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.26
+
+  bb.26:
+    successors: %bb.28(0x04000000), %bb.27(0x7c000000)
+
+    %61:acc16 = Add_i16_Imm %57, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    TestBranch_i8_Reg 7, %59, %bb.28, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.27
+
+  bb.27:
+    successors: %bb.28(0x04000000), %bb.25(0x7c000000)
+
+    TestBranch_i16_Reg 7, %61, %bb.28, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.25
+
+  bb.28:
+    successors: %bb.29(0x80000000)
+
+    %62:adc = PHI %57, %bb.25, %61, %bb.26, %61, %bb.27
+    %63:adc = LSL_i16_Reg %62, 2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    Store_i16_Mem %63, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into %stack.0, align 1)
+    %64:acc16 = Load_i16_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.0, align 1)
+    %65:index16 = Load_iPtr_Mem %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.1, align 1)
+
+  bb.29:
+    successors: %bb.32(0x04000000), %bb.30(0x7c000000)
+
+    %66:acc16 = PHI %64, %bb.28, %70, %bb.31
+    %67:index16 = PHI %65, %bb.28, %69, %bb.31
+    %68:acc8, %69:index16 = Load_i8_PostInc %67, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.p)
+    CompareBranch_i8_Reg 7, %68, %0, %bb.32, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.30
+
+  bb.30:
+    successors: %bb.32(0x04000000), %bb.31(0x7c000000)
+
+    %70:acc16 = Add_i16_Imm %66, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    TestBranch_i8_Reg 7, %68, %bb.32, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.31
+
+  bb.31:
+    successors: %bb.32(0x04000000), %bb.29(0x7c000000)
+
+    TestBranch_i16_Reg 7, %70, %bb.32, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.29
+
+  bb.32:
+    successors: %bb.33(0x80000000)
+
+    %71:adc = PHI %66, %bb.29, %70, %bb.30, %70, %bb.31
+    %72:adc = LSL_i16_Reg %71, 2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    Store_i16_Mem %72, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into %stack.0, align 1)
+    %73:acc16 = Load_i16_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.0, align 1)
+    %74:index16 = Load_iPtr_Mem %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.1, align 1)
+
+  bb.33:
+    successors: %bb.36(0x04000000), %bb.34(0x7c000000)
+
+    %75:acc16 = PHI %73, %bb.32, %79, %bb.35
+    %76:index16 = PHI %74, %bb.32, %78, %bb.35
+    %77:acc8, %78:index16 = Load_i8_PostInc %76, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.p)
+    CompareBranch_i8_Reg 7, %77, %0, %bb.36, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.34
+
+  bb.34:
+    successors: %bb.36(0x04000000), %bb.35(0x7c000000)
+
+    %79:acc16 = Add_i16_Imm %75, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    TestBranch_i8_Reg 7, %77, %bb.36, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.35
+
+  bb.35:
+    successors: %bb.36(0x04000000), %bb.33(0x7c000000)
+
+    TestBranch_i16_Reg 7, %79, %bb.36, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.33
+
+  bb.36:
+    successors: %bb.37(0x80000000)
+
+    %80:adc = PHI %75, %bb.33, %79, %bb.34, %79, %bb.35
+    %81:adc = LSL_i16_Reg %80, 2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    Store_i16_Mem %81, %stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (store (s16) into %stack.0, align 1)
+    %82:acc16 = Load_i16_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (s16) from %fixed-stack.0, align 1)
+    %83:index16 = Load_iPtr_Mem %fixed-stack.1, 0, implicit-def dead $nz, implicit-def dead $v :: (invariant load (p0) from %fixed-stack.1, align 1)
+
+  bb.37:
+    successors: %bb.40(0x04000000), %bb.38(0x7c000000)
+
+    %84:acc16 = PHI %82, %bb.36, %88, %bb.39
+    %85:index16 = PHI %83, %bb.36, %87, %bb.39
+    %86:acc8, %87:index16 = Load_i8_PostInc %85, implicit-def dead $nz, implicit-def dead $v :: (load (s8) from %ir.p)
+    CompareBranch_i8_Reg 7, %86, %0, %bb.40, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.38
+
+  bb.38:
+    successors: %bb.40(0x04000000), %bb.39(0x7c000000)
+
+    %88:acc16 = Add_i16_Imm %84, -1, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    TestBranch_i8_Reg 7, %86, %bb.40, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.39
+
+  bb.39:
+    successors: %bb.40(0x04000000), %bb.37(0x7c000000)
+
+    TestBranch_i16_Reg 7, %88, %bb.40, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.37
+
+  bb.40:
+    %89:adc = PHI %84, %bb.37, %88, %bb.38, %88, %bb.39
+    %90:adc = LSL_i16_Reg %89, 2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    $ix = COPY %90
+    RTSr implicit $ix
+...

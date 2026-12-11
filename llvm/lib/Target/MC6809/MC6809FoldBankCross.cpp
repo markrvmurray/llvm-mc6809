@@ -644,11 +644,23 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI, 
   // cannot split the edge -- a copy each pass, and a register held for it
   // through the loop. Join the inputs in the index bank instead, and cross
   // once, at the top of the exit block.
-  SmallPtrSet<MachineInstr *, 8> ExitPhis;
-  for (Register R : Cand)
-    for (MachineInstr &Use : MRI.use_nodbg_instructions(R))
-      if (Use.isPHI() && !Cand.count(Use.getOperand(0).getReg()))
-        ExitPhis.insert(&Use);
+  //
+  // Found by walking the function, so that they are taken in its own order:
+  // each one handled is given a new register, and a set of them keyed by
+  // address would hand the numbers out in whatever order the heap gave,
+  // which differs from one run of the compiler to the next and decides
+  // the allocator's ties.
+  SmallVector<MachineInstr *, 8> ExitPhis;
+  for (MachineBasicBlock &MBB : MF)
+    for (MachineInstr &Phi : MBB.phis()) {
+      if (Cand.count(Phi.getOperand(0).getReg()))
+        continue;
+      for (unsigned I = 1; I < Phi.getNumOperands(); I += 2)
+        if (Cand.count(Phi.getOperand(I).getReg())) {
+          ExitPhis.push_back(&Phi);
+          break;
+        }
+    }
   for (MachineInstr *Phi : ExitPhis) {
     bool AllIndex = true;
     for (unsigned I = 1; I < Phi->getNumOperands(); I += 2)
