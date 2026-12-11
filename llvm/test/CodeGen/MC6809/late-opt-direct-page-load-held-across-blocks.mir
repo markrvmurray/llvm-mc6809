@@ -27,6 +27,15 @@
   define void @two_ways_in_for_size() optsize {
     ret void
   }
+  define void @load_not_first_in_its_block() {
+    ret void
+  }
+  define void @register_read_ahead_of_the_load() {
+    ret void
+  }
+  define void @flags_of_a_later_load_read() {
+    ret void
+  }
 ...
 # The compare leaves D alone, and bb.1 is reached from bb.0 only.
 #     ldd <__rs3 ; cmpd #1024 ; beq ; ldd <__rs3 ; cmpd <__rs0
@@ -289,4 +298,116 @@ body: |
     Bbc_OnlyZ 6, %bb.3, implicit killed $z
   bb.6:
     RTSr
+...
+
+# A 16-bit count in a direct-page register, its low byte read each time
+# round: the loop starts with the byte's load and then loads the count into
+# X, which the end of the loop has just stored. The load of X is not the
+# first instruction, but nothing ahead of it touches X, writes the count or
+# reads flags, and its own flags are not read: it might as well be first,
+# and moves to the block before the loop.
+# CHECK-LABEL: name: load_not_first_in_its_block
+# CHECK:      bb.0:
+# CHECK:        CLRd undef $rs0lo
+# CHECK-NEXT:   LDXd $rs0
+# CHECK:      bb.1:
+# CHECK:        liveins: $ab, $rs0, $ix
+# CHECK-NOT:    LDXd
+# CHECK:        LDAd $rs0lo
+# CHECK-NEXT:   LEAXi_o5 1
+# CHECK-NOT:    LDXd
+# CHECK:        CMPXi16 1000
+---
+name: load_not_first_in_its_block
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1(0x80000000)
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $ab
+    CLRd undef $rs0hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0hi
+    CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
+  bb.1:
+    successors: %bb.2(0x04000000), %bb.1(0x7c000000)
+    liveins: $ab, $rs0
+    LDAd $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    LDXd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit-def $ix
+    LEAXi_o5 1, killed $ix, implicit-def $ix, implicit-def $z
+    STXd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ix, implicit-def $rs0
+    PSHSs killed $aa, implicit-def $ss, implicit $ss
+    EORBi_Inc1 $ss, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab, implicit killed $ab, implicit-def $ab
+    CMPXi16 1000, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit killed $ix
+    Bbc_OnlyZ 6, %bb.1, implicit killed $z
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+
+# The same, with a store through X ahead of the load: the first time round
+# X is the pointer the function was given, so the load stays where it is.
+# CHECK-LABEL: name: register_read_ahead_of_the_load
+# CHECK:      bb.0:
+# CHECK-NOT:    LDXd
+# CHECK:      bb.1:
+# CHECK:        STBi_o5 0, $ix
+# CHECK-NEXT:   LDXd killed $rs0
+---
+name: register_read_ahead_of_the_load
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1(0x80000000)
+    liveins: $ix
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $ab
+    CLRd undef $rs0hi, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0hi
+    CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
+  bb.1:
+    successors: %bb.2(0x04000000), %bb.1(0x7c000000)
+    liveins: $ab, $rs0, $ix
+    STBi_o5 0, $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ab
+    LDXd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit-def $ix
+    LEAXi_o5 1, killed $ix, implicit-def $ix, implicit-def $z
+    STXd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ix, implicit-def $rs0
+    CMPXi16 1000, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    Bbc_OnlyZ 6, %bb.1, implicit killed $z
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+
+# A load that is not first and whose flags the branch reads. The end of the
+# loop leaves the flags of the count it stores, as the first case needs; but
+# with the load moved, the branch would read the flags of the byte's load,
+# which comes between. It stays.
+# CHECK-LABEL: name: flags_of_a_later_load_read
+# CHECK:      bb.0:
+# CHECK-NOT:    LDXd
+# CHECK:      bb.1:
+# CHECK:        LDAd $rs0lo
+# CHECK-NEXT:   LDXd $rs0
+# CHECK-NEXT:   Bbc_OnlyZ 7, %bb.3
+---
+name: flags_of_a_later_load_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1(0x80000000)
+    liveins: $rs0
+    CLRBa implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $ab
+  bb.1:
+    successors: %bb.3(0x04000000), %bb.2(0x7c000000)
+    liveins: $ab, $rs0
+    LDAd $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa
+    LDXd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit-def $ix
+    Bbc_OnlyZ 7, %bb.3, implicit killed $z
+  bb.2:
+    successors: %bb.1(0x80000000)
+    liveins: $aa, $ab, $ix
+    PSHSs killed $aa, implicit-def $ss, implicit $ss
+    EORBi_Inc1 $ss, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ab, implicit killed $ab, implicit-def $ab
+    LEAXi_o5 -1, killed $ix, implicit-def $ix, implicit-def $z
+    STXd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ix, implicit-def $rs0
+    BRAb %bb.1
+  bb.3:
+    liveins: $ab
+    RTSr implicit $ab
 ...

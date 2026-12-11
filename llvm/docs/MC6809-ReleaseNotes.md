@@ -219,6 +219,11 @@ tag with no section here is not published.
   addition in an index register. The tests of `memset` and `strncpy`, which
   fill and check buffers with `(char)i`, are 4% to 5% faster. (The 6309
   already did this, in W.)
+* **A loop no longer reloads a direct-page value it has just stored, when
+  the reload is not its first instruction.** A loop whose end stores X to a
+  direct-page register and whose start loads it again had the load moved out
+  of the loop only when the load came first. It now moves from behind
+  instructions that have nothing to do with it (`lda <__rs0lo ; ldx <__rs0`).
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

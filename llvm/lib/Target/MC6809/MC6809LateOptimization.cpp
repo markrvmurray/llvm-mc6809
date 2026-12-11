@@ -3227,20 +3227,30 @@ bool MC6809LateOptimization::elideLoadsHeldOnEntry(MachineFunction &MF) const {
   auto WritesFlags = [&](const MachineInstr &I) { return I.modifiesRegister(MC6809::N, &TRI) || I.modifiesRegister(MC6809::Z, &TRI) || I.modifiesRegister(MC6809::V, &TRI) || I.modifiesRegister(MC6809::NZ, &TRI); };
   bool OptForSize = MF.getFunction().hasOptSize();
 
-  // The load that MBB starts with, moved to the predecessors that lack its
-  // value.
-  auto MoveFirstLoad = [&](MachineBasicBlock &MBB) {
-    if (&MBB == &MF.front() || MBB.isEHPad() || MBB.hasAddressTaken())
-      return false;
-    auto First = MBB.getFirstNonDebugInstr();
-    if (First == MBB.end())
-      return false;
-    MachineInstr &MI = *First;
+  // A load in MBB, moved to the predecessors that lack its value: the load
+  // MBB starts with, or one that might as well come first. Nothing ahead of
+  // such a load reads or writes its register, writes the direct-page
+  // register, or reads flags the load would now set ahead of it, and the
+  // load's own flags are not read (`lda <__rs0lo ; ldx <__rs0 ; leax 1,x`,
+  // where the end of the loop has just stored X).
+  auto MoveLoad = [&](MachineBasicBlock &MBB, MachineInstr &MI, bool First) {
     Register LoadReg, StoreReg, Slot;
     directPageAccess(MI, LoadReg, StoreReg, Slot);
     if (!LoadReg || holderParts(MI, LoadReg, TRI).empty())
       return false;
     bool FlagsRead = !flagDeadAfter(MBB, MI, MC6809::N, TRI) || !flagDeadAfter(MBB, MI, MC6809::Z, TRI) || !flagDeadAfter(MBB, MI, MC6809::V, TRI);
+    if (!First) {
+      if (FlagsRead)
+        return false;
+      for (const MachineInstr &Ahead : MBB) {
+        if (&Ahead == &MI)
+          break;
+        if (Ahead.isDebugInstr())
+          continue;
+        if (Ahead.isCall() || Ahead.isInlineAsm() || Ahead.readsRegister(LoadReg, &TRI) || Ahead.modifiesRegister(LoadReg, &TRI) || Ahead.modifiesRegister(Slot, &TRI) || Ahead.readsRegister(MC6809::N, &TRI) || Ahead.readsRegister(MC6809::Z, &TRI) || Ahead.readsRegister(MC6809::V, &TRI))
+          return false;
+      }
+    }
     HeldSlot Want{MCPhysReg(Slot.id()), MCPhysReg(LoadReg.id())};
     SmallVector<MachineBasicBlock *, 4> Holders, Lacking;
     for (MachineBasicBlock *P : MBB.predecessors()) {
@@ -3311,6 +3321,21 @@ bool MC6809LateOptimization::elideLoadsHeldOnEntry(MachineFunction &MF) const {
     if (Lacking.empty())
       ++NumDPReloadsHeldOnEntry;
     return true;
+  };
+  auto MoveFirstLoad = [&](MachineBasicBlock &MBB) {
+    if (&MBB == &MF.front() || MBB.isEHPad() || MBB.hasAddressTaken())
+      return false;
+    bool First = true;
+    for (MachineInstr &MI : MBB) {
+      if (MI.isDebugInstr())
+        continue;
+      if (MI.isTerminator())
+        break;
+      if (MoveLoad(MBB, MI, First))
+        return true;
+      First = false;
+    }
+    return false;
   };
 
   // A load removed leaves what its block ends with as it was, and one moved
