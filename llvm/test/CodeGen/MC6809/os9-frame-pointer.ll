@@ -11,6 +11,7 @@
 target triple = "mc6809-unknown-os9"
 
 declare void @take(ptr, i16)
+declare void @take_two(ptr, ptr)
 
 ; A variable-sized object: Y holds the frame, and S, which the object moved
 ; by an amount known only at run time, is put back from it.
@@ -27,13 +28,18 @@ define void @dynamic(i16 %n) {
 }
 
 ; Asked for one: the locals are addressed from Y.
+; Y is pushed first and points at the caller's Y, with the return address
+; next to it; the frame is allocated after that, the area for the stack
+; argument with it, and given up by `leas ,y`.
 ; CHECK-LABEL: asked:
 ; CHECK:       pshs y
 ; CHECK-NEXT:  {{tfr s,y|leay ,s}}
-; CHECK:       leax 2,y
-; CHECK:       lbsr take
-; CHECK:       {{tfr y,s|leas ,y}}
-; CHECK-NEXT:  puls y
+; CHECK-NEXT:  leas -10,s
+; CHECK-NEXT:  stx ,s
+; CHECK-NEXT:  leax -8,y
+; CHECK-NEXT:  lbsr take
+; CHECK-NEXT:  {{tfr y,s|leas ,y}}
+; CHECK-NEXT:  puls y,pc
 define void @asked(i16 %n) "frame-pointer"="all" {
   %buf = alloca [4 x i16]
   call void @take(ptr %buf, i16 %n)
@@ -114,10 +120,11 @@ done:
 ; CHECK-LABEL: indirect:
 ; CHECK:       {{tfr s,y|leay ,s}}
 ; O2-NOT:      tfr
-; CHECK-DAG:   {{stx|std}} 2,y
-; CHECK-DAG:   ldx 6,y
-; CHECK:       jsr [2,y]
+; CHECK-DAG:   {{stx|std}} -2,y
+; CHECK-DAG:   ldx 4,y
+; CHECK:       jsr [-2,y]
 ; CHECK-NEXT:  {{tfr y,s|leas ,y}}
+; CHECK-NEXT:  puls y,pc
 define i16 @indirect(ptr %fn, ptr %arg) "frame-pointer"="all" {
   %r = call i16 %fn(ptr %arg)
   ret i16 %r
@@ -146,4 +153,21 @@ define i16 @twice(ptr %p) "frame-pointer"="all" {
   %s = add i16 %a, %b
   store i16 %s, ptr %p
   ret i16 %s
+}
+
+; The small objects of the frame lie nearest the frame pointer, where they
+; cost no offset byte, and the arrays beyond them, whichever was declared
+; first.
+; O2-LABEL: ordered:
+; O2:       leay ,s
+; O2-NEXT:  leas -44,s
+; O2-NEXT:  leax -2,y
+; O2-NEXT:  stx ,s
+; O2-NEXT:  leax -42,y
+; O2-NEXT:  lbsr take_two
+define void @ordered() "frame-pointer"="all" {
+  %buf = alloca [40 x i8]
+  %v = alloca i16
+  call void @take_two(ptr %buf, ptr %v)
+  ret void
 }

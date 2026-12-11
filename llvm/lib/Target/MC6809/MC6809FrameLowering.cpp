@@ -496,7 +496,17 @@ static SmallVector<std::pair<int, int>, 8> halfWordSlotPairs(const MachineFuncti
 // The stack grows down and the objects are given addresses in the order of
 // this list, each below the one before: so the low byte's slot goes directly
 // ahead of the high byte's.
+//
+// Under a frame pointer the objects are addressed at negative offsets from
+// it, the first of the list nearest: sixteen bytes cost no offset byte and
+// 128 cost one. The small ones go there -- the scalars and the register
+// allocator's slots, which are read and written most -- and the arrays
+// beyond them.
 void MC6809FrameLowering::orderFrameObjects(const MachineFunction &MF, SmallVectorImpl<int> &ObjectsToAllocate) const {
+  if (hasFP(MF)) {
+    const MachineFrameInfo &MFI = MF.getFrameInfo();
+    stable_sort(ObjectsToAllocate, [&](int A, int B) { return MFI.getObjectSize(A) < MFI.getObjectSize(B); });
+  }
   auto Pairs = halfWordSlotPairs(MF);
   if (Pairs.empty())
     return;
@@ -733,8 +743,15 @@ void MC6809FrameLowering::emitPrologue(MachineFunction &MF, MachineBasicBlock &M
     return;
   }
 
-  if (StackSize)
-    offsetSP(Builder, -StackSize, MachineInstr::FrameSetup);
+  // With a frame pointer the saved registers are pushed first and the frame
+  // pointer is set to S there, so that it points at them, the caller's
+  // frame pointer among them, with the return address next. The frame is
+  // allocated
+  // after that, at lower addresses: [call area][locals] from S, the locals
+  // at negative offsets from the frame pointer, and [saved registers]
+  // [return address][arguments] at and beyond it. The outgoing-call area is
+  // reserved here too (hasReservedCallFrame) unless the function moves S
+  // itself.
 
   // Skip the callee-saved push instructions.
   auto MBBI = std::find_if_not(Builder.getInsertPt(), MBB.end(), [](const MachineInstr &MI) { return MI.getFlag(MachineInstr::FrameSetup); });
@@ -749,6 +766,9 @@ void MC6809FrameLowering::emitPrologue(MachineFunction &MF, MachineBasicBlock &M
 
   // From the TFR on, the CFA is reckoned from the frame pointer:
   // MC6809StackCFI says so where it finds the TFR.
+
+  if (StackSize)
+    offsetSP(Builder, -StackSize, MachineInstr::FrameSetup);
 
   // Add frame pointer to liveins of all blocks so the machine verifier
   // doesn't flag it as used-without-definition (bug #16).
@@ -815,19 +835,19 @@ void MC6809FrameLowering::emitEpilogue(MachineFunction &MF, MachineBasicBlock &M
     auto MBBI = find_if_not(mbbReverse(MBB.begin(), Builder.getInsertPt()), [](const MachineInstr &MI) { return MI.getFlag(MachineInstr::FrameDestroy); });
     Builder.setInsertPt(MBB, MachineBasicBlock::iterator(MBBI));
 
-    // Set the stack pointer to the frame pointer.
+    // Set the stack pointer to the frame pointer: the frame lies at lower
+    // addresses and goes with that.
     Builder.buildInstr(MC6809::TFRp).addDef(MC6809::SS).addUse(TRI.getFrameRegister(MF));
-    Builder.setInsertPt(MBB, MBB.getFirstTerminator());
+    foldReturnIntoPull(MBB);
+    return;
   }
 
   int64_t StackSize = MFI.getStackSize();
 
-  if (!hasFP(MF)) {
-    // The frame sits below the callee-saved registers (see emitPrologue):
-    // release it before they are pulled.
-    auto MBBI = find_if_not(mbbReverse(MBB.begin(), Builder.getInsertPt()), [](const MachineInstr &MI) { return MI.getFlag(MachineInstr::FrameDestroy); });
-    Builder.setInsertPt(MBB, MachineBasicBlock::iterator(MBBI));
-  }
+  // The frame sits below the callee-saved registers (see emitPrologue):
+  // release it before they are pulled.
+  auto MBBI = find_if_not(mbbReverse(MBB.begin(), Builder.getInsertPt()), [](const MachineInstr &MI) { return MI.getFlag(MachineInstr::FrameDestroy); });
+  Builder.setInsertPt(MBB, MachineBasicBlock::iterator(MBBI));
 
   // If soft stack is used, increase the soft stack pointer SP.
   if (StackSize)
@@ -862,6 +882,39 @@ bool MC6809FrameLowering::hasFP(const MachineFunction &MF) const {
   // register.
   return Needed || MF.disableFramePointerElim();
 }
+
+// The register a frame object is addressed from, and how far from it the
+// object lies. Frame-index elimination and the debug information both ask
+// here.
+//
+// A fixed object is where the caller, the call or the interrupt put it, and
+// its offset is reckoned from the first byte beyond a call's return address,
+// two above S at entry: the incoming arguments from 0 up, and the return
+// address itself at -2 (getReturnAddressIndex). Beyond them, by the time
+// the body runs, are the callee-saved registers, which are pushed on the
+// hardware stack and are no part of the frame PEI lays out. Every other
+// object is a local, laid out below S at entry.
+//
+// The frame pointer is set to S after the callee-saved pushes and before the
+// frame is allocated (emitPrologue): the locals lie next to it at negative
+// offsets, the ones they were given from S at entry. Without one everything
+// is addressed from S, the frame allocated after the pushes, and the locals
+// are StackSize-relative.
+StackOffset MC6809FrameLowering::getFrameIndexReference(const MachineFunction &MF, int FI, Register &FrameReg) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  FrameReg = MF.getSubtarget().getRegisterInfo()->getFrameRegister(MF);
+  int64_t Offset = MFI.getObjectOffset(FI);
+  if (MFI.isFixedObjectIndex(FI))
+    Offset += 2 + getHardStackCalleeSavedSize(MF);
+  if (!hasFP(MF))
+    Offset += MFI.getStackSize();
+  return StackOffset::getFixed(Offset);
+}
+
+// The outgoing-argument area is part of the frame, at S, unless the function
+// moves S by an amount known only at run time; a frame pointer is no reason
+// to push and pop it around every call.
+bool MC6809FrameLowering::hasReservedCallFrame(const MachineFunction &MF) const { return !MF.getFrameInfo().hasVarSizedObjects(); }
 
 bool MC6809FrameLowering::hasOneIndexRegister(const MachineFunction &MF) const { return MF.getTarget().getTargetTriple().isOSOS9() && hasFP(MF); }
 

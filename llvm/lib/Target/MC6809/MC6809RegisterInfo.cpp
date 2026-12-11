@@ -276,38 +276,18 @@ bool MC6809RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II, int
     MI.eraseFromParent();
     return true;
   }
-  // Bug #153/#154: include the FI operand's own byte offset.
-  // foldMemoryOperandImpl uses `.addFrameIndex(FI, ByteOffset)` to encode
-  // sub-slot byte addressing (e.g. +1 for the low half of a big-endian
-  // i16 spill consumed by EXTRACT_LO_i16). Without this term, the +1
-  // is silently dropped and the load fetches the high byte instead.
-  int Offset = MFI.getObjectOffset(FrameIndex) + MI.getOperand(FIOperandNum).getOffset();
-
-  // A fixed object is where the caller, the call or the interrupt put it,
-  // and its offset is reckoned from the first byte beyond a call's return
-  // address, two above S at entry: the incoming arguments from 0 up, and
-  // the return address itself at -2 (getReturnAddressIndex). Every other
-  // object is a local, laid out below S at entry.
-  const bool IsIncomingArg = MFI.isFixedObjectIndex(FrameIndex);
-  assert((IsIncomingArg ? Offset >= 0 || FrameIndex == MF.getInfo<MC6809FunctionInfo>()->ReturnAddressIndex : Offset < 0) && "an argument below the return address, or a local above S at entry");
-  if (IsIncomingArg)
-    Offset += 2; // Skip the saved PC (return address)
-
-  // Account for CSRs pushed on the hardware stack outside MFI's modeled stack.
-  // Soft-stack CSR slots are already included in MFI.getStackSize().
-  unsigned CalleeSavedSize = TFI->getHardStackCalleeSavedSize(MF);
-
-  // The frame pointer is set to S AFTER both the stack allocation and
-  // the callee-saved pushes (the pushes sit below the locals), so every
-  // offset from it includes both.  Without one, the frame is allocated BELOW
-  // the pushes (emitPrologue): the locals are StackSize-relative to S and
-  // only the incoming arguments lie beyond the saved registers.
-  Offset += MFI.getStackSize();
-  if (TFI->hasFP(MF) || IsIncomingArg)
-    Offset += CalleeSavedSize;
-
-  // Fold imm into offset
-  Offset += MI.getOperand(FIOperandNum + 1).getImm();
+  // Where the object lies from the register the frame is addressed by is
+  // the frame lowering's to say (getFrameIndexReference), so that the debug
+  // information says the same. To that go the frame-index operand's own
+  // byte offset -- foldMemoryOperandImpl uses `.addFrameIndex(FI, ByteOffset)`
+  // for an access to part of a slot, +1 for the low half of a 16-bit spill
+  // -- and the instruction's.
+  assert((MFI.isFixedObjectIndex(FrameIndex) ? MFI.getObjectOffset(FrameIndex) >= 0 || FrameIndex == MF.getInfo<MC6809FunctionInfo>()->ReturnAddressIndex : MFI.getObjectOffset(FrameIndex) < 0) &&
+         "an argument below the return address, or a local above S at entry");
+  Register FrameReg;
+  int64_t Offset = TFI->getFrameIndexReference(MF, FrameIndex, FrameReg).getFixed();
+  assert(FrameReg == BasePtr && "the frame is addressed by one register");
+  Offset += MI.getOperand(FIOperandNum).getOffset() + MI.getOperand(FIOperandNum + 1).getImm();
 
   MI.getOperand(FIOperandNum).ChangeToRegister(BasePtr, false);
   MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);

@@ -56,6 +56,8 @@ public:
   int getReturnAddressIndex(MachineFunction &MF) const;
   // Whether the function has X as its only index register: on OS-9, where U
   // is the data-area base, a function with a frame pointer has it in Y.
+  bool hasReservedCallFrame(const MachineFunction &MF) const override;
+  StackOffset getFrameIndexReference(const MachineFunction &MF, int FI, Register &FrameReg) const override;
   bool hasOneIndexRegister(const MachineFunction &MF) const;
   // Whether an access based on Reg is to this function's own frame -- or,
   // on OS-9, to the process's data area -- rather than through a pointer

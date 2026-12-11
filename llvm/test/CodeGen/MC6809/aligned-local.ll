@@ -186,14 +186,14 @@ declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)
 define i16 @sized_at_run_time(i16 %n, i16 %a, i16 %b) {
 ; CHECK-LABEL: sized_at_run_time:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    leas -12,s
 ; CHECK-NEXT:    pshs u,y
 ; CHECK-NEXT:    leau ,s
+; CHECK-NEXT:    leas -12,s
 ; CHECK-NEXT:    sts <__rs0
-; CHECK-NEXT:    leay 13,u
+; CHECK-NEXT:    leay -5,u
 ; CHECK-NEXT:    tfr y,d
 ; CHECK-NEXT:    andb #248
-; CHECK-NEXT:    std 4,u ; 2-byte Folded Spill
+; CHECK-NEXT:    std -2,u ; 2-byte Folded Spill
 ; CHECK-NEXT:    pshs x
 ; CHECK-NEXT:    ldd <__rs0
 ; CHECK-NEXT:    subd ,s
@@ -202,15 +202,13 @@ define i16 @sized_at_run_time(i16 %n, i16 %a, i16 %b) {
 ; CHECK-NEXT:    tfr d,x
 ; CHECK-NEXT:    leas ,x
 ; CHECK-NEXT:    lbsr use
-; CHECK-NEXT:    ldx 4,u
+; CHECK-NEXT:    ldx -2,u
 ; CHECK-NEXT:    lbsr use
-; CHECK-NEXT:    ldd 18,u
-; CHECK-NEXT:    addd 20,u
+; CHECK-NEXT:    ldd 6,u
+; CHECK-NEXT:    addd 8,u
 ; CHECK-NEXT:    tfr d,x
 ; CHECK-NEXT:    leas ,u
-; CHECK-NEXT:    puls u,y
-; CHECK-NEXT:    leas 12,s
-; CHECK-NEXT:    rts
+; CHECK-NEXT:    puls u,y,pc
 entry:
   %fixed = alloca [3 x i8], align 8
   %v = alloca i8, i16 %n, align 8

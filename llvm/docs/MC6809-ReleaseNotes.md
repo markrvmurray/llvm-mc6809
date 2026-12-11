@@ -263,6 +263,20 @@ tag with no section here is not published.
   `leax 4,y ; stx ,s`, and `cmpx #100` for `tfr x,d ; cmpd #100`. picolibc
   for OS-9 built with `-fno-omit-frame-pointer` is 706 bytes smaller at
   `-Os`.
+* **A function with a frame pointer has a smaller frame around its calls.**
+  The frame was allocated before the frame pointer was pushed, so the
+  pointer stood beyond the whole frame from the return address, the area
+  for outgoing arguments was pushed and popped around every call that had
+  any (`leas -4,s` ... `leas 4,s`), and the return could not be folded into
+  the pull. The saved registers are now pushed first and the frame pointer
+  set there, the frame allocated after it with the outgoing-argument area in
+  it, and the smallest objects put nearest the pointer, where they cost no
+  offset byte: `pshs y ; leay ,s ; leas -10,s` ... `leas ,y ; puls y,pc`. A
+  function that moves the stack pointer itself (a variable-length array)
+  still pushes its arguments. picolibc for OS-9 built with
+  `-fno-omit-frame-pointer` is 10,384 bytes smaller at `-Os`: 5.4% larger
+  than without the option, where it was 16.3% before this and the two
+  changes above. Code without a frame pointer does not change.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled
@@ -854,6 +868,15 @@ with none larger.
   instead of 0. The
   defect is in 1.1.0 too, with passes there that could act on it; no wrong
   code from it has been found in the 1.1.0 C library.
+
+* **With `-g`, the variables of a function with a frame pointer were
+  described in the wrong place.** The debug information gave each an offset
+  from the frame pointer that was short by the bytes of the registers the
+  function saved on entry: `a` at offset 4 from U where the code kept it at
+  `6,u`, so a debugger showed the variable next to it. Where the code
+  addresses an object of the frame and where the debug information says it
+  is now come from one calculation. Functions without a frame pointer were
+  described correctly.
 
 ### Compiler failures fixed
 

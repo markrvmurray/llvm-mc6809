@@ -11,9 +11,9 @@ declare ptr @f()
 
 ; The addresses of two locals, passed on the stack.
 ; CHECK-LABEL: two:
-; CHECK:       leax 4,y
+; CHECK:       leax -2,y
 ; CHECK-NEXT:  stx ,s
-; CHECK-NEXT:  leax 2,y
+; CHECK-NEXT:  leax -4,y
 ; CHECK-NEXT:  stx 2,s
 ; CHECK-NEXT:  ldx #1
 ; CHECK-NEXT:  lbsr h

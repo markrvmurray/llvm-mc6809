@@ -76,27 +76,26 @@ define void @unwinds(i16 %n) uwtable {
   ret void
 }
 
-; With a frame pointer the locals are allocated before U is pushed, so U's
-; slot is below them (CFA-12, not CFA-4); the CFA moves to U at `tfr s,u`,
-; where S may then move as it likes, back to S at `tfr u,s`, and U is the
-; caller's again once pulled.
+; With a frame pointer U is pushed first and set to S there, so its slot is
+; next to the return address (CFA-4) and U points at the caller's U. The CFA
+; moves to U at `tfr s,u`; the frame, with the area for outgoing arguments,
+; is allocated after that, where S may move as it likes. The CFA is back at
+; S at `tfr u,s`, which gives the frame up, and the return pulls U with its
+; address.
 ; CHECK-LABEL: framed:
-; CHECK:       leas -8,s
-; CHECK-NEXT:  .cfi_adjust_cfa_offset 8
-; CHECK-NEXT:  pshs u
+; CHECK:       pshs u
 ; CHECK-NEXT:  .cfi_adjust_cfa_offset 2
 ; CHECK-NEXT:  .cfi_rel_offset u, 0
 ; CHECK-NEXT:  {{tfr s,u|leau ,s}}
 ; CHECK-NEXT:  .cfi_def_cfa_register u
-; CHECK-NEXT:  leas -2,s
-; CHECK:       {{tfr u,s|leas ,u}}
+; CHECK-NEXT:  leas -10,s
+; CHECK-NEXT:  stx ,s
+; CHECK-NEXT:  leax -8,u
+; CHECK-NEXT:  lbsr take
+; CHECK-NEXT:  {{tfr u,s|leas ,u}}
 ; CHECK-NEXT:  .cfi_def_cfa_register s
-; CHECK-NEXT:  puls u
-; CHECK-NEXT:  .cfi_adjust_cfa_offset -2
-; CHECK-NEXT:  .cfi_restore u
-; CHECK-NEXT:  leas 8,s
-; CHECK-NEXT:  .cfi_adjust_cfa_offset -8
-; CHECK-NEXT:  rts
+; CHECK-NEXT:  puls u,pc
+; CHECK-NEXT:  .Lfunc_end
 define void @framed(i16 %n) "frame-pointer"="all" uwtable {
   %buf = alloca [4 x i16]
   call void @take(ptr %buf, i16 %n)

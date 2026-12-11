@@ -25,7 +25,7 @@ declare void @llvm.stackrestore.p0(ptr)
 ;
 ; CHECK-LABEL: block:
 ; CHECK:       {{tfr s,u|leau ,s}}
-; CHECK:       sts [[SLOT:[0-9]+]],u
+; CHECK:       sts [[SLOT:-[0-9]+]],u
 ; CHECK:       lbsr take
 ; CHECK:       lds [[SLOT]],u
 ; CHECK:       lbsr take
@@ -49,7 +49,7 @@ define void @block(i16 %n) {
 ; CHECK-LABEL: each:
 ; CHECK:       {{tfr s,u|leau ,s}}
 ; CHECK:       .LBB1_1:
-; CHECK:       sts [[SLOT:[0-9]+]],u
+; CHECK:       sts [[SLOT:-[0-9]+]],u
 ; CHECK:       lbsr take
 ; CHECK:       lds [[SLOT]],u
 ; CHECK:       bne .LBB1_1
