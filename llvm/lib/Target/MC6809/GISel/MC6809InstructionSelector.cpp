@@ -3320,6 +3320,33 @@ skip_globalvalue_fold:
         CmpInst::Predicate UsePred = Pred;
         unsigned UseOpc = MemOpc;
         std::optional<std::pair<Register, int64_t>> Fold;
+        // A byte of an incoming argument, such as the low byte of an int
+        // passed for a char, is read in its slot, which is never written:
+        // whatever else uses the load, and from any block. A byte in B has
+        // no compare with A but through the stack. Tried last: where the
+        // other operand is a load that can be folded, that fold frees a
+        // register and this one does not. (Not a word: one that gets no
+        // register is copied to the direct page, and a compare with it there
+        // is a cycle shorter than with the slot. Measured, a library 157
+        // bytes smaller at -Os against a test 1.1% slower on the 6309.)
+        auto ArgumentSlot = [&](Register V) -> std::optional<std::pair<int, int64_t>> {
+          const MachineInstr *LD = MRI->getVRegDef(V);
+          if (Ty != LLT::scalar(8) || !LD || LD->getOpcode() != TargetOpcode::G_LOAD || !LD->isDereferenceableInvariantLoad())
+            return std::nullopt;
+          const MachineInstr *AD = MRI->getVRegDef(LD->getOperand(1).getReg());
+          int64_t Within = 0;
+          if (AD->getOpcode() == TargetOpcode::G_PTR_ADD) {
+            auto At = getIConstantVRegSExtVal(AD->getOperand(2).getReg(), *MRI);
+            if (!At)
+              return std::nullopt;
+            Within = *At;
+            AD = MRI->getVRegDef(AD->getOperand(1).getReg());
+          }
+          if (AD->getOpcode() != TargetOpcode::G_FRAME_INDEX)
+            return std::nullopt;
+          return std::make_pair(AD->getOperand(1).getIndex(), Within);
+        };
+        std::optional<std::pair<int, int64_t>> Slot;
         // Prefer the indirect (double-deref) fold; fall back to the direct
         // register-base fold. Load on either side -> swap the predicate.
         if ((Fold = TryFoldIndirect(Rhs))) {
@@ -3334,8 +3361,13 @@ skip_globalvalue_fold:
         else if ((Fold = TryFoldLoad(Lhs))) {
           SrcReg = Rhs; // `mem CC reg` == `reg swap(CC) mem`
           UsePred = CmpInst::getSwappedPredicate(Pred);
+        } else if ((Slot = ArgumentSlot(Rhs)))
+          SrcReg = Lhs;
+        else if ((Slot = ArgumentSlot(Lhs))) {
+          SrcReg = Rhs;
+          UsePred = CmpInst::getSwappedPredicate(Pred);
         }
-        auto CCOpt = Fold ? PredToCC(UsePred) : std::nullopt;
+        auto CCOpt = Fold || Slot ? PredToCC(UsePred) : std::nullopt;
         const RegisterBank *SBank = SrcReg ? RBI.getRegBank(SrcReg, *MRI, TRI) : nullptr;
         // A word in the index bank (an argument that came in X, say) is
         // taken as well, through a copy to the accumulator bank: the pass
@@ -3344,14 +3376,19 @@ skip_globalvalue_fold:
         // and a test of that: this branch is selected before its compare,
         // and had nothing to join with.
         const bool InIndex = SBank && SBank->getID() == MC6809::INDEXRegBankID && Ty == LLT::scalar(16);
-        if (Fold && CCOpt && InIndex && RBI.constrainGenericRegister(SrcReg, MC6809::INDEX16RegClass, *MRI)) {
+        if ((Fold || Slot) && CCOpt && InIndex && RBI.constrainGenericRegister(SrcReg, MC6809::INDEX16RegClass, *MRI)) {
           Register InAccumulator = MRI->createVirtualRegister(RC);
           BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(TargetOpcode::COPY), InAccumulator).addReg(SrcReg);
           SrcReg = InAccumulator;
         }
         const bool InBank = InIndex || (SBank && SBank->getID() == MC6809::ACCUMRegBankID);
-        if (Fold && CCOpt && InBank && RBI.constrainGenericRegister(SrcReg, *RC, *MRI) && RBI.constrainGenericRegister(Fold->first, MC6809::INDEX16RegClass, *MRI)) {
-          BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(UseOpc)).addImm(*CCOpt).addReg(SrcReg).addReg(Fold->first).addImm(Fold->second).addMBB(TargetMBB);
+        if ((Fold || Slot) && CCOpt && InBank && RBI.constrainGenericRegister(SrcReg, *RC, *MRI) && (Slot || RBI.constrainGenericRegister(Fold->first, MC6809::INDEX16RegClass, *MRI))) {
+          auto Branch = BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(UseOpc)).addImm(*CCOpt).addReg(SrcReg);
+          if (Slot)
+            Branch.addFrameIndex(Slot->first).addImm(Slot->second);
+          else
+            Branch.addReg(Fold->first).addImm(Fold->second);
+          Branch.addMBB(TargetMBB);
           Register ICmpDst = CondDef->getOperand(0).getReg();
           MI.eraseFromParent();
           if (MRI->use_nodbg_empty(ICmpDst))

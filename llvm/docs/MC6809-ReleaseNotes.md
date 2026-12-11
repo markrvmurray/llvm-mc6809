@@ -203,6 +203,11 @@ tag with no section here is not published.
   `clr`; with A and B busy, 1 is `clr ; inc` and -1 `clr ; dec`, in place of
   a push, load, store and pull. On the 6309 the C library is 82 bytes smaller
   at `-Os`, 191 with the math library.
+* **A byte of a stack argument is compared where it lies.** `strchr(s, c)`
+  loaded the low byte of `c` into B and compared each character with it
+  through the stack (`pshs b ; cmpa ,s+`); it now compares with the argument's
+  slot (`cmpb 3,s`). `strchr` is 6 bytes smaller and its test 8.8% faster at
+  `-Os`.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled
