@@ -61,6 +61,65 @@ static void giveClass(MachineRegisterInfo &MRI, Register Reg, const TargetRegist
   }
 }
 
+// Whether a call may come between Reg's definition and one of its reads: in
+// the reading block before the read, in the defining block after the
+// definition, or anywhere in a block on a path from the one to the other
+// (walked backwards from each read, stopping at the definition, which
+// dominates them all). A read by a PHI is a read at the end of the block it
+// comes from. A word that lives across a call is better off in a class with
+// a register calls keep, U or Y: the accumulators have none, and a word kept
+// in them is saved and restored round every call.
+static bool mayLiveAcrossCall(const MachineRegisterInfo &MRI, Register Reg) {
+  const MachineInstr *Def = MRI.getVRegDef(Reg);
+  if (!Def)
+    return true;
+  const MachineBasicBlock *DefMBB = Def->getParent();
+  auto CallIn = [](MachineBasicBlock::const_iterator B, MachineBasicBlock::const_iterator E) { return std::any_of(B, E, [](const MachineInstr &I) { return I.isCall(); }); };
+  // Whether ReadAt (in DefMBB) comes after the definition.
+  auto AfterDef = [&](MachineBasicBlock::const_iterator ReadAt) {
+    for (MachineBasicBlock::const_iterator I = std::next(Def->getIterator()), E = DefMBB->end(); I != E; ++I)
+      if (I == ReadAt)
+        return true;
+    return ReadAt == DefMBB->end();
+  };
+  SmallPtrSet<const MachineBasicBlock *, 16> Seen;
+  SmallVector<const MachineBasicBlock *, 16> Work;
+  auto Reach = [&](const MachineBasicBlock *MBB, MachineBasicBlock::const_iterator ReadAt) {
+    if (MBB == DefMBB && AfterDef(ReadAt))
+      return CallIn(std::next(Def->getIterator()), ReadAt);
+    if (CallIn(MBB->begin(), ReadAt))
+      return true;
+    for (const MachineBasicBlock *Pred : MBB->predecessors())
+      if (Seen.insert(Pred).second)
+        Work.push_back(Pred);
+    return false;
+  };
+  for (const MachineOperand &MO : MRI.use_nodbg_operands(Reg)) {
+    const MachineInstr &Reader = *MO.getParent();
+    if (Reader.isPHI()) {
+      const MachineBasicBlock *From = Reader.getOperand(Reader.getOperandNo(&MO) + 1).getMBB();
+      if (Reach(From, From->end()))
+        return true;
+    } else if (Reach(Reader.getParent(), Reader.getIterator())) {
+      return true;
+    }
+  }
+  while (!Work.empty()) {
+    const MachineBasicBlock *MBB = Work.pop_back_val();
+    if (MBB == DefMBB) {
+      if (CallIn(std::next(Def->getIterator()), DefMBB->end()))
+        return true;
+      continue;
+    }
+    if (CallIn(MBB->begin(), MBB->end()))
+      return true;
+    for (const MachineBasicBlock *Pred : MBB->predecessors())
+      if (Seen.insert(Pred).second)
+        Work.push_back(Pred);
+  }
+  return false;
+}
+
 
 // Bug #319 (2026-05-21): narrow a vreg's class to a tighter target
 // class when the producer (e.g. ConditionalImm / SEX8Implicit /
@@ -3392,9 +3451,13 @@ skip_globalvalue_fold:
       // branch got a compare, a 0 or 1 made from the flags, and a test of
       // that: a byte live across three blocks, in B, which kept every word in
       // a loop around it out of D. A word no other reader has given a class
-      // yet is an integer as good in D as in X, and is given the accumulator
-      // class outright: a copy to it was measured larger (a loop whose words
-      // then went round through X and a direct-page register).
+      // yet, and that no call comes between the writing and a reading of, is
+      // an integer as good in D as in X, and is given the accumulator class
+      // outright: a copy to it was measured larger (a loop whose words then
+      // went round through X and a direct-page register). One that lives
+      // across a call keeps the index class, where U or Y can hold it, and
+      // is copied (getopt_internal's argument count, compared after calls,
+      // was otherwise saved and restored round each of them).
       auto IsWordBank = [](const RegisterBank *Bank) { return Bank && (Bank->getID() == MC6809::ACCUMRegBankID || Bank->getID() == MC6809::INDEXRegBankID); };
       if (!BothAccum && Ty == LLT::scalar(16) && CCOpt && IsWordBank(LBank) && IsWordBank(RBank)) {
         // One already given a class keeps it, and is copied: only an index
@@ -3406,7 +3469,7 @@ skip_globalvalue_fold:
         auto ToAccumulator = [&](Register &R, const RegisterBank *Bank) {
           if (Bank->getID() != MC6809::INDEXRegBankID)
             return;
-          if (!MRI->getRegClassOrNull(R)) {
+          if (!MRI->getRegClassOrNull(R) && !mayLiveAcrossCall(*MRI, R)) {
             giveClass(*MRI, R, &MC6809::ACC16RegClass, TII, TRI);
             return;
           }
