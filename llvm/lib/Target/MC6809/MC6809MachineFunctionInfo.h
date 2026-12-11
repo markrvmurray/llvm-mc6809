@@ -63,6 +63,11 @@ struct MC6809FunctionInfo : public MachineFunctionInfo {
   /// through it. Zero (no register) when the function returns a value
   /// that fits in a register or returns void.
   Register SRetReturnReg;
+
+  /// The fixed objects that are this function's own arguments on the stack,
+  /// made by lowerFormalArguments, so that a call made as a jump can find the
+  /// slot it writes an argument into. Only valid while the IR is translated.
+  SmallVector<int, 8> IncomingArgumentSlots;
 };
 
 } // namespace llvm

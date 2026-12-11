@@ -69,17 +69,18 @@ define i32 @small_from_large(i16 %a) {
   ret i32 undef
 }
 
-; --- Ordinary calls ---
-
-; The argument would have to be stored over the caller's own.
+; The argument is changed and written over the caller's own, and the
+; result pointer passed on in X.
 ; CHECK-LABEL: long_long_changed:
-; CHECK:       lbsr gll
-; CHECK-NOT:   lbra
+; CHECK-NOT:   lbsr
+; CHECK:       lbra gll
 define i64 @long_long_changed(i64 %a) {
   %b = add i64 %a, 1
   %r = tail call i64 @gll(i64 %b)
   ret i64 %r
 }
+
+; --- Ordinary calls ---
 
 ; This function returns nothing and was handed no pointer: the callee's
 ; result needs a buffer in this function's frame.

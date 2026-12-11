@@ -226,16 +226,20 @@ struct MC6809OutgoingReturnHandler : MC6809OutgoingValueHandler {
   }
 };
 
-/// Handler for the arguments of a call made as a jump. Such a call is only
-/// made when every argument passed on the stack is already where the callee
-/// will look for it, so nothing is stored. The register arguments are copied
-/// into place by \c copyRegisters, after every value has been computed: with
-/// no call frame around them, nothing else keeps an extension from landing
-/// between two of the copies.
+/// Handler for the arguments of a call made as a jump. An argument passed on
+/// the stack is either already where the callee will look for it, and nothing
+/// is done, or is written into the slot of this function's own argument that
+/// it exactly covers (\p Stores). The register arguments are copied into place,
+/// and the stores made, by \c finish, after every value has been computed:
+/// with no call frame around them, nothing else keeps an extension from
+/// landing between two of the copies, and no argument may be written over
+/// before another is worked out from it.
 struct MC6809TailCallArgsHandler : MC6809OutgoingValueHandler {
+  ArrayRef<MC6809CallLowering::TailStore> Stores;
   SmallVector<std::pair<Register, Register>, 2> RegArgs;
+  SmallVector<std::pair<Register, const MC6809CallLowering::TailStore *>, 2> StackArgs;
 
-  MC6809TailCallArgsHandler(MachineIRBuilder &MIRBuilder, MachineInstrBuilder &MIB, MachineRegisterInfo &MRI) : MC6809OutgoingValueHandler(MIRBuilder, MIB, MRI) {}
+  MC6809TailCallArgsHandler(MachineIRBuilder &MIRBuilder, MachineInstrBuilder &MIB, MachineRegisterInfo &MRI, ArrayRef<MC6809CallLowering::TailStore> Stores) : MC6809OutgoingValueHandler(MIRBuilder, MIB, MRI), Stores(Stores) {}
 
   void assignValueToReg(Register ValVReg, Register PhysReg, const CCValAssign &VA, ISD::ArgFlagsTy Flags) override {
     MIB.addUse(PhysReg, RegState::Implicit);
@@ -244,11 +248,65 @@ struct MC6809TailCallArgsHandler : MC6809OutgoingValueHandler {
 
   Register getStackAddress(uint64_t Size, int64_t Offset, MachinePointerInfo &MPO, ISD::ArgFlagsTy Flags) override { return Register(); }
 
-  void assignValueToAddress(Register ValVReg, Register Addr, LLT MemTy, const MachinePointerInfo &MPO, const CCValAssign &VA) override {}
+  void assignValueToAddress(Register ValVReg, Register Addr, LLT MemTy, const MachinePointerInfo &MPO, const CCValAssign &VA) override {
+    const auto *Store = find_if(Stores, [&](const MC6809CallLowering::TailStore &S) { return S.Offset == VA.getLocMemOffset(); });
+    if (Store != Stores.end())
+      StackArgs.emplace_back(extendRegister(ValVReg, VA), Store);
+  }
 
-  void assignValueToAddress(const CallLowering::ArgInfo &Arg, unsigned ValRegIndex, Register Addr, LLT MemTy, const MachinePointerInfo &MPO, const CCValAssign &VA) override {}
+  void assignValueToAddress(const CallLowering::ArgInfo &Arg, unsigned ValRegIndex, Register Addr, LLT MemTy, const MachinePointerInfo &MPO, const CCValAssign &VA) override { assignValueToAddress(Arg.Regs[ValRegIndex], Addr, MemTy, MPO, VA); }
 
-  void copyRegisters() {
+  /// The slot of this function's own argument that \p Val is, unchanged, as
+  /// read where the function starts; none if it is anything else.
+  std::optional<int> sourceSlot(Register Val) const {
+    const MachineInstr *Load = getDefIgnoringCopies(Val, MRI);
+    if (!Load || Load->getOpcode() != TargetOpcode::G_LOAD || MRI.getType(Load->getOperand(0).getReg()) != MRI.getType(Val))
+      return std::nullopt;
+    const MachineInstr *Addr = MRI.getVRegDef(Load->getOperand(1).getReg());
+    if (!Addr || Addr->getOpcode() != TargetOpcode::G_FRAME_INDEX || !is_contained(MIRBuilder.getMF().getInfo<MC6809FunctionInfo>()->IncomingArgumentSlots, Addr->getOperand(1).getIndex()))
+      return std::nullopt;
+    return Addr->getOperand(1).getIndex();
+  }
+
+  /// Make the stores, then the register copies. A store of another of this
+  /// function's arguments, unchanged, is a move from that argument's slot,
+  /// read just before it is written; the moves go in an order that reads each
+  /// slot before writing it (`g(p, a, b)` from `f(p, x, a, b)`: b's new slot
+  /// first, then a's), so that no value has to be held meanwhile. Moves that
+  /// go round in a circle (an exchange) cannot be ordered so, and use the
+  /// values read where the function starts.
+  void finish() {
+    MachineFunction &MF = MIRBuilder.getMF();
+    LLT P = LLT::pointer(0, 16);
+    struct Pending {
+      Register Val;
+      int To;
+      std::optional<int> From;
+    };
+    SmallVector<Pending, 4> Todo;
+    for (const auto &[Val, Store] : StackArgs)
+      Todo.push_back({Val, Store->FrameIndex, sourceSlot(Val)});
+    auto Emit = [&](const Pending &Item, bool ReadNow) {
+      Register Val = Item.Val;
+      if (ReadNow) {
+        MachinePointerInfo From = MachinePointerInfo::getFixedStack(MF, *Item.From);
+        auto *LoadMMO = MF.getMachineMemOperand(From, MachineMemOperand::MOLoad, MRI.getType(Val), inferAlignFromPtrInfo(MF, From));
+        Val = MIRBuilder.buildLoad(MRI.getType(Val), MIRBuilder.buildFrameIndex(P, *Item.From), *LoadMMO).getReg(0);
+      }
+      MachinePointerInfo To = MachinePointerInfo::getFixedStack(MF, Item.To);
+      auto *MMO = MF.getMachineMemOperand(To, MachineMemOperand::MOStore, MRI.getType(Val), inferAlignFromPtrInfo(MF, To));
+      MIRBuilder.buildStore(Val, MIRBuilder.buildFrameIndex(P, Item.To), *MMO);
+    };
+    while (!Todo.empty()) {
+      auto *Ready = find_if(Todo, [&](const Pending &Item) { return none_of(Todo, [&](const Pending &Other) { return &Other != &Item && Other.From == Item.To; }); });
+      if (Ready == Todo.end()) {
+        for (const Pending &Item : Todo)
+          Emit(Item, /*ReadNow=*/false);
+        break;
+      }
+      Emit(*Ready, Ready->From.has_value());
+      Todo.erase(Ready);
+    }
     for (const auto &[PhysReg, ValVReg] : RegArgs)
       MIRBuilder.buildCopy(PhysReg, ValVReg);
   }
@@ -296,6 +354,10 @@ struct MC6809IncomingArgsHandler : public MC6809IncomingValueHandler {
     // so we have to consult Flags directly to size the FixedObject.
     uint64_t ObjSize = Flags.isByVal() ? Flags.getByValSize() : Size;
     int FI = MFI.CreateFixedObject(ObjSize, Offset, true);
+    // A block passed by value is reached through its pointer, and may have
+    // been written by the time of a call: it is not an argument's slot.
+    if (!Flags.isByVal())
+      MIRBuilder.getMF().getInfo<MC6809FunctionInfo>()->IncomingArgumentSlots.push_back(FI);
     MPO = MachinePointerInfo::getFixedStack(MIRBuilder.getMF(), FI);
     auto AddrReg = MIRBuilder.buildFrameIndex(LLT::pointer(0, 16), FI);
     return AddrReg.getReg(0);
@@ -637,9 +699,127 @@ static bool outlivesCall(const Value &V, const CallBase &CB) {
   return any_of(instructions(*CB.getFunction()), [&](const Instruction &I) { return IsCall(I) && !isLastBeforeReturn(I); });
 }
 
-static bool isIncomingArgumentInPlace(Register Reg, int64_t Offset, uint64_t Size, const MachineRegisterInfo &MRI, const MachineFrameInfo &MFI) {
+/// The bytes an argument of type \p Ty takes on the stack, or 0 for a kind
+/// the estimates below do not follow.
+static uint64_t stackSize(Type *Ty) {
+  if (Ty->isIntegerTy(8) || Ty->isIntegerTy(1) || (Ty->isPointerTy() && Ty->getPointerAddressSpace() == 1))
+    return 1;
+  if (Ty->isIntegerTy(16) || Ty->isPointerTy())
+    return 2;
+  if (Ty->isIntegerTy(32) || Ty->isIntegerTy(64))
+    return Ty->getIntegerBitWidth() / 8;
+  return 0;
+}
+
+/// Where arguments of \p Types go, worked out from the source as the calling
+/// convention does: the first word in X (unless \p XFree is false, when X
+/// carries the pointer for a large result), the first byte in B, the rest on
+/// the stack in order, a byte to a byte. A block passed by value (a nonzero
+/// entry of \p ByValSizes) takes its bytes on the stack. -1 in \p Offsets for
+/// a register, else the offset on the stack. False for a kind this does not
+/// follow.
+static bool placeArguments(ArrayRef<Type *> Types, ArrayRef<uint64_t> ByValSizes, bool XFree, bool BFree, SmallVectorImpl<int64_t> &Offsets) {
+  int64_t Next = 0;
+  for (auto [I, Ty] : enumerate(Types)) {
+    uint64_t Size = stackSize(Ty);
+    if (I < ByValSizes.size() && ByValSizes[I]) {
+      Offsets.push_back(Next);
+      Next += ByValSizes[I];
+    } else if (Size == 2 && XFree) {
+      XFree = false;
+      Offsets.push_back(-1);
+    } else if (Size == 1 && BFree) {
+      BFree = false;
+      Offsets.push_back(-1);
+    } else if (Size && !Ty->isIntegerTy(1)) {
+      Offsets.push_back(Next);
+      Next += Size;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// The same for \p F's own arguments. With a variable argument list even the
+/// named ones go on the stack.
+static bool placeOwnArguments(const Function &F, SmallVectorImpl<int64_t> &Offsets) {
+  SmallVector<Type *, 8> Types;
+  SmallVector<uint64_t, 8> ByValSizes;
+  for (const Argument &A : F.args()) {
+    Types.push_back(A.getType());
+    ByValSizes.push_back(A.hasByValAttr() ? F.getDataLayout().getTypeAllocSize(A.getParamByValType()).getFixedValue() : 0);
+  }
+  bool Named = !F.isVarArg();
+  return placeArguments(Types, ByValSizes, Named && !isLargeReturnType(F.getReturnType(), F.getDataLayout()), Named, Offsets);
+}
+
+/// The argument of \p F's own whose stack slot covers \p Offset, if known.
+static const Argument *ownArgumentAt(const Function &F, int64_t Offset) {
+  SmallVector<int64_t, 8> Offsets;
+  if (!placeOwnArguments(F, Offsets))
+    return nullptr;
+  for (const Argument &A : F.args()) {
+    int64_t From = Offsets[A.getArgNo()];
+    uint64_t Size = A.hasByValAttr() ? F.getDataLayout().getTypeAllocSize(A.getParamByValType()).getFixedValue() : stackSize(A.getType());
+    if (From >= 0 && From <= Offset && Offset < From + static_cast<int64_t>(Size))
+      return &A;
+  }
+  return nullptr;
+}
+
+/// Whether nothing can write to memory, and no call is made, before \p At is
+/// reached from where the function starts: \p At's block, and the blocks
+/// before it each with one predecessor, back to the entry.
+static bool untouchedSinceEntry(const Instruction &At) {
+  auto Writes = [](const Instruction &I) { return !comesToNoCode(I) && (I.mayWriteToMemory() || isa<CallBase>(I)); };
+  const BasicBlock *Block = At.getParent();
+  const Instruction *End = &At;
+  for (unsigned Step = 0; Step != 8; ++Step) {
+    if (any_of(make_range(Block->begin(), End->getIterator()), Writes))
+      return false;
+    if (Block->isEntryBlock())
+      return true;
+    Block = Block->getUniquePredecessor();
+    if (!Block)
+      return false;
+    End = Block->getTerminator();
+  }
+  return false;
+}
+
+/// Whether the slot of \p A, an argument of the function's own on the stack,
+/// is worth writing for the call \p CB to be a jump. Once written it is no
+/// longer a home that holds the argument for the whole function: the value
+/// can no longer be read again from there wherever it is wanted, nor the read
+/// moved to where it is used. That costs nothing where every use is reached
+/// with nothing written to memory and no call made on the way, and the
+/// argument is not handed to another call, unless that call too is the last
+/// thing before a return (another jump, on another path); elsewhere it costs
+/// a copy kept in the frame, or a read made early and held, more than the
+/// jump saves.
+static bool cheapToWrite(const Argument &A, const CallBase &CB) {
+  for (const Use &U : A.uses()) {
+    const auto *User = cast<Instruction>(U.getUser());
+    if (User != &CB && isa<CallBase>(User) && !comesToNoCode(*User) && !isLastBeforeReturn(*User))
+      return false;
+    const Instruction *At = User;
+    if (const auto *Phi = dyn_cast<PHINode>(User))
+      At = Phi->getIncomingBlock(U)->getTerminator();
+    if (!untouchedSinceEntry(*At))
+      return false;
+  }
+  return true;
+}
+
+/// Whether \p Reg is this function's own argument read from the slot at
+/// \p Offset of \p Size bytes, where a call made as a jump will find it. The
+/// slot is one of \p IncomingSlots, whose only load is the one made where the
+/// function starts; a jump on another path may have been given leave to write
+/// it, just before that jump, which changes nothing on this path.
+static bool isIncomingArgumentInPlace(Register Reg, int64_t Offset, uint64_t Size, const MachineRegisterInfo &MRI, const MachineFrameInfo &MFI, ArrayRef<int> IncomingSlots) {
   const MachineInstr *Load = getDefIgnoringCopies(Reg, MRI);
-  if (!Load || Load->getOpcode() != TargetOpcode::G_LOAD || !(*Load->memoperands_begin())->isInvariant())
+  if (!Load || Load->getOpcode() != TargetOpcode::G_LOAD || !Load->hasOneMemOperand() || (*Load->memoperands_begin())->isVolatile())
     return false;
   if (MRI.getType(Reg).getSizeInBytes() != Size || MRI.getType(Load->getOperand(0).getReg()).getSizeInBytes() != Size)
     return false;
@@ -650,7 +830,7 @@ static bool isIncomingArgumentInPlace(Register Reg, int64_t Offset, uint64_t Siz
   if (!Addr || Addr->getOpcode() != TargetOpcode::G_FRAME_INDEX)
     return false;
   int FI = Addr->getOperand(1).getIndex();
-  return MFI.isFixedObjectIndex(FI) && MFI.isImmutableObjectIndex(FI) && MFI.getObjectOffset(FI) == Offset && MFI.getObjectSize(FI) == static_cast<int64_t>(Size);
+  return is_contained(IncomingSlots, FI) && MFI.getObjectOffset(FI) == Offset && MFI.getObjectSize(FI) == static_cast<int64_t>(Size);
 }
 
 /// A call in tail position can be made as a jump when the callee can run in
@@ -658,10 +838,12 @@ static bool isIncomingArgumentInPlace(Register Reg, int64_t Offset, uint64_t Siz
 /// and leave its result where this function's caller expects it, and the
 /// caller, who pops the arguments it pushed, must be left with a stack it
 /// recognises. So the callee may use no more argument space than this
-/// function was given. This goes further and never writes that space: each
-/// argument passed on the stack must be the very argument this function
-/// received in those bytes. The rest of the backend relies on an incoming
-/// argument's slot holding its value for the whole function.
+/// function was given. Each argument passed on the stack is either the very
+/// argument this function received in those bytes, and is left where it is,
+/// or is written over the argument whose slot it exactly covers
+/// (`return g(p, n + 1);`, with `n` on the stack). The written slot then no
+/// longer holds its argument for the whole function, which the rest of the
+/// backend otherwise relies on; lowerTailCall tells it so, for that slot.
 ///
 /// \p Target is set to how the jump is to reach a callee given by a pointer.
 /// If the pointer is read from memory, the jump reads it there itself
@@ -713,6 +895,19 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
       return false;
   }
 
+  // An argument passed as a value has no address the source could have
+  // taken, so its slot can be written over just before the jump: nothing
+  // else reaches it. (A block passed by value, which is reached through its
+  // address, and the variable part of an argument list, which is reached
+  // through va_start's, are not among the slots.)
+  const auto &IncomingSlots = MF.getInfo<MC6809FunctionInfo>()->IncomingArgumentSlots;
+  auto SlotAt = [&](int64_t Offset, uint64_t Size) -> std::optional<int> {
+    for (int FI : IncomingSlots)
+      if (MFI.getObjectOffset(FI) == Offset && MFI.getObjectSize(FI) == static_cast<int64_t>(Size))
+        return FI;
+    return std::nullopt;
+  };
+
   // Work out where the arguments go on a copy: doing so rewrites the flags of
   // a split argument, and the lowering proper must start from the originals.
   SmallVector<ArgInfo, 8> Args(OutArgs.begin(), OutArgs.end());
@@ -737,14 +932,12 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
       return false;
 
     // The parts of a split value, least significant first, as the incoming
-    // side merged them.
+    // side merged them; none if the value was not put together from parts,
+    // when no part of it can be in place.
     SmallVector<Register, 4> Parts;
     if (NumParts == 1) {
       Parts.push_back(Arg.Regs[0]);
-    } else {
-      const MachineInstr *Merge = getDefIgnoringCopies(Arg.Regs[0], MRI);
-      if (!Merge || Merge->getOpcode() != TargetOpcode::G_MERGE_VALUES || Merge->getNumOperands() != NumParts + 1)
-        return false;
+    } else if (const MachineInstr *Merge = getDefIgnoringCopies(Arg.Regs[0], MRI); Merge && Merge->getOpcode() == TargetOpcode::G_MERGE_VALUES && Merge->getNumOperands() == NumParts + 1) {
       for (const MachineOperand &MO : drop_begin(Merge->operands()))
         Parts.push_back(MO.getReg());
     }
@@ -756,9 +949,24 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
       if (!VA.isMemLoc() || VA.getLocInfo() != CCValAssign::Full || VA.getValVT() != VA.getLocVT())
         return false;
       uint64_t Size = VA.getLocVT().getStoreSize();
-      if (!isIncomingArgumentInPlace(Parts[Part], VA.getLocMemOffset(), Size, MRI, MFI))
-        return false;
+      int64_t Offset = VA.getLocMemOffset();
       Covered += Size;
+      if (!Parts.empty() && isIncomingArgumentInPlace(Parts[Part], Offset, Size, MRI, MFI, IncomingSlots))
+        continue;
+      std::optional<int> Slot = SlotAt(Offset, Size);
+      if (!Slot)
+        return false;
+      // Worth it only where the argument whose slot this is wants no home
+      // there for the rest of the function. A library call the legalizer
+      // makes (a divide, memcpy) has no call in the source whose argument
+      // could be judged: there, only where the function makes no other
+      // call. `musttail` asks for the jump whatever it costs.
+      if (!Info.IsMustTailCall) {
+        const Argument *Own = Info.CB ? ownArgumentAt(F, Offset) : nullptr;
+        if (Info.CB ? !Own || !cheapToWrite(*Own, *Info.CB) : any_of(instructions(F), [](const Instruction &I) { return isa<CallBase>(I) && !comesToNoCode(I) && !isLastBeforeReturn(I); }))
+          return false;
+      }
+      Target.Stores.push_back({Offset, Size, *Slot});
     }
     if (Covered != MRI.getType(Arg.Regs[0]).getSizeInBytes())
       return false;
@@ -798,21 +1006,29 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
       unsigned Flags = MF.getTarget().getTargetTriple().isOSOS9() ? getOS9GlobalTargetFlags(Global) : MC6809::MO_NO_FLAGS;
       bool Reached = Flags != MC6809::MO_NO_FLAGS || !MF.getTarget().getTargetTriple().isOSOS9() || MF.getTarget().isPositionIndependent();
       if (Reached && Global->getAddressSpace() != MC6809::AS_DirectPage && !Global->isThreadLocal() && isInt<16>(Offset)) {
-        Target = {TailTarget::AtGlobal, Register(), Global, Offset, Flags};
+        Target.How = TailTarget::AtGlobal;
+        Target.Global = Global;
+        Target.Offset = Offset;
+        Target.Flags = Flags;
         return true;
       }
     } else if (BaseDef && BaseDef->getOpcode() == TargetOpcode::G_FRAME_INDEX) {
       // By the jump the frame is gone and S is as it was on entry, with the
       // return address between it and the arguments. A local is gone too.
+      // Not from a slot an argument is written into first.
       int FI = BaseDef->getOperand(1).getIndex();
+      int64_t From = MFI.getObjectOffset(FI) + Offset;
+      bool Written = any_of(Target.Stores, [&](const TailStore &S) { return From < S.Offset + static_cast<int64_t>(S.Size) && S.Offset < From + 2; });
       Offset += MFI.getObjectOffset(FI) + 2;
-      if (MFI.isFixedObjectIndex(FI) && MFI.getObjectOffset(FI) >= 0 && isInt<16>(Offset)) {
-        Target = {TailTarget::AtStack, Register(), nullptr, Offset};
+      if (MFI.isFixedObjectIndex(FI) && MFI.getObjectOffset(FI) >= 0 && !Written && isInt<16>(Offset)) {
+        Target.How = TailTarget::AtStack;
+        Target.Offset = Offset;
         return true;
       }
     } else if (BaseDef && isInt<16>(Offset)) {
       if (!XFree && getSrcRegIgnoringCopies(Args[InX->getValNo()].Regs[0], MRI) == getSrcRegIgnoringCopies(Base, MRI)) {
-        Target = {TailTarget::AtX, Register(), nullptr, Offset};
+        Target.How = TailTarget::AtX;
+        Target.Offset = Offset;
         return true;
       }
       // An address kept over a call is in U or Y, and one still to be worked
@@ -823,7 +1039,9 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
       APInt Step(DL.getIndexSizeInBits(0), 0);
       bool InPlace = BaseDef->getOpcode() != TargetOpcode::G_PTR_ADD && Read && !outlivesCall(*Read->getPointerOperand()->stripAndAccumulateConstantOffsets(DL, Step, /*AllowNonInbounds=*/true), *Info.CB);
       if (XFree && MRI.getType(Base) == LLT::pointer(0, 16) && (Must || InPlace)) {
-        Target = {TailTarget::AtX, Base, nullptr, Offset};
+        Target.How = TailTarget::AtX;
+        Target.Base = Base;
+        Target.Offset = Offset;
         return true;
       }
     }
@@ -892,28 +1110,46 @@ bool MC6809CallLowering::shouldCopyReturnFor(const CallInst &CI) {
     return false;
 
   // The first word goes in X and the first byte in B. Whatever else there is
-  // goes on the stack, and has to be this function's own argument in the same
-  // place: the same one, after the same types.
-  bool XFree = !LargeResult, BFree = true, SameSoFar = true;
-  for (unsigned I = 0, E = CI.arg_size(); I != E; ++I) {
-    const Value *Arg = CI.getArgOperand(I);
-    Type *Ty = Arg->getType();
+  // goes on the stack, in order, a byte to a byte, and has to land on an
+  // argument of this function's own of the same size: that very argument,
+  // left where it is, or another, written over. A block passed by value is
+  // not such an argument.
+  for (unsigned I = 0, E = CI.arg_size(); I != E; ++I)
     if (CI.isByValArgument(I))
       return false;
-    SameSoFar &= I < F.arg_size() && F.getArg(I)->getType() == Ty && !F.getArg(I)->hasByValAttr();
-    bool IsByte = Ty->isIntegerTy(8) || Ty->isIntegerTy(1) || (Ty->isPointerTy() && Ty->getPointerAddressSpace() == 1);
-    bool IsWord = Ty->isIntegerTy(16) || (Ty->isPointerTy() && Ty->getPointerAddressSpace() != 1);
-    if (IsWord && XFree) {
-      XFree = false;
+  SmallVector<Type *, 8> CalleeTypes, CallerTypes;
+  for (const Value *Arg : CI.args())
+    CalleeTypes.push_back(Arg->getType());
+  for (const Argument &Arg : F.args())
+    CallerTypes.push_back(Arg.getType());
+  SmallVector<int64_t, 8> CalleeOffsets, CallerOffsets;
+  if (!placeArguments(CalleeTypes, {}, !LargeResult, /*BFree=*/true, CalleeOffsets))
+    return false;
+  if (!placeOwnArguments(F, CallerOffsets))
+    CallerOffsets.assign(F.arg_size(), -1);
+  bool XFree = !LargeResult, BFree = true, Writes = false;
+  for (unsigned I = 0, E = CI.arg_size(); I != E; ++I) {
+    if (CalleeOffsets[I] < 0) {
+      (stackSize(CalleeTypes[I]) == 1 ? BFree : XFree) = false;
       continue;
     }
-    if (IsByte && BFree) {
-      BFree = false;
-      continue;
-    }
-    if (!SameSoFar || Arg != F.getArg(I) || Ty->isIntegerTy(1) || !(IsByte || IsWord || Ty->isIntegerTy(32) || Ty->isIntegerTy(64)))
+    uint64_t Size = stackSize(CalleeTypes[I]);
+    bool Lands = false;
+    for (unsigned J = 0, N = F.arg_size(); J != N && !Lands; ++J)
+      if (CallerOffsets[J] == CalleeOffsets[I] && stackSize(CallerTypes[J]) == Size && !CallerTypes[J]->isIntegerTy(1)) {
+        bool InPlace = CI.getArgOperand(I) == F.getArg(J);
+        Lands = InPlace || cheapToWrite(*F.getArg(J), CI);
+        Writes |= !InPlace;
+      }
+    if (!Lands)
       return false;
   }
+  // Writing an argument keeps whatever frame the function has, which a call
+  // passing its arguments in place may let go. Where size is asked for, the
+  // return is then not copied: the copy repeats the epilogue, and the writes
+  // do not pay for it.
+  if (Writes && F.hasOptSize())
+    return false;
   if (CI.getCalledFunction())
     return true;
 
@@ -934,6 +1170,33 @@ bool MC6809CallLowering::shouldCopyReturnFor(const CallInst &CI) {
   if (XFree && !outlivesCall(*Called, CI))
     return true;
   return BFree && Read && Called->hasOneUse();
+}
+
+/// An argument's slot, which this function writes before a jump: it no longer
+/// holds the argument for the whole function. Every pass that would read the
+/// slot again in place of the value read where the function starts (a fold
+/// into an instruction that uses it, a rematerialisation, a load moved to
+/// its use) asks either whether the object is immutable or whether the load
+/// is invariant, so both are taken back, for this slot alone. Its one load
+/// was made by lowerFormalArguments, in the entry block; the store reuses the
+/// same frame index, so every later pass sees the two touch the same object
+/// and keeps them in order.
+static void makeArgumentWritable(MachineFunction &MF, int FI) {
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  if (!MFI.isImmutableObjectIndex(FI))
+    return;
+  MFI.setIsImmutableObjectIndex(FI, false);
+  const MachineRegisterInfo &MRI = MF.getRegInfo();
+  for (MachineBasicBlock &MBB : MF)
+    for (MachineInstr &MI : MBB) {
+      if (MI.getOpcode() != TargetOpcode::G_LOAD || !MI.hasOneMemOperand())
+        continue;
+      const MachineInstr *Addr = MRI.getVRegDef(MI.getOperand(1).getReg());
+      if (!Addr || Addr->getOpcode() != TargetOpcode::G_FRAME_INDEX || Addr->getOperand(1).getIndex() != FI)
+        continue;
+      const MachineMemOperand *MMO = *MI.memoperands_begin();
+      MI.setMemRefs(MF, {MF.getMachineMemOperand(MMO->getPointerInfo(), MMO->getFlags() & ~MachineMemOperand::MOInvariant, MMO->getMemoryType(), MMO->getBaseAlign(), MMO->getAAInfo())});
+    }
 }
 
 /// Make a call in tail position as a jump: the callee returns straight to this
@@ -964,11 +1227,14 @@ bool MC6809CallLowering::lowerTailCall(MachineIRBuilder &MIRBuilder, CallLowerin
   }
   Jump.addRegMask(TRI.getCallPreservedMask(MF, Info.CallConv));
 
-  MC6809TailCallArgsHandler Handler(MIRBuilder, Jump, MRI);
+  for (const TailStore &Store : Target.Stores)
+    makeArgumentWritable(MF, Store.FrameIndex);
+
+  MC6809TailCallArgsHandler Handler(MIRBuilder, Jump, MRI, Target.Stores);
   MC6809ValueAssigner Assigner(/*IsIncoming=*/false, MRI, MF);
   if (!determineAndHandleAssignments(Handler, Assigner, OutArgs, MIRBuilder, Info.CallConv, Info.IsVarArg))
     return false;
-  Handler.copyRegisters();
+  Handler.finish();
   // In D the target is the integer an accumulator holds; saying so is what
   // lets one read from memory be read straight into D.
   if (Target.How == TailTarget::InX)

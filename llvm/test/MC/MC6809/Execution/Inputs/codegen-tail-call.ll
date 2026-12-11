@@ -160,3 +160,52 @@ done:
   %p = phi i16 [ 0, %entry ], [ %r, %go ]
   ret i16 %p
 }
+
+; Two functions that call each other in tail position, 20,000 deep, with two
+; words on the stack that change at every step: each is written over the
+; caller's own, where the callee reads it. As calls this would need 120,000
+; bytes of stack.
+define i16 @ping(i16 %n, i16 %a, i16 %b) {
+entry:
+  %z = icmp eq i16 %n, 0
+  br i1 %z, label %done, label %more
+done:
+  %d = sub i16 %a, %b
+  ret i16 %d
+more:
+  %m = add i16 %n, -1
+  %a1 = add i16 %a, 1
+  %r = tail call i16 @pong(i16 %m, i16 %b, i16 %a1)
+  ret i16 %r
+}
+
+define i16 @pong(i16 %n, i16 %a, i16 %b) {
+entry:
+  %z = icmp eq i16 %n, 0
+  br i1 %z, label %done, label %more
+done:
+  %s = add i16 %a, %b
+  ret i16 %s
+more:
+  %m = add i16 %n, -1
+  %b3 = add i16 %b, 3
+  %r = tail call i16 @ping(i16 %m, i16 %b3, i16 %a)
+  ret i16 %r
+}
+
+; Bytes in each other's places, and a long that is changed while the word
+; after it, in X, is not.
+declare i16 @bytes3(i8, i8, i8)
+
+define i16 @bytes_exchanged(i8 %a, i8 %b, i8 %c) {
+  %r = tail call i16 @bytes3(i8 %a, i8 %c, i8 %b)
+  ret i16 %r
+}
+
+declare i16 @gli(i32, i16)
+
+define i16 @long_bumped(i16 %x, i32 %l) {
+  %m = add i32 %l, 65537
+  %r = tail call i16 @gli(i32 %m, i16 %x)
+  ret i16 %r
+}

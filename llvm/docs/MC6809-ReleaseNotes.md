@@ -821,18 +821,25 @@ calls each made last, run in constant stack.
   memory and tested first, as in `if (f) return f(x);`, is read again by the
   jump when nothing between could have written to memory. Any other goes
   through X (`jmp ,x`), or through D when X carries an argument (`tfr d,pc`).
-* **When.** The arguments in X and B are free. An argument on the stack has
-  to be the function's own, unchanged and in the same place, because the
-  callee will find it there and this function's caller, who pushed it, will
-  pop it. So `long f(const char *s, char **e, int b) { return g(s, e, b); }`
-  is `lbra g`, and a callee that takes more on the stack than its caller was
-  given stays a call. A result too large for a register (`long`, `long long`,
-  floating point, a structure) is written through a pointer the caller hands
-  over in X; that pointer is passed on when the two functions' results are of
-  the same type.
+* **When.** The arguments in X and B are free. An argument on the stack goes
+  where the callee will find it, which is space this function's caller pushed
+  and will pop: so it has to land exactly on one of this function's own
+  arguments, of the same size. If it is that very argument, unchanged, it is
+  left where it is; otherwise it is written over it, just before the jump
+  (`return g(p, n + 1);`, with `n` on the stack, is `ldd 2,s ; addd #1 ; std
+  2,s ; lbra g`). An argument is written over only where that costs nothing
+  elsewhere: where it is not needed after another call, nor handed to one.
+  So `long f(const char *s, char **e, int b) { return g(s, e, b); }` is `lbra
+  g`, two functions that call each other with changing arguments on the
+  stack run in constant stack, and a callee that takes more on the stack than
+  its caller was given stays a call. A result too large for a register
+  (`long`, `long long`, floating point, a structure) is written through a
+  pointer the caller hands over in X; that pointer is passed on when the two
+  functions' results are of the same type.
 * **A return that several paths share.** In `if (a) return g(b); return b +
   1;` the call becomes a jump too, through a pointer as well as to a named
-  function. At `-Oz` this is done only where it does not cost a byte.
+  function. At `-Oz` this is done only where it does not cost a byte, and at
+  `-Os` and `-Oz` not where an argument has to be written over.
 * **`[[clang::musttail]]`** is accepted wherever the call can be made as a
   jump, at any optimisation level, and is an error where it cannot
   (`musttail call cannot be made as a jump`).

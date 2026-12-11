@@ -15,6 +15,16 @@ define i16 @must(i16 %a, i16 %b, i16 %c) {
   ret i16 %r
 }
 
+; Arguments exchanged: each is written over the other's slot, after both
+; are read.
+; CHECK-LABEL: must_exchange:
+; CHECK-NOT:   lbsr
+; CHECK:       lbra g3
+define i16 @must_exchange(i16 %a, i16 %b, i16 %c) {
+  %r = musttail call i16 @g3(i16 %a, i16 %c, i16 %b)
+  ret i16 %r
+}
+
 declare void @gv()
 
 ; Through a pointer that had to be kept over a call. Left to itself the

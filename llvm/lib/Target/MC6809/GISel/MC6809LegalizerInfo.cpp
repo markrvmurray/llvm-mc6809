@@ -2208,8 +2208,11 @@ bool MC6809LegalizerInfo::legalizeMultiplyWithOverflow(LegalizerHelper &Helper, 
     Register Flag = Helper.createStackTemporary(TypeSize::getFixed(2), Alignment, PtrInfo).getReg(0);
     Type *IntTy = Type::getIntNTy(Ctx, Ty.getSizeInBits());
     const char *Name = Ty == S16 ? "__umulohi4" : "__umulodi4";
-    if (Helper.createLibcall(Name, {MulReg, IntTy, 0}, {{LHSReg, IntTy, 0}, {RHSReg, IntTy, 1}, {Flag, PointerType::get(Ctx, AddrSpace), 2}}, CallingConv::C, LocObserver, &MI) != LegalizerHelper::Legalized)
+    if (Helper.createLibcall(Name, {MulReg, IntTy, 0}, {{LHSReg, IntTy, 0}, {RHSReg, IntTy, 1}, {Flag, PointerType::get(Ctx, AddrSpace), 2}}, CallingConv::C, LocObserver) != LegalizerHelper::Legalized)
       return false;
+    // Not handed &MI: that would let the call be made as a jump when the
+    // multiply is the last thing before a return, and the overflow flag is
+    // read after the call, from this function's frame.
     MachineMemOperand *LoadMMO = MF.getMachineMemOperand(PtrInfo, MachineMemOperand::MOLoad, 2, Alignment);
     MIRBuilder.buildTrunc(OverflowReg, MIRBuilder.buildLoad(S16, Flag, *LoadMMO));
     MI.eraseFromParent();

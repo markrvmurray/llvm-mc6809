@@ -121,16 +121,59 @@ done:
   ret i32 %r
 }
 
-; --- The return stays shared ---
-
-; The second word is not this function's own: the call will be a call.
+; The second word is changed: it is written over this function's own, and
+; the return is copied for the jump.
 ; CHECK-LABEL: changed:
-; CHECK:       lbsr g2
-; CHECK-NOT:   lbra
+; CHECK:       {{std|stw}} 2,s
+; CHECK-NEXT:  lbra g2
 ; IR-LABEL: define i16 @changed(
 ; IR:         %c = tail call i16 @g2(i16 %b, i16 %e)
-; IR-NEXT:    br label %done
+; IR-NEXT:    ret i16 %c
 define i16 @changed(i16 %b, i16 %n, i8 %a) {
+entry:
+  %t = icmp eq i8 %a, 0
+  br i1 %t, label %done, label %then
+then:
+  %e = add i16 %n, 2
+  %c = tail call i16 @g2(i16 %b, i16 %e)
+  br label %done
+done:
+  %r = phi i16 [ %c, %then ], [ %n, %entry ]
+  ret i16 %r
+}
+
+; --- The return stays shared ---
+
+; The callee's second word lands on two bytes of this function's: no slot
+; of its own is that word.
+; CHECK-LABEL: byte_slots:
+; CHECK:       lbsr g2
+; CHECK-NOT:   lbra
+; IR-LABEL: define i16 @byte_slots(
+; IR:         %c = tail call i16 @g2(i16 %b, i16 %w)
+; IR-NEXT:    br label %done
+define i16 @byte_slots(i16 %b, i8 %a, i8 %p, i8 %q) {
+entry:
+  %t = icmp eq i8 %a, 0
+  br i1 %t, label %done, label %then
+then:
+  %w = zext i8 %p to i16
+  %c = tail call i16 @g2(i16 %b, i16 %w)
+  br label %done
+done:
+  %r = phi i16 [ %c, %then ], [ %b, %entry ]
+  ret i16 %r
+}
+
+; The same where size is asked for: writing the argument keeps the frame,
+; and a copy of the return would not be paid for.
+; CHECK-LABEL: changed_for_size:
+; CHECK:       lbsr g2
+; CHECK-NOT:   lbra
+; IR-LABEL: define i16 @changed_for_size(
+; IR:         %c = tail call i16 @g2(i16 %b, i16 %e)
+; IR-NEXT:    br label %done
+define i16 @changed_for_size(i16 %b, i16 %n, i8 %a) optsize {
 entry:
   %t = icmp eq i8 %a, 0
   br i1 %t, label %done, label %then

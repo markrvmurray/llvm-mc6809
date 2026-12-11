@@ -19,6 +19,7 @@ declare i16 @g3(i16, i16, i16)
 declare void @gv()
 declare i8 @gc(i8, i8)
 declare i16 @gi(i32, i64, i8)
+declare i16 @gli2(i32, i16, i16)
 declare i16 @gli(i32, i16)
 declare i16 @gvar(ptr, ...)
 declare void @gbyval(ptr byval([4 x i8]))
@@ -172,24 +173,77 @@ define i16 @word_after_call(i16 %a, i8 %b, i16 %c) {
   ret i16 %r
 }
 
-; --- Ordinary calls ---
+; --- Arguments written over the caller's own ---
 
-; The second argument would have to be stored over the caller's own.
+; The second argument is changed: it is written into the slot of the
+; caller's own second argument, which the callee reads, and the third is
+; left where it is.
 ; CHECK-LABEL: stack_changed:
-; CHECK:       lbsr g3
-; CHECK-NOT:   lbra
+; CHECK-NEXT:  {{.*}}%bb.0
+; CHECK-NEXT:  ldd 2,s
+; CHECK-NEXT:  addd #1
+; CHECK-NEXT:  std 2,s
+; CHECK-NEXT:  lbra g3
 define i16 @stack_changed(i16 %a, i16 %b, i16 %c) {
   %d = add i16 %b, 1
   %r = tail call i16 @g3(i16 %a, i16 %d, i16 %c)
   ret i16 %r
 }
 
-; The right values, in each other's places.
+; The right values, in each other's places: both are read before either
+; is written.
 ; CHECK-LABEL: stack_exchanged:
-; CHECK:       lbsr g3
-; CHECK-NOT:   lbra
+; CHECK-NOT:   lbsr
+; CHECK:       ld{{[a-z]}} {{[24]}},s
+; CHECK-NEXT:  ld{{[a-z]}} {{[46]}},s
+; CHECK-NEXT:  st{{[a-z]}} {{[24]}},s
+; CHECK-NEXT:  st{{[a-z]}} {{[46]}},s
+; CHECK:       lbra g3
 define i16 @stack_exchanged(i16 %a, i16 %b, i16 %c) {
   %r = tail call i16 @g3(i16 %a, i16 %c, i16 %b)
+  ret i16 %r
+}
+
+; Arguments moved down a slot: each slot is read just before it is written,
+; the lower first, so that no value is held meanwhile.
+; CHECK-LABEL: shift_down:
+; CHECK-NOT:   lbsr
+; CHECK:       ld{{[dw]}} 4,s
+; CHECK-NEXT:  st{{[dw]}} 2,s
+; CHECK-NEXT:  ld{{[dw]}} 6,s
+; CHECK-NEXT:  st{{[dw]}} 4,s
+; CHECK-NEXT:  lbra g3
+define i16 @shift_down(i16 %p, i16 %x, i16 %a, i16 %b) {
+  %r = tail call i16 @g3(i16 %p, i16 %a, i16 %b)
+  ret i16 %r
+}
+
+; --- Ordinary calls ---
+
+; The argument whose slot would be written is handed to another call, and
+; not used after it: read from a slot that may be written, it is read early,
+; ahead of the other call's own arguments, and held.
+; CHECK-LABEL: passed_to_another_call:
+; CHECK:       lbsr g1
+; CHECK:       lbsr g3
+; CHECK-NOT:   lbra
+define i16 @passed_to_another_call(i16 %x, i16 %a, i16 %b) {
+  %u = call i16 @g1(i16 %a)
+  %d = add i16 %b, %u
+  %r = tail call i16 @g3(i16 %x, i16 %d, i16 %b)
+  ret i16 %r
+}
+
+; The argument whose slot would be written is used after another call: kept
+; over the call in its slot for nothing, it would need a home of its own.
+; CHECK-LABEL: used_after_a_call:
+; CHECK:       lbsr gv
+; CHECK:       lbsr g3
+; CHECK-NOT:   lbra
+define i16 @used_after_a_call(i16 %x, i16 %a, i16 %b) {
+  call void @gv()
+  %d = add i16 %a, 1
+  %r = tail call i16 @g3(i16 %x, i16 %d, i16 %b)
   ret i16 %r
 }
 
@@ -203,16 +257,88 @@ define i16 @stack_needed(i16 %a) {
   ret i16 %r
 }
 
-; A long is changed, so the call is an ordinary one, and the word after the
-; long still travels in X: it is not pushed with the long's pieces.
+; A long is changed and written over the caller's own, both halves, and
+; the word after it stays in X.
 ; CHECK-LABEL: word_after_changed_long:
-; CHECK:       leas -4,s
 ; CHECK-NOT:   leas
-; CHECK:       lbsr gli
-; CHECK-NEXT:  leas 4,s
+; CHECK-NOT:   stx
+; CHECK:       {{std|stq}} 2,s
+; CHECK-NEXT:  lbra gli
 define i16 @word_after_changed_long(i16 %x, i32 %l) {
   %m = add i32 %l, 1
   %r = tail call i16 @gli(i32 %m, i16 %x)
+  ret i16 %r
+}
+
+; The callee needs more stack than this function was given, so the call is
+; an ordinary one: the word after the long still travels in X, and is not
+; pushed with the long's pieces (the lowering starts again from the
+; arguments as they were, not as the test for a jump left them).
+; CHECK-LABEL: word_after_changed_long_more:
+; CHECK:       leas -6,s
+; CHECK-NOT:   leas
+; CHECK-NOT:   stx
+; CHECK:       lbsr gli2
+; CHECK-NEXT:  leas 6,s
+define i16 @word_after_changed_long_more(i16 %x, i32 %l) {
+  %m = add i32 %l, 1
+  %r = tail call i16 @gli2(i32 %m, i16 %x, i16 7)
+  ret i16 %r
+}
+
+; Two jumps: one writes the second argument's slot, the other passes the
+; second argument on unchanged and writes only the third's. The first jump's
+; leave to write the slot changes nothing on the other path, where the
+; second argument is still in place.
+; CHECK-LABEL: two_exits:
+; CHECK-NEXT:  {{.*}}%bb.0
+; CHECK-NEXT:  tstb
+; CHECK-NEXT:  beq
+; CHECK-NEXT:  {{.*}}%bb.1
+; CHECK-NEXT:  ldd 4,s
+; CHECK-NEXT:  addd #2
+; CHECK-NEXT:  std 4,s
+; CHECK-NEXT:  lbra g3
+; CHECK-NEXT:  .LBB{{.*}}:
+; CHECK-NEXT:  ldd 2,s
+; CHECK-NEXT:  addd #1
+; CHECK-NEXT:  std 2,s
+; CHECK-NEXT:  lbra g3
+define i16 @two_exits(i16 %a, i16 %b, i16 %c, i8 %k) {
+  %z = icmp eq i8 %k, 0
+  br i1 %z, label %one, label %two
+one:
+  %d = add i16 %b, 1
+  %r1 = tail call i16 @g3(i16 %a, i16 %d, i16 %c)
+  ret i16 %r1
+two:
+  %e = add i16 %c, 2
+  %r2 = tail call i16 @g3(i16 %a, i16 %b, i16 %e)
+  ret i16 %r2
+}
+
+; A word goes where this function has two bytes: no slot of its own is that
+; word, and the call is an ordinary one. (A long, on the 6809, arrives as two
+; word slots, and a word can be written into either.)
+; CHECK-LABEL: slot_of_another_size:
+; CHECK:       lbsr g2
+; CHECK-NOT:   lbra
+define i16 @slot_of_another_size(i16 %x, i8 %b, i8 %p, i8 %q) {
+  %w = zext i8 %p to i16
+  %r = tail call i16 @g2(i16 %x, i16 %w)
+  ret i16 %r
+}
+
+; A variable argument list is no bar: its named arguments, all on the stack
+; here, are written over (the third into the second's slot, the changed
+; second into the first's), and the rest, reached through va_start's
+; address, are not touched.
+; CHECK-LABEL: variadic_caller_written:
+; CHECK-NOT:   lbsr
+; CHECK:       lbra g3
+define i16 @variadic_caller_written(i16 %a, i16 %b, i16 %c, ...) {
+  %d = add i16 %b, 1
+  %r = tail call i16 @g3(i16 %a, i16 %d, i16 %c)
   ret i16 %r
 }
 

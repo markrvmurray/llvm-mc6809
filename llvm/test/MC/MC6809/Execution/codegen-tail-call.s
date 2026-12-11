@@ -10,6 +10,9 @@
 ; RUN: grep 'jmp[[:space:]]*\[d,x\]' %t-raw.s
 ; RUN: grep 'jmp[[:space:]]*\[hook1\]' %t-raw.s
 ; RUN: not grep 'jsr' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*pong' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*bytes3' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*gli' %t-raw.s
 ; RUN: grep 'lbra[[:space:]]*__divhi3' %t-raw.s
 ; RUN: grep -v '\.directpage' %t-raw.s > %t-funcs.s
 ; RUN: %clang6809 -Oz -c -o %t-harness.o %S/Inputs/harness-tail-call.c
@@ -33,6 +36,9 @@
 ; RUN: grep 'jmp[[:space:]]*\[d,x\]' %t-raw.s
 ; RUN: grep 'jmp[[:space:]]*\[hook1\]' %t-raw.s
 ; RUN: not grep 'jsr' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*pong' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*bytes3' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*gli' %t-raw.s
 ; RUN: grep 'lbra[[:space:]]*__divhi3' %t-raw.s
 ; RUN: grep -v '\.directpage' %t-raw.s > %t-funcs.s
 ; RUN: %clang6809 -Oz -c -o %t-harness.o %S/Inputs/harness-tail-call.c
@@ -56,6 +62,9 @@
 ; RUN: grep 'jmp[[:space:]]*\[d,x\]' %t-raw.s
 ; RUN: grep 'jmp[[:space:]]*\[hook1\]' %t-raw.s
 ; RUN: not grep 'jsr' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*pong' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*bytes3' %t-raw.s
+; RUN: grep 'lbra[[:space:]]*gli' %t-raw.s
 ; RUN: grep -v '\.directpage' %t-raw.s > %t-funcs.s
 ; RUN: %clang6809 -Oz -c -o %t-harness.o %S/Inputs/harness-tail-call.c
 ; RUN: echo '.include "runtime.inc"' > %t-all.s
@@ -78,6 +87,10 @@
 ; or jump through X, or through D when X carries an argument. A table entry
 ; chosen at run time is read by the jump, and a handler tested in another
 ; block is read again by the jump, through a return shared with the test.
+; Arguments on the stack that change are written over the caller's own: two
+; functions calling each other 20,000 deep with two such words, which as
+; calls would need 120,000 bytes of stack; bytes in each other's places; and
+; a long changed while the word after it stays in X.
 
 ; CHECK: BEEF
 ; CHECK-NEXT: 4E20
@@ -98,3 +111,7 @@
 ; CHECK-NEXT: 0C22
 ; CHECK-NEXT: FF00
 ; CHECK-NEXT: 0000
+; CHECK-NEXT: AA40
+; CHECK-NEXT: AE3D
+; CHECK-NEXT: 1754
+; CHECK-NEXT: 2359

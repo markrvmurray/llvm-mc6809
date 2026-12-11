@@ -268,20 +268,26 @@ define i16 @read_once(i16 %x) {
   ret i16 %r
 }
 
-; --- Ordinary calls ---
-
-; The argument on the stack is not the caller's own.
+; The argument on the stack is changed: it is written over the caller's
+; own, and the target is still read by the jump.
 ; CHECK-LABEL: stack_changed:
-; CHECK:       jsr
-; CHECK-NOT:   jmp
-; CHECK-NOT:   tfr d,pc
-; CHECK:       {{rts|puls .*pc}}
+; CHECK-NEXT:  {{.*}}%bb.0
+; CHECK-NEXT:  ldd 2,s
+; CHECK-NEXT:  addd #1
+; CHECK-NEXT:  std 2,s
+; ABS-NEXT:    jmp [handler]
+; PIC-NEXT:    jmp [handler,pc]
+; OS9-LABEL:   stack_changed:
+; OS9-NOT:     jsr
+; OS9:         jmp [mc6809_os9_data(handler),u]
 define i16 @stack_changed(ptr %obj, i16 %n) {
   %f = load ptr, ptr @handler
   %m = add i16 %n, 1
   %r = tail call i16 %f(ptr %obj, i16 %m)
   ret i16 %r
 }
+
+; --- Ordinary calls ---
 
 ; The target has to be kept over a call, in U: moving it to X and restoring U
 ; before the jump would take two bytes more than the call does.
@@ -403,3 +409,16 @@ define i16 @no_register_left(ptr %p, i8 %c, i16 %i) {
 declare void @gv()
 declare void @gw(i16)
 declare void @llvm.fake.use(...)
+
+; The target is this function's own argument on the stack, and the argument
+; after it is written over that slot: the jump does not read the target from
+; there (`jmp [2,s]` would find the new argument), but takes it in D, read
+; before the slot is written.
+; CHECK-LABEL: target_slot_written:
+; CHECK-NOT:   jmp [2,s]
+; CHECK:       tfr d,pc
+define i16 @target_slot_written(i16 %v, ptr %f, i16 %w) {
+  %n = add i16 %w, 1
+  %r = tail call i16 %f(i16 %v, i16 %n)
+  ret i16 %r
+}

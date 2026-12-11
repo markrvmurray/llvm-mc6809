@@ -47,6 +47,17 @@ extern unsigned int (*hook1)(unsigned int);
 extern unsigned int through_hook(unsigned int v, unsigned char k);
 extern unsigned int noted(unsigned int v);
 extern unsigned int by_index(unsigned int i);
+extern unsigned int ping(unsigned int n, unsigned int a, unsigned int b);
+extern unsigned int bytes_exchanged(unsigned char a, unsigned char b, unsigned char c);
+extern unsigned int long_bumped(unsigned int x, unsigned long l);
+
+__attribute__((noinline)) unsigned int bytes3(unsigned char a, unsigned char b, unsigned char c) {
+    return ((unsigned int)a << 8) | (((unsigned int)b << 4) ^ c);
+}
+
+__attribute__((noinline)) unsigned int gli(unsigned long l, unsigned int w) {
+    return (unsigned int)(l >> 16) + (unsigned int)l + w;
+}
 extern unsigned int if_hooked(unsigned int v);
 
 __attribute__((noinline)) unsigned int square(unsigned char k) {
@@ -104,4 +115,9 @@ void test_main(void) {
     h_putx(if_hooked(0x0100)); h_putnl();            /* CHECK-NEXT: FF00 */
     hook1 = 0;
     h_putx(if_hooked(0x0100)); h_putnl();            /* CHECK-NEXT: 0000 */
+
+    h_putx(ping(20000, 0x1000, 0x0200)); h_putnl();  /* CHECK-NEXT: AA40 */
+    h_putx(ping(19999, 0x1000, 0x0200)); h_putnl();  /* CHECK-NEXT: AE3D */
+    h_putx(bytes_exchanged(0x12, 0x34, 0x56)); h_putnl();      /* CHECK-NEXT: 1754 */
+    h_putx(long_bumped(0x0011, 0x00012345UL)); h_putnl();      /* CHECK-NEXT: 2359 */
 }

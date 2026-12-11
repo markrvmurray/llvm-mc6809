@@ -35,6 +35,14 @@ public:
   /// the call \p CI, so that the call can be made as a jump.
   static bool shouldCopyReturnFor(const CallInst &CI);
 
+  /// A stack argument of a call made as a jump that is written into the slot
+  /// of the caller's own argument at the same offset and of the same size.
+  struct TailStore {
+    int64_t Offset;
+    uint64_t Size;
+    int FrameIndex;
+  };
+
 private:
   /// How a call made as a jump reaches its target: by name; through X or D,
   /// which the target is copied to; or by reading it from memory in the jump
@@ -49,6 +57,9 @@ private:
     /// For AtGlobal on OS-9, MO_OS9_DATA or MO_OS9_BSS: read at an offset
     /// from U, the data pointer.
     unsigned Flags = 0;
+    /// The stack arguments that are not already in place, each written into
+    /// the slot of this function's own argument it exactly covers.
+    SmallVector<TailStore, 2> Stores;
   };
 
   bool isEligibleForTailCall(MachineIRBuilder &MIRBuilder, const CallLoweringInfo &Info, ArrayRef<ArgInfo> OutArgs, TailTarget &Target) const;

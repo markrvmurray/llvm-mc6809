@@ -11,6 +11,9 @@
 ; before the load of c.  The other way round, n still held D when c was
 ; loaded, and c went through a direct-page register instead.
 ;
+; The calls are `notail`: in tail position the stack argument is written
+; over the caller's own and the call made as a jump (tail-call.ll).
+;
 ; RUN: llc -mtriple=mc6809 -mcpu=mc6809 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=mc6809 -mcpu=hd6309 -verify-machineinstrs < %s | FileCheck %s
 
@@ -43,7 +46,7 @@
 define ptr @f(ptr returned %p, i16 %c, i16 %n) #0 {
 entry:
   %0 = trunc i16 %c to i8
-  tail call void @llvm.memset.p0.i16(ptr align 1 %p, i8 %0, i16 %n, i1 false)
+  notail call void @llvm.memset.p0.i16(ptr align 1 %p, i8 %0, i16 %n, i1 false)
   ret ptr %p
 }
 
@@ -59,7 +62,7 @@ define void @h(ptr %p, i16 %c, i16 %n) #0 {
 entry:
   %add.ptr = getelementptr inbounds i8, ptr %p, i16 %n
   %0 = trunc i16 %c to i8
-  tail call void @llvm.memset.p0.i16(ptr align 1 %add.ptr, i8 %0, i16 %n, i1 false)
+  notail call void @llvm.memset.p0.i16(ptr align 1 %add.ptr, i8 %0, i16 %n, i1 false)
   ret void
 }
 

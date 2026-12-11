@@ -71,13 +71,29 @@ define noundef range(i16 0, 17) i16 @count_in_range(i16 noundef %a) {
   ret i16 %c
 }
 
+; The operands are in each other's places: the one in X is written over
+; the one on the stack, which goes to X.
+; CHECK-LABEL: divide_exchanged:
+; CHECK-NEXT:  {{.*}}%bb.0
+; CHECK-NEXT:  ldd 2,s
+; CHECK-NEXT:  stx 2,s
+; CHECK-NEXT:  tfr d,x
+; CHECK-NEXT:  lbra __divhi3
+define i16 @divide_exchanged(i16 %a, i16 %b) {
+  %q = sdiv i16 %b, %a
+  ret i16 %q
+}
+
 ; --- Ordinary calls ---
 
-; The operands are in each other's places.
-; CHECK-LABEL: divide_exchanged:
+; The same after another call. A library call has no call in the source
+; whose arguments could be judged, so an argument is written over only in a
+; function that makes no other call.
+; CHECK-LABEL: divide_exchanged_after_call:
 ; CHECK:       lbsr __divhi3
 ; CHECK-NOT:   lbra
-define i16 @divide_exchanged(i16 %a, i16 %b) {
+define i16 @divide_exchanged_after_call(i16 %a, i16 %b) {
+  call void @gv()
   %q = sdiv i16 %b, %a
   ret i16 %q
 }
@@ -94,3 +110,5 @@ define i16 @divide_then_add(i16 %a, i16 %b) {
 
 declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
 declare i16 @llvm.cttz.i16(i16, i1)
+
+declare void @gv()
