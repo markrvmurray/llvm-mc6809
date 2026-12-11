@@ -121,6 +121,19 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A volatile read is made by the instruction that uses the value.** A
+  volatile read is a load of its own when instructions are chosen, which is
+  what makes it happen exactly once. With the other operand in a register
+  the 6809 then went through the stack, `lda ,x ; pshs a ; andb ,s+` for
+  `*p & b`, and the 6309 through a second register, `lda ,x ; andr a,b`.
+  The load is now folded into the instruction that uses the value where
+  that reads its operand with one instruction and nothing between the two
+  touches memory: `andb ,x` here, `addb REG,pc` for `REG + b`, `addb ,x`
+  for a device register summed in a loop. The read is still made once, and
+  in its place among the other reads and writes. The stack protector's test
+  is `ldd 8,s ; cmpd __stack_chk_guard,pc`, 4 bytes shorter in each
+  protected function (2 to 4 for OS-9). The C library has no such read and
+  is unchanged.
 * **An array closed up over a removed entry is three instructions a pass.**
   `for (; (p[0] = p[1]) != NULL; p++) ;`, the loop in `unsetenv`, was
   `ldy ,x ; sty -2,x ; leax 2,x ; leay ,y ; bne` and is
@@ -736,7 +749,7 @@ with none larger.
   function now keeps a copy of `__stack_chk_guard` between its arrays and
   what was pushed on the way in, and calls `__stack_chk_fail` if the copy
   has changed when it is about to return; picolibc supplies both. It costs
-  22 to 24 bytes of code and 2 of stack in each protected function. What it does
+  18 to 20 bytes of code and 2 of stack in each protected function. What it does
   and does not catch on this machine is in
   [the usage notes](MC6809-Toolchain-Usage.md#the-stack-protector).
 

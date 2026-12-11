@@ -179,15 +179,56 @@ static std::optional<ReadAgain> readAgainAfterBranch(MachineInstr &Load, const M
   return std::nullopt;
 }
 
+// The memory forms that read their operand with one instruction. A word's
+// bitwise forms and its add and subtract with carry are two byte
+// instructions on the 6809, low byte first, where a load reads the high
+// byte first.
+static bool readsOperandInOneInstruction(unsigned MemOpc) {
+  switch (MemOpc) {
+  case MC6809::Add_i8_Mem:
+  case MC6809::Sub_i8_Mem:
+  case MC6809::AddSetCarry_i8_Mem:
+  case MC6809::SubSetCarry_i8_Mem:
+  case MC6809::AddSetOverflow_i8_Mem:
+  case MC6809::SubSetOverflow_i8_Mem:
+  case MC6809::AddSetCarryUse_i8_Mem:
+  case MC6809::SubSetCarryUse_i8_Mem:
+  case MC6809::AddSetOverflowUse_i8_Mem:
+  case MC6809::SubSetOverflowUse_i8_Mem:
+  case MC6809::AND_i8_Mem:
+  case MC6809::OR_i8_Mem:
+  case MC6809::XOR_i8_Mem:
+  case MC6809::Add_i16_Mem:
+  case MC6809::Sub_i16_Mem:
+  case MC6809::AddSetCarry_i16_Mem:
+  case MC6809::SubSetCarry_i16_Mem:
+  case MC6809::AddSetOverflow_i16_Mem:
+  case MC6809::SubSetOverflow_i16_Mem:
+  case MC6809::Compare_i8_Mem:
+  case MC6809::Compare_i16_Mem:
+  case MC6809::Compare_ptr_Mem:
+  case MC6809::CompareBranch_i8_Mem:
+  case MC6809::CompareBranch_i16_Mem:
+  case MC6809::CompareBranch_ptr_Mem:
+    return true;
+  default:
+    return false;
+  }
+}
+
 // Nothing between the load and its consumer may disturb the loaded memory
-// (the consumer will read it instead of the load).
+// (the consumer will read it instead of the load). A read the program can
+// see being made (a volatile one) keeps its place besides among everything
+// else that touches memory: the consumer makes it where it stands only when
+// nothing between the two reads or writes at all.
 static bool safeToMoveLoad(const MachineInstr &Load, const MachineInstr &User, AAResults *AA) {
   if (Load.getParent() != User.getParent())
     return false;
-  if (Load.hasOrderedMemoryRef())
-    return false;
+  const bool Ordered = Load.hasOrderedMemoryRef();
   for (const MachineInstr &I : make_range(std::next(Load.getIterator()), User.getIterator())) {
     if (I.isCall() || I.hasUnmodeledSideEffects())
+      return false;
+    if (Ordered && (I.mayLoad() || I.mayStore()))
       return false;
     if (I.mayStore() || I.hasOrderedMemoryRef()) {
       if (I.hasOrderedMemoryRef())
@@ -625,6 +666,14 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
         if (!MemOpc)
           continue;
       }
+      // A read the program can see being made is made once, whole and by
+      // one instruction: not again after the loop, not as a step of a walk,
+      // and not by a form that takes the word a byte at a time. The
+      // selector goes on refusing such a fold, which would leave the load
+      // behind to read a second time; here the load is deleted.
+      const bool Ordered = Load.hasOrderedMemoryRef();
+      if (Ordered && (Again || StepSize || Load.memoperands_empty() || !readsOperandInOneInstruction(Fold->MemOpc)))
+        continue;
       // Which source is the load? The fold slot directly, or -- for a
       // commutative op -- the tied first source, exchanged with a register
       // second source.
@@ -654,12 +703,17 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
       default:
         break;
       }
-      bool Swap = false;
+      bool Swap = false, Negate = false;
       if (UseIdx != Fold->FoldIdx) {
         // The tied (or first compared) source is the operand right after the
         // condition, or operand 1; the other source must be a plain register.
         unsigned FirstSrc = CCIdx >= 0 ? CCIdx + 1 : 1;
-        if (UseIdx != FirstSrc || !(CCIdx >= 0 || MC6809InstrInfo::isCommutableTwoSource(User.getOpcode())) || !User.getOperand(Fold->FoldIdx).isReg())
+        // A byte taken from what was read is the read taken from the byte,
+        // and the result negated (`subb ,x ; negb`). The selector has a
+        // plain load so; a read the program can see is left to here. Not
+        // where the subtraction's flags are read: the negation sets others.
+        Negate = Ordered && (User.getOpcode() == MC6809::Sub_i8_Reg || User.getOpcode() == MC6809::Sub_i8_RegA) && all_of(User.implicit_operands(), [](const MachineOperand &MO) { return !MO.isReg() || !MO.isDef() || MO.isDead(); });
+        if (UseIdx != FirstSrc || !(CCIdx >= 0 || Negate || MC6809InstrInfo::isCommutableTwoSource(User.getOpcode())) || !User.getOperand(Fold->FoldIdx).isReg())
           continue;
         if (CCIdx >= 0 && getSwappedCondition((MC6809CC::CondCode)User.getOperand(CCIdx).getImm()) == MC6809CC::RA)
           continue;
@@ -766,8 +820,11 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
         const MachineOperand &MO = Kept[I];
         if (MO.isReg() && MO.getReg().isVirtual() && NewOpIdx < MemDesc.getNumOperands()) {
           if (const TargetRegisterClass *RC = TII.getRegClass(MemDesc, NewOpIdx)) {
+            // (The selector made that choice for a plain load when it left
+            // it unfolded. It makes none for a read the program can see,
+            // which it never folds: there the fold spares a register.)
             const TargetRegisterClass *Cur = MRI.getRegClassOrNull(MO.getReg());
-            if (Has6309 && Cur && Cur->contains(MC6809::AE) && !RC->contains(MC6809::AE)) {
+            if (Has6309 && !Ordered && Cur && Cur->contains(MC6809::AE) && !RC->contains(MC6809::AE)) {
               CanConstrain = false;
               break;
             }
@@ -793,6 +850,12 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
         if (!IsSym)
           To.add(Load.getOperand(2)); // offset
       };
+      // The difference the other way about, to be negated into the result.
+      Register Reversed;
+      if (Negate) {
+        Reversed = MRI.createVirtualRegister(MRI.getRegClass(Kept[0].getReg()));
+        Kept[0] = MachineOperand::CreateReg(Reversed, /*isDef=*/true);
+      }
       MachineInstrBuilder MIB = BuildMI(MBB, User, User.getDebugLoc(), MemDesc);
       for (unsigned I = 0; I < NumExplicit; ++I) {
         if (I == Fold->FoldIdx) {
@@ -813,6 +876,12 @@ bool MC6809FoldLoadIntoConsumer::runOnMachineFunction(MachineFunction &MF) {
           MIB.add(MO);
       }
       MIB.setMemRefs(Load.memoperands());
+      if (Negate) {
+        MachineInstrBuilder Neg = BuildMI(MBB, User, User.getDebugLoc(), TII.get(MC6809::Negate_i8), User.getOperand(0).getReg()).addReg(Reversed);
+        for (MachineOperand &MO : Neg->implicit_operands())
+          if (MO.isReg() && MO.isDef())
+            MO.setIsDead();
+      }
 
       if (Again) {
         if (MachineBasicBlock *Later = Again->Later) {

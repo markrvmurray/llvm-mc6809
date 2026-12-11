@@ -36,7 +36,7 @@ define i8 @at_offset(ptr %p, i8 %b) {
 
 ; CHECK-LABEL: masked:
 ; CHECK-NOT:   {{ [0-9]*,x}}
-; CHECK:       lda ,x
+; CHECK:       {{(lda|andb)}} ,x
 ; CHECK-NOT:   {{ [0-9]*,x}}
 ; CHECK:       rts
 define i8 @masked(ptr %p, i8 %b) {
@@ -47,7 +47,7 @@ define i8 @masked(ptr %p, i8 %b) {
 
 ; CHECK-LABEL: compared:
 ; CHECK-NOT:   {{ [0-9]*,x}}
-; CHECK:       lda ,x
+; CHECK:       {{(lda|subb)}} ,x
 ; CHECK-NOT:   {{ [0-9]*,x}}
 ; CHECK:       rts
 define i16 @compared(ptr %p, i8 %b) {
@@ -172,7 +172,7 @@ define i16 @local_compared(i16 %a) {
 ; CHECK-LABEL: local_twice:
 ; CHECK:       stb ,s
 ; CHECK-NEXT:  ldb ,s
-; CHECK-NEXT:  lda ,s
+; CHECK-NEXT:  {{(lda|addb)}} ,s
 ; CHECK-NOT:   {{ ,s$}}
 ; CHECK:       rts
 define i8 @local_twice(i8 %a) {

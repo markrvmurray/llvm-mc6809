@@ -542,9 +542,7 @@ It is off unless asked for.
     stx   8,s                       ; an 8-byte buffer lies at 0,s to 7,s
     ...
     ldd   8,s                       ; still what it was?
-    std   <__rs0
-    ldd   __stack_chk_guard,pc
-    cmpd  <__rs0
+    cmpd  __stack_chk_guard,pc
     bne   fail
     leas  10,s
     puls  u,pc
@@ -552,7 +550,7 @@ fail:
     lbsr  __stack_chk_fail
 ```
 
-That is 22 bytes of code and 2 of stack in each protected function, 24 where
+That is 18 bytes of code and 2 of stack in each protected function, 20 where
 the guard is more than 15 bytes into the frame.
 
 * **picolibc supplies the two symbols.** Its `__stack_chk_fail` prints

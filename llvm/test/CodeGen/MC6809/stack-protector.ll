@@ -1,7 +1,7 @@
 ; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs -stop-after=instruction-select -o - %s | FileCheck %s --check-prefix=MIR
-; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs -asm-verbose=false -o - %s | FileCheck %s --check-prefixes=ASM,ELF
-; RUN: llc -mtriple=mc6809 -O0 -verify-machineinstrs -asm-verbose=false -o - %s | FileCheck %s --check-prefixes=ASM,ELF
-; RUN: llc -mtriple=mc6809 -mcpu=hd6309 -O2 -verify-machineinstrs -asm-verbose=false -o - %s | FileCheck %s --check-prefixes=ASM,ELF
+; RUN: llc -mtriple=mc6809 -O2 -verify-machineinstrs -asm-verbose=false -o - %s | FileCheck %s --check-prefixes=ASM,ELF,FOLD
+; RUN: llc -mtriple=mc6809 -O0 -verify-machineinstrs -asm-verbose=false -o - %s | FileCheck %s --check-prefixes=ASM,ELF,PLAIN
+; RUN: llc -mtriple=mc6809 -mcpu=hd6309 -O2 -verify-machineinstrs -asm-verbose=false -o - %s | FileCheck %s --check-prefixes=ASM,ELF,FOLD
 ; RUN: llc -mtriple=mc6809-unknown-os9 -O2 -verify-machineinstrs -asm-verbose=false -o - %s | FileCheck %s --check-prefixes=ASM,OS9
 
 ; The stack protector: a function with an array among its locals keeps a copy
@@ -17,8 +17,9 @@ declare void @use(ptr)
 declare i16 @g1(i16)
 
 ; The copy lies just past the 8-byte buffer, at 8,s, with the pushed register
-; and the return address beyond it. The read for the test goes straight into
-; the accumulator it is compared in.
+; and the return address beyond it. The copy is read into the accumulator
+; and the compare reads the guard itself; at -O0 the guard is read into the
+; accumulator and compared with the copy, put by.
 ;
 ; A call in tail position stays a jump, made after the test.
 ;
@@ -41,9 +42,11 @@ declare i16 @g1(i16)
 ; ASM-NEXT:    leax {{[0-9]*}},s
 ; ASM-NEXT:    lbsr use
 ; ASM-NEXT:    ldd [[#SLOT]],s
-; ELF:         ldd __stack_chk_guard
-; OS9:         ldd ,y
-; ASM-NEXT:    cmpd
+; FOLD-NEXT:   cmpd __stack_chk_guard
+; PLAIN-NEXT:  std <__rs0
+; PLAIN-NEXT:  ldd __stack_chk_guard
+; PLAIN-NEXT:  cmpd <__rs0
+; OS9-NEXT:    cmpd ,y
 ; ASM-NEXT:    b{{ne|eq}}
 ; ASM-DAG:     lbra g1
 ; ASM-DAG:     lbsr __stack_chk_fail
@@ -79,8 +82,11 @@ entry:
 ; ASM-LABEL: always:
 ; ASM:         ld{{[dxyu]}} {{.*}}__stack_chk_guard
 ; ASM-NEXT:    st{{[dxyu]}} ,s
-; ASM:         ld{{[dw]}} {{.*}}__stack_chk_guard
-; ASM-NEXT:    cmp{{[dw]}}
+; FOLD:        ldd ,s
+; FOLD-NEXT:   cmpd __stack_chk_guard
+; PLAIN:       ldd __stack_chk_guard
+; PLAIN-NEXT:  cmpd <__rs1
+; OS9:         cmpd ,y
 ; ASM:         lbsr __stack_chk_fail
 define i16 @always(i16 %a) sspreq {
 entry:
