@@ -912,9 +912,14 @@ let Predicates = [IsHD6309] in
 
 // --- Patterns (connect LLVM IR to pseudo-instructions) ---
 
-multiclass MC6809ArithPat<SDNode node, ValueType vtype, RegisterClass reg, string inst> {
+// `indirect` is what the CPU must have for the `op [n,r]` form: nothing for
+// the operations that have an instruction on both, the 6309 for the 16-bit
+// bitwise ones, which the 6809 does a byte at a time and so has no single
+// instruction to give an indirect operand to.
+multiclass MC6809ArithPat<SDNode node, ValueType vtype, RegisterClass reg, string inst, list<Predicate> indirect = []> {
   def _Imm : Pat<(vtype (node reg:$src, imm:$val)), (!cast<Instruction>(inst#"_"#vtype#"_Imm") reg:$src, imm:$val)>;
   def _Idx_Imm : Pat<(vtype (node reg:$src, (am_indexed_imm_offset INDEX16:$idx, i16imm:$offset))), (!cast<Instruction>(inst#"_"#vtype#"_Mem") reg:$src, INDEX16:$idx, imm:$offset)>;
+  let Predicates = indirect in
   def _Idx_Indirect : Pat<(vtype (node reg:$src, (am_indexed_indirect INDEX16:$idx, i16imm:$offset))), (!cast<Instruction>(inst#"_"#vtype#"_MemIndirect") reg:$src, INDEX16:$idx, imm:$offset)>;
   def _Unmerge_Idx_Imm : Pat<(vtype (node reg:$src, (am_unmerge_indexed_imm_offset INDEX16:$idx, i16imm:$offset))), (!cast<Instruction>(inst#"_"#vtype#"_Mem") reg:$src, INDEX16:$idx, imm:$offset)>;
   def _Idx_Reg8 : Pat<(vtype (node reg:$src, (am_indexed_imm_offset INDEX16:$idx, ACC8:$offset))), (!cast<Instruction>(inst#"_"#vtype#"_Mem") reg:$src, INDEX16:$idx, ACC8:$offset)>;
@@ -1081,9 +1086,9 @@ defm XOR_i16 : MC6809Bitwise<i16, ACC16>;
 defm ANDPat_i8 : MC6809ArithPat<and, i8, ACC8, "AND">;
 defm ORPat_i8 : MC6809ArithPat<or, i8, ACC8, "OR">;
 defm XORPat_i8 : MC6809ArithPat<xor, i8, ACC8, "XOR">;
-defm ANDPat_i16 : MC6809ArithPat<and, i16, ACC16, "AND">;
-defm ORPat_i16 : MC6809ArithPat<or, i16, ACC16, "OR">;
-defm XORPat_i16 : MC6809ArithPat<xor, i16, ACC16, "XOR">;
+defm ANDPat_i16 : MC6809ArithPat<and, i16, ACC16, "AND", [IsHD6309]>;
+defm ORPat_i16 : MC6809ArithPat<or, i16, ACC16, "OR", [IsHD6309]>;
+defm XORPat_i16 : MC6809ArithPat<xor, i16, ACC16, "XOR", [IsHD6309]>;
 
 //===----------------------------------------------------------------------===//
 // Shift/Rotate Family

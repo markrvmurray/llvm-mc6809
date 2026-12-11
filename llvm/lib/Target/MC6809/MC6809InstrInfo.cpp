@@ -6380,18 +6380,10 @@ void MC6809InstrInfo::expandBitwiseMem16(ContextIndexImmediate Context, MachineI
   auto IndexReg = MI.getOperand(OperandCount - 2).getReg();
   auto OffsetOp = MI.getOperand(OperandCount - 1);
   auto Offset = OffsetOp.isImm() ? OffsetOp.getImm() : OffsetOp.getCImm()->getSExtValue();
-  // P3b indirect (6809): materialize the pointer (at [IndexReg+Offset]) into IY,
-  // then split off [0,IY]/[1,IY] below. The direct two-byte split addresses
-  // [n,r]/[n+1,r], which is wrong for an indirect operand whose two bytes live
-  // at *ptr and *ptr+1. (6309 took the expandIdxImm path above with ANDD/etc.)
-  if (isMemIndirectPseudo(MI.getOpcode())) {
-    // getLoadIdxOpcode always returns the o8/o16 form (which takes an explicit
-    // offset operand), so always pass it -- exactly like the spill-base helper.
-    unsigned LdOpc = getLoadIdxOpcode(MC6809::IY, Offset);
-    Builder.buildInstr(LdOpc).addDef(MC6809::IY, RegState::Implicit).addImm(Offset).addReg(IndexReg);
-    IndexReg = Register(MC6809::IY);
-    Offset = 0;
-  }
+  // The 6809 is given no indirect form of these: it has no 16-bit bitwise
+  // instruction to take an indirect operand, and the two byte operations
+  // would need the pointer in a register this expansion does not own.
+  assert(!isMemIndirectPseudo(MI.getOpcode()) && "16-bit bitwise operation with an indirect operand on the 6809");
   int OffsetLo = Offset + 1;
   int OffsetHi = Offset;
   int OffsetLoSize = offsetSizeInBitsForValue(OffsetLo);

@@ -914,6 +914,19 @@ with none larger.
   is now come from one calculation. Functions without a frame pointer were
   described correctly.
 
+* **6809: `a & **pp` no longer loses the caller's Y.** A 16-bit AND, OR or
+  XOR whose operand was read through a pointer that was itself read from
+  memory (`a & **pp`, `a | *q->p`) loaded that pointer into Y and did the
+  two bytes from there, without Y being saved or restored: a register the
+  caller relies on came back changed. `unsigned f(unsigned a, unsigned
+  **pp) { return a & **pp; }` at -O1 or above shows it: `ldy [4,s] ; andb
+  1,y ; anda ,y` with no push of Y. In a function with a frame pointer on
+  OS-9 the register overwritten was the frame pointer itself. The pointer
+  is now loaded into a register the compiler has to hand. The 6309, which
+  has `andd [n,r]`, was not affected; 8-bit operations and 16-bit
+  addition, subtraction and comparison were not either. 1.0 and 1.1.0
+  both do this.
+
 ### Compiler failures fixed
 
 * **An overflow flag kept in a variable, with `-g`.** `_Bool c =
