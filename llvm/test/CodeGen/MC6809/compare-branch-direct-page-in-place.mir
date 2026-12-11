@@ -72,8 +72,32 @@ body: |
     RTSr implicit $ad
 ...
 
-# Negative: no index register is free either. One operand is staged
-# through D, which is live, so D is saved round the compare -- once.
+# No index register is free, but W is: it carries one word (`ldw <a ; cmpw
+# <b`), as a free index register would, and D is not saved.
+# CHECK-LABEL: name: w_carries_it
+# CHECK-NOT:  PSHSs
+# CHECK:      LDWd $rs1
+# CHECK-NEXT: CMPWd $rs0
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: w_carries_it
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ad, $ix, $iy, $su, $rs0, $rs1
+    CompareBranch_i16_Reg 7, $rs1, $rs0, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+  bb.1:
+    liveins: $ad, $ix, $iy, $su
+    RTSr implicit $ad, implicit $ix, implicit $iy, implicit $su
+  bb.2:
+    liveins: $ad, $ix, $iy, $su
+    RTSr implicit $ad, implicit $ix, implicit $iy, implicit $su
+...
+
+# Negative: no index register is free, nor W (Q holds a long). One operand
+# is staged through D, which is live, so D is saved round the compare --
+# once.
 # CHECK-LABEL: name: nothing_free
 # CHECK:      PSHSs
 # CHECK-NOT:  PSHSs
@@ -88,14 +112,14 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $ad, $ix, $iy, $su, $rs0, $rs1
+    liveins: $aq, $ix, $iy, $su, $rs0, $rs1
     CompareBranch_i16_Reg 7, $rs1, $rs0, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
   bb.1:
-    liveins: $ad, $ix, $iy, $su
-    RTSr implicit $ad, implicit $ix, implicit $iy, implicit $su
+    liveins: $aq, $ix, $iy, $su
+    RTSr implicit $aq, implicit $ix, implicit $iy, implicit $su
   bb.2:
-    liveins: $ad, $ix, $iy, $su
-    RTSr implicit $ad, implicit $ix, implicit $iy, implicit $su
+    liveins: $aq, $ix, $iy, $su
+    RTSr implicit $aq, implicit $ix, implicit $iy, implicit $su
 ...
 
 # A direct-page value compared with a register is compared the other way

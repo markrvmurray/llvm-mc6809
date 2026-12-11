@@ -1529,8 +1529,10 @@ static bool stagingSaveNeeded(MachineInstr &MI, Register R) {
 /// saved counts as read -- LivePhysRegs adds those as pristine), and MI does
 /// not use it, except as the base of a load, which reads it before the load
 /// overwrites it. X is cheaper (Y's loads and stores take a prefix byte),
-/// and either is cheaper than a push and pull of D.
-static Register freeTransitIndex(MachineInstr &MI, Register LoadBase) {
+/// and either is cheaper than a push and pull of D. With OrW (a 6309, and a
+/// caller that only loads the register and compares memory with it), W is
+/// the last choice: `ldw <a ; cmpw <b` costs what Y's pair does.
+static Register freeTransitIndex(MachineInstr &MI, Register LoadBase, bool OrW = false) {
   MachineBasicBlock &MBB = *MI.getParent();
   const MachineFunction &MF = *MBB.getParent();
   const MachineRegisterInfo &MRI = MF.getRegInfo();
@@ -1554,6 +1556,8 @@ static Register freeTransitIndex(MachineInstr &MI, Register LoadBase) {
   for (Register R : {MC6809::IX, MC6809::SU, MC6809::IY})
     if (Free(R))
       return R;
+  if (OrW && Free(MC6809::AW))
+    return MC6809::AW;
   return Register();
 }
 
@@ -8794,12 +8798,12 @@ void MC6809InstrInfo::expandCompareReg(MachineIRBuilder &Builder, MachineInstr &
         MI.eraseFromParent();
         return;
       }
-      // Two 16-bit direct-page words: load the second into a free X, U or
-      // Y and compare it with the first in place (`ldx <a ; cmpx <b` sets
-      // the flags CMPD would), rather than staging it through a live D
-      // saved and restored round the compare.
+      // Two 16-bit direct-page words: load the second into a free X, U, Y
+      // or (6309) W and compare it with the first in place (`ldx <a ; cmpx
+      // <b` sets the flags CMPD would), rather than staging it through a
+      // live D saved and restored round the compare.
       if (Src1Imag && MIOpc != MC6809::Compare_i8_Reg && MC6809::Imag16RegClass.contains(Src2))
-        if (Register Transit = freeTransitIndex(MI, Register())) {
+        if (Register Transit = freeTransitIndex(MI, Register(), STI.has6309())) {
           Builder.buildInstr(transitLoadDP(Transit)).addDef(Transit, RegState::Implicit).addReg(Src2);
           Builder.buildInstr(PickCmpD(Transit)).addReg(Src1);
           MI.eraseFromParent();
