@@ -862,7 +862,7 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
 bool MC6809CallLowering::shouldCopyReturnFor(const CallInst &CI) {
   const Function &F = *CI.getFunction();
   const DataLayout &DL = F.getDataLayout();
-  if (!EnableTailCalls || !CI.isTailCall() || !CI.getCalledFunction() || F.getFnAttribute("disable-tail-calls").getValueAsBool())
+  if (!EnableTailCalls || !CI.isTailCall() || F.getFnAttribute("disable-tail-calls").getValueAsBool())
     return false;
   // The asker does not check that the call is the last thing in its block.
   // An intrinsic is not turned away: one that becomes a library call is
@@ -914,7 +914,26 @@ bool MC6809CallLowering::shouldCopyReturnFor(const CallInst &CI) {
     if (!SameSoFar || Arg != F.getArg(I) || Ty->isIntegerTy(1) || !(IsByte || IsWord || Ty->isIntegerTy(32) || Ty->isIntegerTy(64)))
       return false;
   }
-  return true;
+  if (CI.getCalledFunction())
+    return true;
+
+  // A call through a pointer is a jump where isEligibleForTailCall finds the
+  // target can reach it simply: read from a global by the jump itself, with
+  // nothing written to memory since it was read (`jmp [handler]`); in X,
+  // when no argument travels there and no other call comes between; or in
+  // D, read from memory for the call alone, when no argument travels in B.
+  const Value *Called = CI.getCalledOperand();
+  const auto *Read = dyn_cast<LoadInst>(Called);
+  if (Read) {
+    APInt Step(DL.getIndexSizeInBits(0), 0);
+    const auto *Global = dyn_cast<GlobalVariable>(Read->getPointerOperand()->stripAndAccumulateConstantOffsets(DL, Step, /*AllowNonInbounds=*/true));
+    bool OS9 = F.getParent()->getTargetTriple().isOSOS9();
+    if (Global && Global->getAddressSpace() != MC6809::AS_DirectPage && !Global->isThreadLocal() && (!OS9 || getOS9GlobalTargetFlags(Global) != MC6809::MO_NO_FLAGS) && memoryUnchangedBetween(*Read, CI))
+      return true;
+  }
+  if (XFree && !outlivesCall(*Called, CI))
+    return true;
+  return BFree && Read && Called->hasOneUse();
 }
 
 /// Make a call in tail position as a jump: the callee returns straight to this

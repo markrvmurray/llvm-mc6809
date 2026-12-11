@@ -831,8 +831,8 @@ calls each made last, run in constant stack.
   over in X; that pointer is passed on when the two functions' results are of
   the same type.
 * **A return that several paths share.** In `if (a) return g(b); return b +
-  1;` the call becomes a jump too. At `-Oz` this is done only where it does
-  not cost a byte.
+  1;` the call becomes a jump too, through a pointer as well as to a named
+  function. At `-Oz` this is done only where it does not cost a byte.
 * **`[[clang::musttail]]`** is accepted wherever the call can be made as a
   jump, at any optimisation level, and is an error where it cannot
   (`musttail call cannot be made as a jump`).

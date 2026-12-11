@@ -47,6 +47,7 @@ extern unsigned int (*hook1)(unsigned int);
 extern unsigned int through_hook(unsigned int v, unsigned char k);
 extern unsigned int noted(unsigned int v);
 extern unsigned int by_index(unsigned int i);
+extern unsigned int if_hooked(unsigned int v);
 
 __attribute__((noinline)) unsigned int square(unsigned char k) {
     return (unsigned int)k * k;
@@ -100,4 +101,7 @@ void test_main(void) {
 
     h_putx(by_index(0)); h_putnl();                  /* CHECK-NEXT: 0A00 */
     h_putx(by_index(2)); h_putnl();                  /* CHECK-NEXT: 0C22 */
+    h_putx(if_hooked(0x0100)); h_putnl();            /* CHECK-NEXT: FF00 */
+    hook1 = 0;
+    h_putx(if_hooked(0x0100)); h_putnl();            /* CHECK-NEXT: 0000 */
 }

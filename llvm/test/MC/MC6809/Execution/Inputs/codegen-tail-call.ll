@@ -144,3 +144,19 @@ define i16 @by_index(i16 %i) {
   %r = tail call i16 %f()
   ret i16 %r
 }
+
+; A handler tested before it is called, with one return for both ways:
+; nothing between the test and the call writes to memory, so the jump reads
+; the handler again.
+define i16 @if_hooked(i16 %v) {
+entry:
+  %f = load ptr, ptr @hook1
+  %none = icmp eq ptr %f, null
+  br i1 %none, label %done, label %go
+go:
+  %r = tail call i16 %f(i16 %v)
+  br label %done
+done:
+  %p = phi i16 [ 0, %entry ], [ %r, %go ]
+  ret i16 %p
+}

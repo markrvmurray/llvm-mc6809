@@ -180,13 +180,14 @@ done:
   ret void
 }
 
-; Through a pointer.
+; Through a pointer that comes to X straight, with no other call: the return
+; is copied and the call is a jump.
 ; CHECK-LABEL: through_pointer:
-; CHECK:       jsr
-; CHECK-NOT:   jmp
+; CHECK:       jmp ,x
+; CHECK-NOT:   jsr
 ; IR-LABEL: define void @through_pointer(
 ; IR:         tail call void %f()
-; IR-NEXT:    br label %done
+; IR-NEXT:    ret void
 define void @through_pointer(ptr %f, i8 %a) {
 entry:
   %t = icmp eq i8 %a, 0
