@@ -106,6 +106,11 @@ private:
   MC6809HeldRegisters Held;
 };
 
+/// Orders a block's copies ahead of the value its closing test-and-branch
+/// reads, so the branch can use the flags of the instruction that made it.
+/// Null when switched off.
+std::unique_ptr<ScheduleDAGMutation> createMC6809CopiesBeforeTestedMutation();
+
 } // namespace llvm
 
 #endif // LLVM_LIB_TARGET_MC6809_MC6809MACHINESCHEDULER_H

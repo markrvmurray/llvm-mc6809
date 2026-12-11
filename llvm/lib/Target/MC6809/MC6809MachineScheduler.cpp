@@ -47,6 +47,71 @@ static cl::opt<bool> KeepOutOfHeldRegisters("mc6809-sched-held-registers", cl::d
 
 MC6809SchedStrategy::MC6809SchedStrategy(const MachineSchedContext *C) : GenericScheduler(C) {}
 
+static cl::opt<bool> CopiesBeforeTestedOpt("mc6809-sched-copies-before-tested", cl::desc("Schedule a block's copies ahead of the value its closing test-and-branch reads"), cl::init(true), cl::Hidden);
+
+namespace {
+// A block that ends by testing a register against zero can branch on the
+// flags of the instruction that made it, if nothing comes between. PHI
+// elimination puts the copies for the successors' phis just before the
+// terminator, after that instruction; a copy that has to go through D (one
+// into a direct-page register from a stack slot, say) then destroys the
+// flags, and is wrapped in a push and a pull of D besides, since D holds the
+// value tested. A copy that only carries a value out of the block, into
+// the tested value's own class (the one that can need its register), and
+// does not depend on the tested value, is scheduled ahead of the
+// instruction whose flags the branch would use. Copies into other classes
+// (an index register) cannot disturb it and are left where they are. Only
+// for a word tested: a byte is mostly the end of a borrow chain built in D,
+// and a copy put into that chain costs spills.
+class CopiesBeforeTested : public ScheduleDAGMutation {
+public:
+  void apply(ScheduleDAGInstrs *DAG) override {
+    MachineBasicBlock *MBB = DAG->begin() == DAG->end() ? nullptr : DAG->begin()->getParent();
+    if (!MBB || DAG->end() != MBB->getFirstTerminator() || DAG->end() == MBB->end())
+      return;
+    const MachineInstr &Term = *DAG->end();
+    if (Term.getOpcode() != MC6809::TestBranch_i16_Reg)
+      return;
+    Register Tested = Term.getOperand(1).getReg();
+    if (!Tested.isVirtual())
+      return;
+    const MachineRegisterInfo &MRI = DAG->MRI;
+    const TargetRegisterInfo *TRI = DAG->TRI;
+    const TargetRegisterClass *TestedRC = MRI.getRegClassOrNull(Tested);
+    SUnit *Maker = nullptr;
+    for (SUnit &SU : DAG->SUnits)
+      if (SU.getInstr()->definesRegister(Tested, /*TRI=*/nullptr) && (!Maker || SU.NodeNum > Maker->NodeNum))
+        Maker = &SU;
+    if (!Maker)
+      return;
+    for (SUnit &SU : DAG->SUnits) {
+      MachineInstr &MI = *SU.getInstr();
+      if (&SU == Maker || !MI.isCopy() || SU.NodeNum < Maker->NodeNum)
+        continue;
+      if (MI.readsRegister(Tested, nullptr) || MI.definesRegister(Tested, nullptr))
+        continue;
+      // Only a copy that carries a value out of the block (as PHI
+      // elimination's do): one read again in the block starts a value of its
+      // own, and moving it up would lay that over the tested one.
+      if (any_of(SU.Succs, [](const SDep &D) { return D.getKind() == SDep::Data; }))
+        continue;
+      Register Dst = MI.getOperand(0).getReg();
+      const TargetRegisterClass *DstRC = Dst.isVirtual() ? MRI.getRegClassOrNull(Dst) : nullptr;
+      if (!DstRC || !TestedRC || !TRI->getCommonSubClass(DstRC, TestedRC))
+        continue;
+      if (DAG->canAddEdge(Maker, &SU))
+        DAG->addEdge(Maker, SDep(&SU, SDep::Artificial));
+    }
+  }
+};
+} // namespace
+
+std::unique_ptr<ScheduleDAGMutation> llvm::createMC6809CopiesBeforeTestedMutation() {
+  if (!CopiesBeforeTestedOpt)
+    return nullptr;
+  return std::make_unique<CopiesBeforeTested>();
+}
+
 void MC6809SchedStrategy::initialize(ScheduleDAGMI *DAG) {
   GenericScheduler::initialize(DAG);
   Held.compute(*DAG);

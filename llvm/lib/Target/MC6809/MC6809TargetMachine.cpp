@@ -540,7 +540,12 @@ void MC6809PassConfig::addPreEmitPass2() {
   addPass(createCFIInstrInserterLegacy());
 }
 
-ScheduleDAGInstrs *MC6809TargetMachine::createMachineScheduler(MachineSchedContext *C) const { return new ScheduleDAGMILive(C, std::make_unique<MC6809SchedStrategy>(C)); }
+ScheduleDAGInstrs *MC6809TargetMachine::createMachineScheduler(MachineSchedContext *C) const {
+  auto *DAG = new ScheduleDAGMILive(C, std::make_unique<MC6809SchedStrategy>(C));
+  if (auto M = createMC6809CopiesBeforeTestedMutation())
+    DAG->addMutation(std::move(M));
+  return DAG;
+}
 
 namespace {
 

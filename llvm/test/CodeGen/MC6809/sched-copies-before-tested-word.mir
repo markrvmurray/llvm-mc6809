@@ -1,0 +1,79 @@
+# RUN: llc -mtriple=mc6809 -run-pass=machine-scheduler -verify-machineinstrs -o - %s | FileCheck %s
+
+# A block ending in a test of a word made by `copy ; or ; and`: a copy that
+# only carries a value out of the block, into the class the tested word is
+# in, is scheduled ahead of the AND whose flags the branch uses. Left after
+# it (where PHI elimination puts it), a copy that has to go through D after
+# allocation destroys the flags and is pushed and pulled round D besides
+# (getsubopt with strncmp inlined: `andb #3 ; pshs d ; ldd 6,s ; std <__rs1
+# ; std <__rs0 ; puls d ; subd #0 ; beq`).
+# CHECK-LABEL: name: copy_out_before_and
+# CHECK:      %[[OUT:[0-9]+]]:acc16 = COPY %1
+# CHECK:      AND_i16_Imm
+# CHECK-NOT:  COPY
+# CHECK:      TestBranch_i16_Reg
+---
+name: copy_out_before_and
+tracksRegLiveness: true
+registers:
+  - { id: 0, class: index16 }
+  - { id: 1, class: acc16 }
+  - { id: 2, class: acc16 }
+  - { id: 3, class: acc16 }
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix, $ad
+    %0:index16 = COPY $ix
+    %1:acc16 = COPY $ad
+    %2:acc16 = COPY %0
+    %2:acc16 = OR_i16_RegIdx %2, %0, implicit-def dead $nz, implicit-def dead $v
+    %2:acc16 = AND_i16_Imm %2, 3, implicit-def dead $nz, implicit-def dead $v
+    %3:acc16 = COPY %1
+    TestBranch_i16_Reg 7, %2, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.1
+
+  bb.1:
+    $ad = COPY %3
+    RTSr implicit $ad
+
+  bb.2:
+    $ad = COPY %2
+    RTSr implicit $ad
+...
+
+# A copy read again in the block starts a value of its own, and stays.
+# CHECK-LABEL: name: copy_read_again_stays
+# CHECK:      AND_i16_Imm
+# CHECK:      %3:acc16 = COPY %1
+# CHECK:      TestBranch_i16_Reg
+---
+name: copy_read_again_stays
+tracksRegLiveness: true
+registers:
+  - { id: 0, class: index16 }
+  - { id: 1, class: acc16 }
+  - { id: 2, class: acc16 }
+  - { id: 3, class: acc16 }
+  - { id: 4, class: index16 }
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix, $ad
+    %0:index16 = COPY $ix
+    %1:acc16 = COPY $ad
+    %2:acc16 = COPY %0
+    %2:acc16 = AND_i16_Imm %2, 3, implicit-def dead $nz, implicit-def dead $v
+    %3:acc16 = COPY %1
+    %4:index16 = COPY %3
+    TestBranch_i16_Reg 7, %2, %bb.2, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $c
+    LongBranchRelative %bb.1
+
+  bb.1:
+    $ix = COPY %4
+    RTSr implicit $ix
+
+  bb.2:
+    $ad = COPY %2
+    RTSr implicit $ad
+...
