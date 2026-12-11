@@ -208,6 +208,11 @@ tag with no section here is not published.
   through the stack (`pshs b ; cmpa ,s+`); it now compares with the argument's
   slot (`cmpb 3,s`). `strchr` is 6 bytes smaller and its test 8.8% faster at
   `-Os`.
+* **A floating-point comparison is called once.** A comparison whose result
+  is used in more than one block was made again in each of them, and each was
+  another call to the compare routine. One call now serves. `fma` is 280
+  bytes smaller at `-Os`, and a test that checks every comparison of pairs of
+  values is 14.7% faster.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

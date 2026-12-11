@@ -41,6 +41,12 @@ public:
   // each costs one more branch.
   bool branchOnConditionFromOtherBlock() const override { return true; }
 
+  // Every floating-point operation is a call. What reads this is the pass
+  // that copies a comparison into each block that uses its result, to save
+  // keeping the result in a register: for a floating-point comparison each
+  // copy is another call to the compare routine.
+  bool useSoftFloat() const override { return true; }
+
   // CodeGenPrepare asks this of a call followed by a jump to a shared return,
   // and gives the call a return of its own if the answer is yes.
   bool mayBeEmittedAsTailCall(const CallInst *CI) const override;
