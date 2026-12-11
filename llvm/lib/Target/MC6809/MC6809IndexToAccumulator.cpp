@@ -1,4 +1,4 @@
-//===-- MC6809IndexToAccumulator.cpp - Move a plain value from U to D ----===//
+//===-- MC6809IndexToAccumulator.cpp - Move a plain value from U/Y to D --===//
 //
 // Part of LLVM-MC6809, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -8,15 +8,17 @@
 //
 // A 16-bit value that is only loaded, stored, compared or stepped by a
 // constant has an index-register form for all of it, so it is banked as an
-// index value. When X is taken it gets U, which the function must then save
-// and restore, though D may be free all along:
+// index value. When X is taken it gets U (Y where U is reserved, as in an
+// OS-9 module), which the function must then save and restore, though D may
+// be free all along:
 //
 //     pshs u ; ldu 1,x ; leau 1,u ; stu 1,x ; puls u,pc
 //
 // After register allocation, and before the prologue is made, this pass
-// moves such a value from U to D when D is neither live nor written
-// anywhere U is live, and every instruction that touches U has an
-// accumulator form with the same operands. U is then unused and not saved:
+// moves such a value from U, or failing that from Y, to D when D is neither
+// live nor written anywhere that register is live, and every instruction
+// that touches it has an accumulator form with the same operands. The
+// register is then unused and not saved (below, U stands for either):
 //
 //     ldd 1,x ; addd #1 ; std 1,x ; rts
 //
@@ -42,7 +44,7 @@
 
 using namespace llvm;
 
-STATISTIC(NumMoved, "Functions whose U value moved to D");
+STATISTIC(NumMoved, "Functions whose U or Y value moved to D");
 
 namespace {
 
@@ -53,6 +55,9 @@ public:
   MC6809IndexToAccumulator() : MachineFunctionPass(ID) { initializeMC6809IndexToAccumulatorPass(*PassRegistry::getPassRegistry()); }
 
   bool runOnMachineFunction(MachineFunction &MF) override;
+
+private:
+  bool moveToAccumulator(MachineFunction &MF, Register U);
 
   MachineFunctionProperties getRequiredProperties() const override { return MachineFunctionProperties().setNoVRegs(); }
 };
@@ -108,7 +113,7 @@ static unsigned accumulatorForm(unsigned Opc, unsigned &ValueOp) {
 // the flags the load did, so none live across the new place.
 // Returns the loads moved, each with the instruction it came before, so the
 // moves can be undone.
-static SmallVector<std::pair<MachineInstr *, MachineInstr *>, 4> sinkArgumentLoads(MachineFunction &MF) {
+static SmallVector<std::pair<MachineInstr *, MachineInstr *>, 4> sinkArgumentLoads(MachineFunction &MF, Register Saved) {
   SmallVector<std::pair<MachineInstr *, MachineInstr *>, 4> Moved;
   const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
   auto IsFlag = [](Register R) { return R == MC6809::NZ || R == MC6809::N || R == MC6809::Z || R == MC6809::V || R == MC6809::C || R == MC6809::CC; };
@@ -118,7 +123,7 @@ static SmallVector<std::pair<MachineInstr *, MachineInstr *>, 4> sinkArgumentLoa
       if ((Load.getOpcode() != MC6809::Load_i16_Mem && Load.getOpcode() != MC6809::Load_iPtr_Mem) || !Load.getOperand(1).isFI() || !Load.hasOneMemOperand() || !(*Load.memoperands_begin())->isInvariant())
         continue;
       Register R = Load.getOperand(0).getReg();
-      if (R != MC6809::AD && R != MC6809::SU)
+      if (R != MC6809::AD && R != Saved)
         continue;
       MachineInstr *Store = nullptr;
       // Debug values of the loaded register go down with the load.
@@ -160,16 +165,22 @@ static SmallVector<std::pair<MachineInstr *, MachineInstr *>, 4> sinkArgumentLoa
 }
 
 bool MC6809IndexToAccumulator::runOnMachineFunction(MachineFunction &MF) {
-  if (skipFunction(MF.getFunction()))
-    return false;
-  const MachineRegisterInfo &MRI = MF.getRegInfo();
-  const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
-  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
-  const Register U = MC6809::SU, D = MC6809::AD;
-  if (MRI.isReserved(U) || !MRI.isPhysRegModified(U) || MF.getFunction().getCallingConv() != CallingConv::C)
+  if (skipFunction(MF.getFunction()) || MF.getFunction().getCallingConv() != CallingConv::C)
     return false;
   // An interrupt handler saves D as well; leave it alone.
   if (MF.getSubtarget<MC6809Subtarget>().getFrameLowering()->isISR(MF))
+    return false;
+  // D can take one of them. U first: it is the one taken when X is.
+  return moveToAccumulator(MF, MC6809::SU) || moveToAccumulator(MF, MC6809::IY);
+}
+
+/// Move the value in \p U (U or Y, a register the function saves) to D.
+bool MC6809IndexToAccumulator::moveToAccumulator(MachineFunction &MF, Register U) {
+  const MachineRegisterInfo &MRI = MF.getRegInfo();
+  const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  const Register D = MC6809::AD;
+  if (MRI.isReserved(U) || !MRI.isPhysRegModified(U))
     return false;
 
   // Whether U's value can move to D, and every instruction that touches U.
@@ -247,11 +258,12 @@ bool MC6809IndexToAccumulator::runOnMachineFunction(MachineFunction &MF) {
               return false;
         }
         // A direct-page register loaded or stored while D holds something
-        // else goes by way of another register. With U saved anyway, a later
-        // pass carries it in U (`ldu 10,s ... tfr u,d ; std ,s`); without it,
-        // D is pushed and pulled round the access, which costs more than the
-        // save. Leave U where it is.
-        if (MI.mayLoadOrStore() && !MI.modifiesRegister(D, &TRI) && DLive() &&
+        // else, U's value once moved included, goes by way of another
+        // register. With U saved anyway, a later pass carries it in U (`ldu
+        // 10,s ... tfr u,d ; std ,s`); without it, D is pushed and pulled
+        // round the access, which costs more than the save. Leave U where it
+        // is.
+        if (MI.mayLoadOrStore() && !MI.modifiesRegister(D, &TRI) && !Own && (DLive() || ULiveAfter) &&
             any_of(MI.operands(), [](const MachineOperand &MO) { return MO.isReg() && MO.getReg().isPhysical() && (MC6809::Imag16RegClass.contains(MO.getReg()) || MC6809::Imag8RegClass.contains(MO.getReg())); }))
           return false;
         if (MI.getOpcode() == MC6809::LEAPtrAdd_Imm)
@@ -272,7 +284,7 @@ bool MC6809IndexToAccumulator::runOnMachineFunction(MachineFunction &MF) {
   // their stores. Moves that do not free U for D are undone: the order they
   // undo would otherwise change code that gains nothing from it.
   if (!CanMove()) {
-    auto Moved = sinkArgumentLoads(MF);
+    auto Moved = sinkArgumentLoads(MF, U);
     if (Moved.empty())
       return false;
     if (!CanMove()) {
@@ -308,6 +320,6 @@ bool MC6809IndexToAccumulator::runOnMachineFunction(MachineFunction &MF) {
 
 char MC6809IndexToAccumulator::ID = 0;
 
-INITIALIZE_PASS(MC6809IndexToAccumulator, DEBUG_TYPE, "Move a plain value from U to D", false, false)
+INITIALIZE_PASS(MC6809IndexToAccumulator, DEBUG_TYPE, "Move a plain value from U or Y to D", false, false)
 
 MachineFunctionPass *llvm::createMC6809IndexToAccumulatorPass() { return new MC6809IndexToAccumulator(); }
