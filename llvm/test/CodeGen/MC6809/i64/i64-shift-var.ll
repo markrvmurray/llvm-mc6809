@@ -58,7 +58,7 @@ define i64 @shl_i64_by_i8(i64 %x, i8 %n) {
 ; O2:       ; %bb.0:
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -18,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    clra
 ; O2-NEXT:    ldx 28,s
 ; O2-NEXT:    stx <__rs0
@@ -147,7 +147,7 @@ define i64 @lshr_i64_by_i16(i64 %x, i16 %n) {
 ; O2:       ; %bb.0:
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -18,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 28,s
 ; O2-NEXT:    std <__rs3
 ; O2-NEXT:    ldd 26,s
@@ -238,7 +238,7 @@ define i64 @ashr_i64_by_i32(i64 %x, i32 %n) {
 ; O2:       ; %bb.0:
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -18,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 28,s
 ; O2-NEXT:    std <__rs3
 ; O2-NEXT:    ldd 26,s
@@ -329,7 +329,7 @@ define i64 @shl_i64_by_i32_sext(i64 %x, i32 %n) {
 ; O2:       ; %bb.0:
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -18,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 28,s
 ; O2-NEXT:    std <__rs3
 ; O2-NEXT:    ldd 26,s

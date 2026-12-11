@@ -98,7 +98,7 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O1-LABEL: loop:
 ; MC6809-O1:       ; %bb.0: ; %entry
 ; MC6809-O1-NEXT:    pshs u,y
-; MC6809-O1-NEXT:    tfr s,u
+; MC6809-O1-NEXT:    leau ,s
 ; MC6809-O1-NEXT:    tstb
 ; MC6809-O1-NEXT:    ble .LBB0_3
 ; MC6809-O1-NEXT:  ; %bb.1: ; %for.body.preheader
@@ -119,13 +119,13 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O1-NEXT:    std <__rs0
 ; MC6809-O1-NEXT:  .LBB0_4: ; %for.end
 ; MC6809-O1-NEXT:    ldx <__rs0
-; MC6809-O1-NEXT:    tfr u,s
+; MC6809-O1-NEXT:    leas ,u
 ; MC6809-O1-NEXT:    puls u,y,pc
 ;
 ; MC6809-O2-LABEL: loop:
 ; MC6809-O2:       ; %bb.0: ; %entry
 ; MC6809-O2-NEXT:    pshs u,y
-; MC6809-O2-NEXT:    tfr s,u
+; MC6809-O2-NEXT:    leau ,s
 ; MC6809-O2-NEXT:    tstb
 ; MC6809-O2-NEXT:    ble .LBB0_3
 ; MC6809-O2-NEXT:  ; %bb.1: ; %for.body.preheader
@@ -146,13 +146,13 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O2-NEXT:    std <__rs0
 ; MC6809-O2-NEXT:  .LBB0_4: ; %for.end
 ; MC6809-O2-NEXT:    ldx <__rs0
-; MC6809-O2-NEXT:    tfr u,s
+; MC6809-O2-NEXT:    leas ,u
 ; MC6809-O2-NEXT:    puls u,y,pc
 ;
 ; MC6809-O3-LABEL: loop:
 ; MC6809-O3:       ; %bb.0: ; %entry
 ; MC6809-O3-NEXT:    pshs u,y
-; MC6809-O3-NEXT:    tfr s,u
+; MC6809-O3-NEXT:    leau ,s
 ; MC6809-O3-NEXT:    tstb
 ; MC6809-O3-NEXT:    ble .LBB0_4
 ; MC6809-O3-NEXT:  ; %bb.1: ; %for.body.preheader
@@ -169,11 +169,11 @@ define dso_local i16 @loop(ptr nocapture noundef readonly %pa, i8 noundef signex
 ; MC6809-O3-NEXT:    bne .LBB0_2
 ; MC6809-O3-NEXT:  ; %bb.3: ; %for.end
 ; MC6809-O3-NEXT:    ldx <__rs0
-; MC6809-O3-NEXT:    tfr u,s
+; MC6809-O3-NEXT:    leas ,u
 ; MC6809-O3-NEXT:    puls u,y,pc
 ; MC6809-O3-NEXT:  .LBB0_4:
 ; MC6809-O3-NEXT:    ldx #0
-; MC6809-O3-NEXT:    tfr u,s
+; MC6809-O3-NEXT:    leas ,u
 ; MC6809-O3-NEXT:    puls u,y,pc
 ;
 ; HD6309-LABEL: loop:

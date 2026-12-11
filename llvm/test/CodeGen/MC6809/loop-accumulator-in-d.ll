@@ -72,7 +72,7 @@ define i16 @count(ptr %a, i16 %n) {
 ; M6809-LABEL: count:
 ; M6809:       ; %bb.0: ; %entry
 ; M6809-NEXT:    pshs u
-; M6809-NEXT:    tfr x,u
+; M6809-NEXT:    leau ,x
 ; M6809-NEXT:    ldx 4,s
 ; M6809-NEXT:    clrb
 ; M6809-NEXT:  .LBB1_1: ; %loop

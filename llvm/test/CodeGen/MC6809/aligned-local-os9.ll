@@ -38,7 +38,7 @@ define i16 @stack_args(i16 %a, i16 %b, i16 %c, i16 %d) {
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    pshs y
 ; CHECK-NEXT:    leas -10,s
-; CHECK-NEXT:    tfr x,y
+; CHECK-NEXT:    leay ,x
 ; CHECK-NEXT:    leax 7,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #248
@@ -66,7 +66,7 @@ define void @arg_in_b(ptr %p, i8 zeroext %c) {
 ; CHECK-NEXT:    pshs y
 ; CHECK-NEXT:    leas -9,s
 ; CHECK-NEXT:    stb ,s ; 1-byte Folded Spill
-; CHECK-NEXT:    tfr x,y
+; CHECK-NEXT:    leay ,x
 ; CHECK-NEXT:    leax 4,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #252
@@ -74,7 +74,7 @@ define void @arg_in_b(ptr %p, i8 zeroext %c) {
 ; CHECK-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    stb ,x
 ; CHECK-NEXT:    lbsr usec
-; CHECK-NEXT:    tfr y,x
+; CHECK-NEXT:    leax ,y
 ; CHECK-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    lbsr usec
 ; CHECK-NEXT:    leas 9,s
@@ -103,7 +103,7 @@ define ptr @store_through(ptr %pp, ptr %q) {
 ; CHECK-NEXT:    lbsr use
 ; CHECK-NEXT:    sty [,s]
 ; CHECK-NEXT:    leay 2,y
-; CHECK-NEXT:    tfr y,x
+; CHECK-NEXT:    leax ,y
 ; CHECK-NEXT:    leas 17,s
 ; CHECK-NEXT:    puls y,pc
 entry:

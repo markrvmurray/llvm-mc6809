@@ -241,6 +241,13 @@ tag with no section here is not published.
   for nothing: `puts` kept both the stream and its put function in the frame
   with U unused. The C library is 74 to 335 bytes smaller at every level, and
   several of the sprintf tests are 2% to 6% faster.
+* **An index register is copied with `lea` on the 6809.** `tfr u,x` is six
+  cycles there and `leax ,u` four, in the same two bytes. Every copy between
+  two of X, Y, U and S is now the `lea`, except a copy into X or Y where the
+  Z flag is still wanted (`leax` and `leay` set it). The 6309, whose transfer
+  is four cycles in native mode, keeps `tfr`. Code size does not change; the
+  6809 levels are 0.08% to 0.17% faster, with nearly every test a little
+  quicker.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

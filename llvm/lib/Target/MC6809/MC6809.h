@@ -80,6 +80,7 @@ void initializeMC6809FoldBankCrossPass(PassRegistry &);
 void initializeMC6809OneIndexRegisterPass(PassRegistry &);
 void initializeMC6809StaticStackAllocPass(PassRegistry &);
 void initializeMC6809FoldLongBranchPass(PassRegistry &);
+void initializeMC6809IndexCopyPass(PassRegistry &);
 void initializeMC6809StackCFIPass(PassRegistry &);
 
 FunctionPass *createMC6809PhantomCarryGuardPass();
@@ -102,6 +103,7 @@ MachineFunctionPass *createMC6809AccumulatorHintsPass();
 MachineFunctionPass *createMC6809FoldBankCrossPass();
 MachineFunctionPass *createMC6809OneIndexRegisterPass();
 MachineFunctionPass *createMC6809FoldLongBranchPass();
+MachineFunctionPass *createMC6809IndexCopyPass();
 MachineFunctionPass *createMC6809StackCFIPass();
 
 // Enums corresponding to MC6809 condition codes

@@ -46,7 +46,7 @@ define dso_local i16 @stack_args(i16 noundef %a, i16 noundef %b, i16 noundef %c,
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    pshs u
 ; CHECK-NEXT:    leas -10,s
-; CHECK-NEXT:    tfr x,u
+; CHECK-NEXT:    leau ,x
 ; CHECK-NEXT:    leax 7,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #248
@@ -76,7 +76,7 @@ define dso_local void @arg_in_b(ptr noundef %p, i8 noundef zeroext %c) local_unn
 ; CHECK-NEXT:    pshs u
 ; CHECK-NEXT:    leas -9,s
 ; CHECK-NEXT:    stb ,s ; 1-byte Folded Spill
-; CHECK-NEXT:    tfr x,u
+; CHECK-NEXT:    leau ,x
 ; CHECK-NEXT:    leax 4,s
 ; CHECK-NEXT:    tfr x,d
 ; CHECK-NEXT:    andb #252
@@ -84,7 +84,7 @@ define dso_local void @arg_in_b(ptr noundef %p, i8 noundef zeroext %c) local_unn
 ; CHECK-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    stb ,x
 ; CHECK-NEXT:    lbsr usec
-; CHECK-NEXT:    tfr u,x
+; CHECK-NEXT:    leax ,u
 ; CHECK-NEXT:    ldb ,s ; 1-byte Folded Reload
 ; CHECK-NEXT:    lbsr usec
 ; CHECK-NEXT:    leas 9,s
@@ -126,7 +126,7 @@ define dso_local noundef zeroext i1 @mulo(i64 noundef %a, i64 noundef %b, ptr no
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    pshs u
 ; CHECK-NEXT:    leas -28,s
-; CHECK-NEXT:    tfr x,u
+; CHECK-NEXT:    leau ,x
 ; CHECK-NEXT:    ldd 38,s
 ; CHECK-NEXT:    ldx 36,s
 ; CHECK-NEXT:    stx <__rs0
@@ -189,7 +189,7 @@ define i16 @sized_at_run_time(i16 %n, i16 %a, i16 %b) {
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    leas -12,s
 ; CHECK-NEXT:    pshs u,y
-; CHECK-NEXT:    tfr s,u
+; CHECK-NEXT:    leau ,s
 ; CHECK-NEXT:    sts <__rs0
 ; CHECK-NEXT:    leay 13,u
 ; CHECK-NEXT:    tfr y,d
@@ -201,14 +201,14 @@ define i16 @sized_at_run_time(i16 %n, i16 %a, i16 %b) {
 ; CHECK-NEXT:    leas 2,s
 ; CHECK-NEXT:    andb #248
 ; CHECK-NEXT:    tfr d,x
-; CHECK-NEXT:    tfr x,s
+; CHECK-NEXT:    leas ,x
 ; CHECK-NEXT:    lbsr use
 ; CHECK-NEXT:    ldx 4,u
 ; CHECK-NEXT:    lbsr use
 ; CHECK-NEXT:    ldd 18,u
 ; CHECK-NEXT:    addd 20,u
 ; CHECK-NEXT:    tfr d,x
-; CHECK-NEXT:    tfr u,s
+; CHECK-NEXT:    leas ,u
 ; CHECK-NEXT:    puls u,y
 ; CHECK-NEXT:    leas 12,s
 ; CHECK-NEXT:    rts

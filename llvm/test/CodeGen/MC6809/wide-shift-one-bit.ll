@@ -508,7 +508,7 @@ define i64 @left_two_bits(i64 %x) {
 ; M6809:       ; %bb.0:
 ; M6809-NEXT:    pshs u
 ; M6809-NEXT:    leas -18,s
-; M6809-NEXT:    tfr x,u
+; M6809-NEXT:    leau ,x
 ; M6809-NEXT:    ldd 28,s
 ; M6809-NEXT:    ldx 26,s
 ; M6809-NEXT:    stx <__rs0

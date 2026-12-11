@@ -23,7 +23,7 @@ target triple = "mc6809-unknown-unknown"
 ; CHECK-NEXT:    ldx 3,u
 ; CHECK-NEXT:    stx ,s
 ; CHECK:         ldb ,y+
-; CHECK:         tfr u,x
+; CHECK:         {{tfr u,x|leax ,u}}
 ; CHECK-NEXT:    jsr [,s]
 ; CHECK-NOT:     ,s
 ; CHECK:         orb 2,u

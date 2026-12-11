@@ -49,7 +49,7 @@ define double @double_result(double %a) {
 ; The pointer is kept across the first call and is back in X for the jump.
 ; CHECK-LABEL: pointer_kept:
 ; CHECK:       lbsr g1
-; CHECK:       tfr {{[uy]}},x
+; CHECK:       {{tfr [uy],x|leax ,[uy]}}
 ; CHECK-NEXT:  puls {{[uy]}}
 ; CHECK-NEXT:  lbra gll
 define i64 @pointer_kept(i64 %a) {

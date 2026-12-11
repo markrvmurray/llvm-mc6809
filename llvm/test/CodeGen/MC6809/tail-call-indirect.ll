@@ -108,7 +108,7 @@ define i16 @method_at_start(ptr %obj, i8 %c) {
 ; X anyway, and U is restored before the jump.
 ; CHECK-LABEL: method_after_call:
 ; CHECK:       lbsr gv
-; CHECK-NEXT:  tfr u,x
+; CHECK-NEXT:  {{tfr u,x|leax ,u}}
 ; CHECK-NEXT:  puls u
 ; CHECK-NEXT:  jmp [4,x]
 define i16 @method_after_call(ptr %obj, i16 %n) {

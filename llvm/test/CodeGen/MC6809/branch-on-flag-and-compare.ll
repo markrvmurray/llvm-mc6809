@@ -17,7 +17,7 @@ define i16 @flag_and_compare(ptr %p, i16 %limit) {
 ; CHECK-LABEL: flag_and_compare:
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    pshs u
-; CHECK-NEXT:    tfr x,u
+; CHECK-NEXT:    leau ,x
 ; CHECK-NEXT:    ldb #1
 ; CHECK-NEXT:    ldx #0
 ; CHECK-NEXT:    bra .LBB0_2
@@ -82,7 +82,7 @@ define i16 @flag_or_compare(ptr %p, i16 %limit) {
 ; CHECK-LABEL: flag_or_compare:
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    pshs u,b
-; CHECK-NEXT:    tfr x,u
+; CHECK-NEXT:    leau ,x
 ; CHECK-NEXT:    clra
 ; CHECK-NEXT:    ldx #0
 ; CHECK-NEXT:    bra .LBB1_2

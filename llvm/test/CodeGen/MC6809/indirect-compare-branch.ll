@@ -13,15 +13,15 @@ define dso_local range(i16 7, 10) i16 @e_ind(ptr noundef readonly captures(none)
 ; MC6809-LABEL: e_ind:
 ; MC6809:       ; %bb.0: ; %entry
 ; MC6809-NEXT:    pshs u,y
-; MC6809-NEXT:    tfr s,u
-; MC6809-NEXT:    tfr x,y
+; MC6809-NEXT:    leau ,s
+; MC6809-NEXT:    leay ,x
 ; MC6809-NEXT:    ldx #7
 ; MC6809-NEXT:    cmpb [,y]
 ; MC6809-NEXT:    beq .LBB0_2
 ; MC6809-NEXT:  ; %bb.1: ; %select.false
 ; MC6809-NEXT:    ldx #9
 ; MC6809-NEXT:  .LBB0_2: ; %select.end
-; MC6809-NEXT:    tfr u,s
+; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,y,pc
 ;
 ; HD6309-LABEL: e_ind:
@@ -50,15 +50,15 @@ define dso_local range(i16 7, 10) i16 @l_ind(ptr noundef readonly captures(none)
 ; MC6809-LABEL: l_ind:
 ; MC6809:       ; %bb.0: ; %entry
 ; MC6809-NEXT:    pshs u,y
-; MC6809-NEXT:    tfr s,u
-; MC6809-NEXT:    tfr x,y
+; MC6809-NEXT:    leau ,s
+; MC6809-NEXT:    leay ,x
 ; MC6809-NEXT:    ldx #7
 ; MC6809-NEXT:    cmpb [,y]
 ; MC6809-NEXT:    bhi .LBB1_2
 ; MC6809-NEXT:  ; %bb.1: ; %select.false
 ; MC6809-NEXT:    ldx #9
 ; MC6809-NEXT:  .LBB1_2: ; %select.end
-; MC6809-NEXT:    tfr u,s
+; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,y,pc
 ;
 ; HD6309-LABEL: l_ind:
@@ -87,15 +87,15 @@ define dso_local range(i16 7, 10) i16 @sw_ind(ptr noundef readonly captures(none
 ; MC6809-LABEL: sw_ind:
 ; MC6809:       ; %bb.0: ; %entry
 ; MC6809-NEXT:    pshs u,y
-; MC6809-NEXT:    tfr s,u
-; MC6809-NEXT:    tfr x,y
+; MC6809-NEXT:    leau ,s
+; MC6809-NEXT:    leay ,x
 ; MC6809-NEXT:    ldx #7
 ; MC6809-NEXT:    cmpb [,y]
 ; MC6809-NEXT:    beq .LBB2_2
 ; MC6809-NEXT:  ; %bb.1: ; %select.false
 ; MC6809-NEXT:    ldx #9
 ; MC6809-NEXT:  .LBB2_2: ; %select.end
-; MC6809-NEXT:    tfr u,s
+; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,y,pc
 ;
 ; HD6309-LABEL: sw_ind:
@@ -124,8 +124,8 @@ define dso_local range(i16 7, 10) i16 @e16(ptr noundef readonly captures(none) %
 ; MC6809-LABEL: e16:
 ; MC6809:       ; %bb.0: ; %entry
 ; MC6809-NEXT:    pshs u,y
-; MC6809-NEXT:    tfr s,u
-; MC6809-NEXT:    tfr x,y
+; MC6809-NEXT:    leau ,s
+; MC6809-NEXT:    leay ,x
 ; MC6809-NEXT:    ldd 6,u
 ; MC6809-NEXT:    ldx #7
 ; MC6809-NEXT:    cmpd [,y]
@@ -133,7 +133,7 @@ define dso_local range(i16 7, 10) i16 @e16(ptr noundef readonly captures(none) %
 ; MC6809-NEXT:  ; %bb.1: ; %select.false
 ; MC6809-NEXT:    ldx #9
 ; MC6809-NEXT:  .LBB3_2: ; %select.end
-; MC6809-NEXT:    tfr u,s
+; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,y,pc
 ;
 ; HD6309-LABEL: e16:

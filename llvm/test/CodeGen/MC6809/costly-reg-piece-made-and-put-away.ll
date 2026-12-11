@@ -27,7 +27,7 @@ define i16 @fill(i16 noundef %limit) optsize {
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    pshs u
 ; CHECK-NEXT:    leas -10,s
-; CHECK-NEXT:    tfr x,u
+; CHECK-NEXT:    leau ,x
 ; CHECK-NEXT:    ldd #1
 ; CHECK-NEXT:    std 2,s
 ; CHECK-NEXT:    clrb

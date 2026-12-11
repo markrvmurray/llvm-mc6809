@@ -132,10 +132,14 @@ static int64_t stackDelta(const MachineInstr &MI, const TargetInstrInfo &TII, co
 // The register the CFA is reckoned from after MI, given the one before: a
 // frame-pointer function moves it to the frame pointer at its `tfr s,fp` and
 // back to S at its `tfr fp,s`.
-static Register cfaRegisterAfter(const MachineInstr &MI, Register CFAReg, Register FP) {
-  if (!FP || MI.getOpcode() != MC6809::TFRp)
+static Register cfaRegisterAfter(const MachineInstr &MI, Register CFAReg, Register FP, const TargetInstrInfo &TII) {
+  if (!FP)
     return CFAReg;
-  Register Dst = MI.getOperand(0).getReg(), Src = MI.getOperand(1).getReg();
+  // Either may be spelled `leay ,s` or `leas ,y`.
+  auto Copy = TII.isCopyInstr(MI);
+  if (!Copy)
+    return CFAReg;
+  Register Dst = Copy->Destination->getReg(), Src = Copy->Source->getReg();
   if (CFAReg == MC6809::SS && Dst == FP && Src == MC6809::SS)
     return FP;
   if (CFAReg == FP && Dst == MC6809::SS && Src == FP)
@@ -163,7 +167,7 @@ bool MC6809StackCFI::runOnMachineFunction(MachineFunction &MF) {
     const MachineBasicBlock *MBB = Work.pop_back_val();
     Register R = In[MBB];
     for (const MachineInstr &MI : *MBB)
-      R = cfaRegisterAfter(MI, R, FP);
+      R = cfaRegisterAfter(MI, R, FP, TII);
     for (const MachineBasicBlock *Succ : MBB->successors())
       if (In.try_emplace(Succ, R).second)
         Work.push_back(Succ);
@@ -190,7 +194,7 @@ bool MC6809StackCFI::runOnMachineFunction(MachineFunction &MF) {
       MachineInstr &MI = *I;
       if (MI.isMetaInstruction())
         continue;
-      Register After = cfaRegisterAfter(MI, CFAReg, FP);
+      Register After = cfaRegisterAfter(MI, CFAReg, FP, TII);
       if (After != CFAReg) {
         // The two registers are equal here, so the offset carries over.
         Note(MBB, I, MCCFIInstruction::createDefCfaRegister(nullptr, MRI.getDwarfRegNum(After, /*isEH=*/true)));

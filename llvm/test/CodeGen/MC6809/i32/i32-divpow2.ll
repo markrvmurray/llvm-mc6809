@@ -110,7 +110,7 @@ define i32 @udiv_i32_4(i32 %x) {
 ; O2:       ; %bb.0:
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -10,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 16,s
 ; O2-NEXT:    ldx 14,s
 ; O2-NEXT:    std 2,s
@@ -193,7 +193,7 @@ define i32 @lshr_i32_2(i32 %x) {
 ; O2:       ; %bb.0:
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -10,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 16,s
 ; O2-NEXT:    ldx 14,s
 ; O2-NEXT:    std 2,s
@@ -244,7 +244,7 @@ define i32 @shl_i32_3(i32 %x) {
 ; O2:       ; %bb.0:
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -10,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 16,s
 ; O2-NEXT:    ldx 14,s
 ; O2-NEXT:    std 2,s

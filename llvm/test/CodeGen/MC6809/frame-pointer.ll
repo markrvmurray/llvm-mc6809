@@ -31,8 +31,8 @@ define void @calls(i16 %n) {
 ; A variable-sized object moves S by a run-time amount: U holds the frame.
 ; CHECK-LABEL: dynamic:
 ; CHECK:       pshs u
-; CHECK:       tfr s,u
-; CHECK:       tfr u,s
+; CHECK:       {{tfr s,u|leau ,s}}
+; CHECK:       {{tfr u,s|leas ,u}}
 ; CHECK:       puls u
 define void @dynamic(i16 %n) {
   %buf = alloca i8, i16 %n
@@ -43,9 +43,9 @@ define void @dynamic(i16 %n) {
 ; Asked for one: kept, even in a function that needs none.
 ; CHECK-LABEL: asked:
 ; CHECK:       pshs u
-; CHECK:       tfr s,u
+; CHECK:       {{tfr s,u|leau ,s}}
 ; CHECK:       lbsr take
-; CHECK:       tfr u,s
+; CHECK:       {{tfr u,s|leas ,u}}
 ; CHECK:       puls u
 define void @asked(i16 %n) "frame-pointer"="all" {
   %buf = alloca [4 x i16]
@@ -86,10 +86,10 @@ define void @unwinds(i16 %n) uwtable {
 ; CHECK-NEXT:  pshs u
 ; CHECK-NEXT:  .cfi_adjust_cfa_offset 2
 ; CHECK-NEXT:  .cfi_rel_offset u, 0
-; CHECK-NEXT:  tfr s,u
+; CHECK-NEXT:  {{tfr s,u|leau ,s}}
 ; CHECK-NEXT:  .cfi_def_cfa_register u
 ; CHECK-NEXT:  leas -2,s
-; CHECK:       tfr u,s
+; CHECK:       {{tfr u,s|leas ,u}}
 ; CHECK-NEXT:  .cfi_def_cfa_register s
 ; CHECK-NEXT:  puls u
 ; CHECK-NEXT:  .cfi_adjust_cfa_offset -2
@@ -106,9 +106,9 @@ define void @framed(i16 %n) "frame-pointer"="all" uwtable {
 ; Asked for one in a function whose body never touches U: still kept.
 ; CHECK-LABEL: asked_bare:
 ; CHECK:       pshs u
-; CHECK:       tfr s,u
+; CHECK:       {{tfr s,u|leau ,s}}
 ; CHECK:       lbsr take
-; CHECK:       tfr u,s
+; CHECK:       {{tfr u,s|leas ,u}}
 ; CHECK:       puls u,pc
 define void @asked_bare() "frame-pointer"="all" {
   call void @take(ptr null, i16 0)

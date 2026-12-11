@@ -75,14 +75,14 @@ define ptr @ra_args(i16 %a, i16 %b, i16 %c) {
 ; when the frame is made, and that is the address.
 ; CHECK-LABEL: fa:
 ; BARE:      pshs u
-; BARE-NEXT: tfr s,u
-; BARE-NEXT: tfr u,x
-; BARE-NEXT: tfr u,s
+; BARE-NEXT: leau ,s
+; BARE-NEXT: leax ,u
+; BARE-NEXT: leas ,u
 ; BARE-NEXT: puls u,pc
 ; OS9:       pshs y
-; OS9-NEXT:  tfr s,y
-; OS9-NEXT:  tfr y,x
-; OS9-NEXT:  tfr y,s
+; OS9-NEXT:  leay ,s
+; OS9-NEXT:  leax ,y
+; OS9-NEXT:  leas ,y
 ; OS9-NEXT:  puls y,pc
 define ptr @fa() {
   %r = call ptr @llvm.frameaddress.p0(i32 0)
@@ -91,14 +91,14 @@ define ptr @fa() {
 
 ; With locals and a call the frame pointer still is where S was.
 ; CHECK-LABEL: fa_frame:
-; BARE:  tfr s,u
+; BARE:  leau ,s
 ; BARE:  lbsr use
-; BARE:  tfr u,x
-; BARE:  tfr u,s
-; OS9:   tfr s,y
+; BARE:  leax ,u
+; BARE:  leas ,u
+; OS9:   leay ,s
 ; OS9:   lbsr use
-; OS9:   tfr y,x
-; OS9:   tfr y,s
+; OS9:   leax ,y
+; OS9:   leas ,y
 define ptr @fa_frame() {
   %x = alloca [8 x i8]
   call void @use(ptr %x)

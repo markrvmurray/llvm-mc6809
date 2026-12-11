@@ -281,11 +281,11 @@ done:
 ; CHECK:         [[NEXT]] = getelementptr i8, ptr [[P]], i16 1
 ;
 ; ASM-LABEL: again:
-; ASM-NOT:     leax
+; ASM-NOT:     leax {{-?1}},x
 ; ASM:         ldb ,x+
-; ASM-NOT:     leax
+; ASM-NOT:     leax {{-?1}},x
 ; ASM:         ldb ,x+
-; ASM-NOT:     leax
+; ASM-NOT:     leax {{-?1}},x
 ; ASM:       .Lfunc_end6:
 define i16 @again(ptr %s) {
 entry:

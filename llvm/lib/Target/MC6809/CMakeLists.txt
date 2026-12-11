@@ -79,6 +79,7 @@ add_llvm_target(MC6809CodeGen
   MC6809StaticStackAlloc.cpp
   MC6809StepAfterAccess.cpp
   MC6809FoldLongBranch.cpp
+  MC6809IndexCopy.cpp
   MC6809StackCFI.cpp
 
   DEPENDS

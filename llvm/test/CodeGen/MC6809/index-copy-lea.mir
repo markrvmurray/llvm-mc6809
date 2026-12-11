@@ -1,0 +1,157 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-index-copy -verify-machineinstrs -o - %s | FileCheck %s
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=mc6809-index-copy -verify-machineinstrs -o - %s | FileCheck %s --check-prefix=H6309
+# RUN: llc -mtriple=mc6809 -run-pass=machine-cp -mcp-use-is-copy-instr -o - %s | FileCheck %s --check-prefix=COPY
+
+# On the 6809 `tfr u,x` is six cycles and `leax ,u` four, in the same two
+# bytes: a copy between two of X, Y, U and S is made with LEA. LEAX and LEAY
+# set Z, so into X or Y only where Z is not read afterwards; LEAU and LEAS
+# set nothing. On the 6309 a transfer is four cycles and stays.
+
+# Z is not read: the copy into X is an LEA, its Z dead.
+# CHECK-LABEL: name: into_x
+# CHECK:      LEAXi_o0 killed $su, implicit-def $ix, implicit-def dead $z
+# CHECK-NOT:  TFRp
+# H6309-LABEL: name: into_x
+# H6309:      $ix = TFRp killed $su
+# H6309-NEXT: RTSr
+---
+name: into_x
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $su
+    $ix = TFRp killed $su
+    RTSr implicit $ix
+...
+
+# The branch reads the Z the compare set: the copy between them stays a
+# transfer.
+# CHECK-LABEL: name: into_y_flags_read
+# CHECK:      CMPDi16 0
+# CHECK-NEXT: $iy = TFRp $ix
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: into_y_flags_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix, $ad
+    CMPDi16 0, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    $iy = TFRp $ix
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    liveins: $ix, $iy
+    RTSr implicit $ix
+  bb.2:
+    liveins: $ix, $iy
+    $ix = TFRp killed $iy
+    RTSr implicit $ix
+...
+
+# Z is wanted by the block that follows.
+# CHECK-LABEL: name: into_x_flags_live_out
+# CHECK:      $ix = TFRp $iy
+---
+name: into_x_flags_live_out
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $iy, $ad
+    CMPDi16 0, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    $ix = TFRp $iy
+  bb.1:
+    successors: %bb.2, %bb.3
+    liveins: $ix, $z
+    Bbc_OnlyZ 7, %bb.3, implicit killed $z
+  bb.2:
+    liveins: $ix
+    RTSr implicit $ix
+  bb.3:
+    liveins: $ix
+    RTSr implicit $ix
+...
+
+# LEAU sets no flags: the copy into U is an LEA with the branch still to come.
+# CHECK-LABEL: name: into_u_flags_read
+# CHECK:      CMPDi16 0
+# CHECK-NEXT: LEAUi_o0 $ix, implicit-def $su
+# CHECK-NEXT: Bbc_OnlyZ
+---
+name: into_u_flags_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ix, $ad
+    CMPDi16 0, implicit $ad, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c
+    $su = TFRp $ix
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+  bb.1:
+    liveins: $ix, $su
+    RTSr implicit $ix
+  bb.2:
+    liveins: $ix, $su
+    $ix = TFRp killed $su
+    RTSr implicit $ix
+...
+
+# To and from S.
+# CHECK-LABEL: name: stack_pointer
+# CHECK:      LEAYi_o0 $ss, implicit-def $iy, implicit-def dead $z
+# CHECK:      LEASi_o0 killed $iy, implicit-def $ss
+---
+name: stack_pointer
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix
+    $iy = TFRp $ss
+    $ss = TFRp killed $iy
+    RTSr implicit $ix
+...
+
+# An accumulator is not a base: these stay transfers.
+# CHECK-LABEL: name: accumulator
+# CHECK:      $ix = TFRp $ad
+# CHECK-NEXT: $ad = TFRp killed $ix
+---
+name: accumulator
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad
+    $ix = TFRp $ad
+    $ad = TFRp killed $ix
+    RTSr implicit $ad
+...
+
+# What asks whether an instruction is a copy is told that such an LEA is one:
+# copy propagation drops this one, whose X no one reads.
+# COPY-LABEL: name: lea_is_a_copy
+# COPY-NOT:   LEAXi_o0
+# COPY:       RTSr
+---
+name: lea_is_a_copy
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $su
+    LEAXi_o0 $su, implicit-def $ix, implicit-def dead $z
+    RTSr
+...
+
+# An LEA into X whose Z is read is not only a copy, and stays.
+# COPY-LABEL: name: lea_for_its_flag
+# COPY:       LEAXi_o0 $su, implicit-def $ix, implicit-def $z
+# COPY-NEXT:  RTSr implicit $z
+---
+name: lea_for_its_flag
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $su
+    LEAXi_o0 $su, implicit-def $ix, implicit-def $z
+    RTSr implicit $z
+...

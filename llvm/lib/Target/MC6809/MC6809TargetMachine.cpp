@@ -106,6 +106,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809DirectPageAllocPass(PR);
   initializeMC6809StaticStackAllocPass(PR);
   initializeMC6809FoldLongBranchPass(PR);
+  initializeMC6809IndexCopyPass(PR);
   initializeMC6809StackCFIPass(PR);
   initializeMC6809FoldAddSub16Pass(PR);
   initializeMC6809FoldLoadIntoConsumerPass(PR);
@@ -504,6 +505,12 @@ void MC6809PassConfig::addPreEmitPass() {
   // this never touches the phantom-carry chain.
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createMachineCopyPropagationPass(/*UseCopyInstr=*/true));
+
+  // With the copies that are left settled, the ones between index registers
+  // are made the quicker way on the 6809. Same size, so anywhere before the
+  // branches are measured.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createMC6809IndexCopyPass());
 
   addPass(&BranchRelaxationPassID);
   // Fold the `b!cc ; lbra` pairs relaxation left into the long conditional

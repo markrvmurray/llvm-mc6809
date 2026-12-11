@@ -16,10 +16,10 @@ define dso_local void @sst(ptr noundef writeonly captures(none) %a, i8 noundef s
 ; MC6809-LABEL: sst:
 ; MC6809:       ; %bb.0: ; %entry
 ; MC6809-NEXT:    pshs u
-; MC6809-NEXT:    tfr s,u
+; MC6809-NEXT:    leau ,s
 ; MC6809-NEXT:    lda 4,u
 ; MC6809-NEXT:    sta b,x
-; MC6809-NEXT:    tfr u,s
+; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,pc
 ;
 ; HD6309-LABEL: sst:
@@ -42,9 +42,9 @@ define dso_local signext i8 @sld(ptr noundef readonly captures(none) %a, i8 noun
 ; MC6809-LABEL: sld:
 ; MC6809:       ; %bb.0: ; %entry
 ; MC6809-NEXT:    pshs u
-; MC6809-NEXT:    tfr s,u
+; MC6809-NEXT:    leau ,s
 ; MC6809-NEXT:    ldb b,x
-; MC6809-NEXT:    tfr u,s
+; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,pc
 ;
 ; HD6309-LABEL: sld:

@@ -1,9 +1,9 @@
 ; RUN: llc -mtriple=mc6809 -O2 -asm-verbose=false -verify-machineinstrs < %s | FileCheck %s
 
 ; A value that is only handed to a register (an argument on its way to a
-; call) is no slower for being kept in the frame: `ldx ,s` loads it straight
-; into the register, a cycle less than `tfr u,x`. Such a copy counts for
-; nothing when the register allocator weighs who gets a register.
+; call) is little slower for being kept in the frame: `ldx ,s` loads it
+; straight into the register, a cycle more than `leax ,u`. Such a copy counts
+; for nothing when the register allocator weighs who gets a register.
 ;
 ; A loop like puts': the stream is passed to each call, and the call goes
 ; through a pointer read from the stream once. One register is left for the

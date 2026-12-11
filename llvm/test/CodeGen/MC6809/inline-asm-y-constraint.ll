@@ -8,9 +8,9 @@
 target triple = "mc6809-unknown-unknown"
 
 ; CHECK-LABEL: roundtrip:
-; CHECK:      tfr x,y
+; CHECK:      leay ,x
 ; CHECK:      leay 1,y
-; CHECK:      tfr y,x
+; CHECK:      leax ,y
 define i16 @roundtrip(i16 %n) {
   %r = call i16 asm sideeffect "leay 1,y", "=y,y"(i16 %n)
   ret i16 %r

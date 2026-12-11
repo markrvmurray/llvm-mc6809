@@ -125,7 +125,7 @@ define i16 @variadic_caller(i16 %a, ...) {
 ; CHECK-LABEL: with_frame:
 ; CHECK:       pshs u
 ; CHECK:       lbsr gv
-; CHECK:       tfr u,x
+; CHECK:       {{tfr u,x|leax ,u}}
 ; CHECK-NEXT:  puls u
 ; CHECK-NEXT:  lbra g1
 define i16 @with_frame(i16 %x) {

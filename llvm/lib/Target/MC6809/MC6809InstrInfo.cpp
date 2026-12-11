@@ -1752,16 +1752,46 @@ static bool emitHD6309RegRegOp(MachineIRBuilder &Builder, MachineInstr &MI, unsi
 // Atomic 16-bit also subsumes the earlier guards for free: it admits only
 // same-width transfers and never DP / CC / PC / spill / imaginary / mixed-size
 // (HD6309 byte-replicate) TFR.
+// A copy between two of X, Y, U and S is a transfer, or on the 6809 the LEA of
+// nothing past the source (MC6809IndexCopy), which into X or Y is a copy only
+// where the Z it sets is not wanted.
 std::optional<DestSourcePair> MC6809InstrInfo::isCopyInstrImpl(const MachineInstr &MI) const {
-  if (MI.getOpcode() != MC6809::TFRp)
-    return std::nullopt;
-  // TFRp operand layout: op0 = DEST ($reg2), op1 = SRC ($reg1).
-  Register Dst = MI.getOperand(0).getReg();
-  Register Src = MI.getOperand(1).getReg();
   auto IsAtomic16 = [](Register R) { return MC6809::INDEX16RegClass.contains(R); };
-  if (!IsAtomic16(Dst) || !IsAtomic16(Src))
+  Register Dst;
+  switch (MI.getOpcode()) {
+  case MC6809::TFRp: {
+    // TFRp operand layout: op0 = DEST ($reg2), op1 = SRC ($reg1).
+    Dst = MI.getOperand(0).getReg();
+    Register Src = MI.getOperand(1).getReg();
+    if (!IsAtomic16(Dst) || !IsAtomic16(Src))
+      return std::nullopt;
+    return DestSourcePair{MI.getOperand(0), MI.getOperand(1)};
+  }
+  case MC6809::LEAXi_o0:
+    Dst = MC6809::IX;
+    break;
+  case MC6809::LEAYi_o0:
+    Dst = MC6809::IY;
+    break;
+  case MC6809::LEAUi_o0:
+    Dst = MC6809::SU;
+    break;
+  case MC6809::LEASi_o0:
+    Dst = MC6809::SS;
+    break;
+  default:
     return std::nullopt;
-  return DestSourcePair{MI.getOperand(0), MI.getOperand(1)};
+  }
+  // The base is the one explicit operand; the register loaded is implied.
+  const MachineOperand &Src = MI.getOperand(0);
+  if (!Src.isReg() || Src.getReg() == Dst || !IsAtomic16(Src.getReg()))
+    return std::nullopt;
+  if ((Dst == MC6809::IX || Dst == MC6809::IY) && !MI.registerDefIsDead(MC6809::Z, &getRegisterInfo()))
+    return std::nullopt;
+  for (const MachineOperand &MO : MI.implicit_operands())
+    if (MO.isReg() && MO.isDef() && MO.getReg() == Dst)
+      return DestSourcePair{MO, Src};
+  return std::nullopt;
 }
 
 void MC6809InstrInfo::copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, const DebugLoc &DL, Register DestReg, Register SrcReg, bool KillSrc, bool RenamableDest, bool RenamableSrc) const {

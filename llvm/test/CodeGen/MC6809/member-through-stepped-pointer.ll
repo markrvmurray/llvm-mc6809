@@ -159,12 +159,12 @@ define ptr @kept(ptr %table, i8 %want) {
 ; CHECK-NEXT:    pshs u
 ; CHECK-NEXT:  .LBB5_1: ; %loop
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
-; CHECK-NEXT:    tfr x,u
+; CHECK-NEXT:    leau ,x
 ; CHECK-NEXT:    leax 5,x
 ; CHECK-NEXT:    cmpb 3,u
 ; CHECK-NEXT:    bne .LBB5_1
 ; CHECK-NEXT:  ; %bb.2: ; %done
-; CHECK-NEXT:    tfr u,x
+; CHECK-NEXT:    leax ,u
 ; CHECK-NEXT:    puls u,pc
 entry:
   br label %loop

@@ -42,12 +42,12 @@ define i16 @cond_skip_join(i16 %x, i16 %a, i16 %b) {
 ; O2-NEXT:    leax ,x
 ; O2-NEXT:    beq .LBB0_2
 ; O2-NEXT:  ; %bb.1: ; %if.end
-; O2-NEXT:    tfr u,x
+; O2-NEXT:    leax ,u
 ; O2-NEXT:    puls u,pc
 ; O2-NEXT:  .LBB0_2: ; %if.then
 ; O2-NEXT:    ldx 4,s
 ; O2-NEXT:    lbsr sink
-; O2-NEXT:    tfr u,x
+; O2-NEXT:    leax ,u
 ; O2-NEXT:    puls u,pc
 entry:
   %t = icmp eq i16 %x, 0

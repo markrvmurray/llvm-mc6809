@@ -16,9 +16,9 @@ declare void @take(ptr, i16)
 ; by an amount known only at run time, is put back from it.
 ; CHECK-LABEL: dynamic:
 ; CHECK:       pshs y
-; CHECK-NEXT:  tfr s,y
+; CHECK-NEXT:  {{tfr s,y|leay ,s}}
 ; CHECK:       lbsr take
-; CHECK:       tfr y,s
+; CHECK:       {{tfr y,s|leas ,y}}
 ; CHECK-NEXT:  puls y
 define void @dynamic(i16 %n) {
   %buf = alloca i8, i16 %n
@@ -29,10 +29,10 @@ define void @dynamic(i16 %n) {
 ; Asked for one: the locals are addressed from Y.
 ; CHECK-LABEL: asked:
 ; CHECK:       pshs y
-; CHECK-NEXT:  tfr s,y
+; CHECK-NEXT:  {{tfr s,y|leay ,s}}
 ; CHECK:       leax 2,y
 ; CHECK:       lbsr take
-; CHECK:       tfr y,s
+; CHECK:       {{tfr y,s|leas ,y}}
 ; CHECK-NEXT:  puls y
 define void @asked(i16 %n) "frame-pointer"="all" {
   %buf = alloca [4 x i16]
@@ -55,10 +55,10 @@ define void @plain(i16 %n) {
 ; A pointer stored through a pointer is `stx ,y` with two index registers.
 ; With one, the pointer stored goes by way of D.
 ; CHECK-LABEL: through_pointer:
-; CHECK:       tfr s,y
+; CHECK:       {{tfr s,y|leay ,s}}
 ; CHECK-NEXT:  ldd 4,y
 ; CHECK-NEXT:  std ,x
-; CHECK-NEXT:  tfr y,s
+; CHECK-NEXT:  {{tfr y,s|leas ,y}}
 ; CHECK-NEXT:  puls y,pc
 define void @through_pointer(ptr %pp, ptr %p) "frame-pointer"="all" {
   store ptr %p, ptr %pp
@@ -68,7 +68,7 @@ define void @through_pointer(ptr %pp, ptr %p) "frame-pointer"="all" {
 ; A pointer compared with one in memory: in D, against the word the
 ; argument on the stack points at.
 ; O2-LABEL: same:
-; O2:       tfr s,y
+; O2:       leay ,s
 ; O2-NEXT:  tfr x,d
 ; O2-NEXT:  cmpd [4,y]
 define i16 @same(ptr %p, ptr %q) "frame-pointer"="all" {
@@ -81,7 +81,7 @@ define i16 @same(ptr %p, ptr %q) "frame-pointer"="all" {
 ; Two pointers that both move: each lives in a direct-page register and
 ; takes its turn in X.
 ; O2-LABEL: copy:
-; O2:       tfr s,y
+; O2:       leay ,s
 ; O2:       ldx <__rs1
 ; O2:       ldd ,x++
 ; O2:       stx <__rs1
@@ -112,12 +112,12 @@ done:
 ; argument has X, so the address called is put in the frame and the call
 ; goes through it.
 ; CHECK-LABEL: indirect:
-; CHECK:       tfr s,y
+; CHECK:       {{tfr s,y|leay ,s}}
 ; CHECK-NEXT:  tfr x,d
 ; CHECK-DAG:   std 2,y
 ; CHECK-DAG:   ldx 6,y
 ; CHECK:       jsr [2,y]
-; CHECK-NEXT:  tfr y,s
+; CHECK-NEXT:  {{tfr y,s|leas ,y}}
 define i16 @indirect(ptr %fn, ptr %arg) "frame-pointer"="all" {
   %r = call i16 %fn(ptr %arg)
   ret i16 %r
@@ -125,7 +125,7 @@ define i16 @indirect(ptr %fn, ptr %arg) "frame-pointer"="all" {
 
 ; With nothing passed in X the address called stays there.
 ; CHECK-LABEL: indirect_no_pointer:
-; CHECK:       tfr s,y
+; CHECK:       {{tfr s,y|leay ,s}}
 ; CHECK:       jsr ,x
 define i16 @indirect_no_pointer(ptr %fn, i8 %arg) "frame-pointer"="all" {
   %r = call i16 %fn(i8 %arg)
@@ -134,7 +134,7 @@ define i16 @indirect_no_pointer(ptr %fn, i8 %arg) "frame-pointer"="all" {
 
 ; Three accesses through one pointer: it stays in X for all of them.
 ; O2-LABEL: twice:
-; O2:       tfr s,y
+; O2:       leay ,s
 ; O2-NEXT:  ldd 2,x
 ; O2-NEXT:  addd ,x
 ; O2-NEXT:  std ,x

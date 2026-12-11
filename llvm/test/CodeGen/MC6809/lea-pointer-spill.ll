@@ -58,7 +58,7 @@ define void @fold_through_y(i16 %v, i16 %w) {
 ; O2-NEXT:    stx ,s
 ; O2-NEXT:    std 2,s
 ; O2-NEXT:    stx 4,s
-; O2-NEXT:    tfr u,x
+; O2-NEXT:    leax ,u
 ; O2-NEXT:    lbsr sink
 ; O2-NEXT:    leas 8,s
 ; O2-NEXT:    puls u,pc

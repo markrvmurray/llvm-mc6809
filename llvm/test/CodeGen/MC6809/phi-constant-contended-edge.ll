@@ -112,9 +112,9 @@ define ptr @kept(ptr %p) {
 ; CHECK-NEXT:    leax ,x
 ; CHECK-NEXT:    beq .LBB3_2
 ; CHECK-NEXT:  ; %bb.1: ; %if.end
-; CHECK-NEXT:    tfr x,u
+; CHECK-NEXT:    leau ,x
 ; CHECK-NEXT:    lbsr g
-; CHECK-NEXT:    tfr u,x
+; CHECK-NEXT:    leax ,u
 ; CHECK-NEXT:    puls u,pc
 ; CHECK-NEXT:  .LBB3_2:
 ; CHECK-NEXT:    puls u,pc

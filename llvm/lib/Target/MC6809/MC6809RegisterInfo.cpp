@@ -533,13 +533,13 @@ float MC6809RegisterInfo::getSpillWeightScaleFactor(Register Reg, const MachineR
 }
 
 // A value handed to a real register (an argument on its way to a call, a
-// result on its way out) is no slower on the 6809 for being kept in the
+// result on its way out) is little slower on the 6809 for being kept in the
 // frame: it is loaded straight into that register, `ldx 4,s` for
-// `tfr u,x`, which is a cycle less. Such a copy is no reason to keep the
-// value in a register across what lies before it. Counted like any other
-// use, it lets a pointer that is only ever passed on outweigh, say, the
-// address a loop calls through, which is then reached through the frame at
-// every call.
+// `leax ,u`, two cycles more where any other use pays for the whole load
+// first. Such a copy is no reason to keep the value in a register across
+// what lies before it. Counted like any other use, it lets a pointer that is
+// only ever passed on outweigh, say, the address a loop calls through, which
+// is then reached through the frame at every call.
 //
 // Only where speed is asked for: the value in the frame is often a byte
 // more at each such use, and the store that puts it there besides. And not

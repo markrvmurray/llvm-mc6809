@@ -462,7 +462,7 @@ define dso_local i32 @div_s_i32(i32 %a, i32 %b) {
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    leas -12,s
-; O1-NEXT:    tfr x,u
+; O1-NEXT:    leau ,x
 ; O1-NEXT:    ldd 18,s
 ; O1-NEXT:    ldx 16,s
 ; O1-NEXT:    stx <__rs0
@@ -490,7 +490,7 @@ define dso_local i32 @div_s_i32(i32 %a, i32 %b) {
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -12,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 18,s
 ; O2-NEXT:    ldx 16,s
 ; O2-NEXT:    stx <__rs0
@@ -518,7 +518,7 @@ define dso_local i32 @div_s_i32(i32 %a, i32 %b) {
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    leas -12,s
-; O3-NEXT:    tfr x,u
+; O3-NEXT:    leau ,x
 ; O3-NEXT:    ldd 18,s
 ; O3-NEXT:    ldx 16,s
 ; O3-NEXT:    stx <__rs0
@@ -579,7 +579,7 @@ define dso_local i32 @div_u_i32(i32 %a, i32 %b) {
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    leas -12,s
-; O1-NEXT:    tfr x,u
+; O1-NEXT:    leau ,x
 ; O1-NEXT:    ldd 18,s
 ; O1-NEXT:    ldx 16,s
 ; O1-NEXT:    stx <__rs0
@@ -607,7 +607,7 @@ define dso_local i32 @div_u_i32(i32 %a, i32 %b) {
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -12,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 18,s
 ; O2-NEXT:    ldx 16,s
 ; O2-NEXT:    stx <__rs0
@@ -635,7 +635,7 @@ define dso_local i32 @div_u_i32(i32 %a, i32 %b) {
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    leas -12,s
-; O3-NEXT:    tfr x,u
+; O3-NEXT:    leau ,x
 ; O3-NEXT:    ldd 18,s
 ; O3-NEXT:    ldx 16,s
 ; O3-NEXT:    stx <__rs0
@@ -696,7 +696,7 @@ define dso_local i32 @mod_s_i32(i32 %a, i32 %b) {
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    leas -12,s
-; O1-NEXT:    tfr x,u
+; O1-NEXT:    leau ,x
 ; O1-NEXT:    ldd 18,s
 ; O1-NEXT:    ldx 16,s
 ; O1-NEXT:    stx <__rs0
@@ -724,7 +724,7 @@ define dso_local i32 @mod_s_i32(i32 %a, i32 %b) {
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -12,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 18,s
 ; O2-NEXT:    ldx 16,s
 ; O2-NEXT:    stx <__rs0
@@ -752,7 +752,7 @@ define dso_local i32 @mod_s_i32(i32 %a, i32 %b) {
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    leas -12,s
-; O3-NEXT:    tfr x,u
+; O3-NEXT:    leau ,x
 ; O3-NEXT:    ldd 18,s
 ; O3-NEXT:    ldx 16,s
 ; O3-NEXT:    stx <__rs0
@@ -813,7 +813,7 @@ define dso_local i32 @mod_u_i32(i32 %a, i32 %b) {
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    leas -12,s
-; O1-NEXT:    tfr x,u
+; O1-NEXT:    leau ,x
 ; O1-NEXT:    ldd 18,s
 ; O1-NEXT:    ldx 16,s
 ; O1-NEXT:    stx <__rs0
@@ -841,7 +841,7 @@ define dso_local i32 @mod_u_i32(i32 %a, i32 %b) {
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -12,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 18,s
 ; O2-NEXT:    ldx 16,s
 ; O2-NEXT:    stx <__rs0
@@ -869,7 +869,7 @@ define dso_local i32 @mod_u_i32(i32 %a, i32 %b) {
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    leas -12,s
-; O3-NEXT:    tfr x,u
+; O3-NEXT:    leau ,x
 ; O3-NEXT:    ldd 18,s
 ; O3-NEXT:    ldx 16,s
 ; O3-NEXT:    stx <__rs0
@@ -948,7 +948,7 @@ define dso_local i64 @div_s_i64(i64 %a, i64 %b) {
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    leas -24,s
-; O1-NEXT:    tfr x,u
+; O1-NEXT:    leau ,x
 ; O1-NEXT:    ldd 34,s
 ; O1-NEXT:    ldx 32,s
 ; O1-NEXT:    stx <__rs0
@@ -994,7 +994,7 @@ define dso_local i64 @div_s_i64(i64 %a, i64 %b) {
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -24,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 34,s
 ; O2-NEXT:    ldx 32,s
 ; O2-NEXT:    stx <__rs0
@@ -1040,7 +1040,7 @@ define dso_local i64 @div_s_i64(i64 %a, i64 %b) {
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    leas -24,s
-; O3-NEXT:    tfr x,u
+; O3-NEXT:    leau ,x
 ; O3-NEXT:    ldd 34,s
 ; O3-NEXT:    ldx 32,s
 ; O3-NEXT:    stx <__rs0
@@ -1137,7 +1137,7 @@ define dso_local i64 @div_u_i64(i64 %a, i64 %b) {
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    leas -24,s
-; O1-NEXT:    tfr x,u
+; O1-NEXT:    leau ,x
 ; O1-NEXT:    ldd 34,s
 ; O1-NEXT:    ldx 32,s
 ; O1-NEXT:    stx <__rs0
@@ -1183,7 +1183,7 @@ define dso_local i64 @div_u_i64(i64 %a, i64 %b) {
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -24,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 34,s
 ; O2-NEXT:    ldx 32,s
 ; O2-NEXT:    stx <__rs0
@@ -1229,7 +1229,7 @@ define dso_local i64 @div_u_i64(i64 %a, i64 %b) {
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    leas -24,s
-; O3-NEXT:    tfr x,u
+; O3-NEXT:    leau ,x
 ; O3-NEXT:    ldd 34,s
 ; O3-NEXT:    ldx 32,s
 ; O3-NEXT:    stx <__rs0
@@ -1326,7 +1326,7 @@ define dso_local i64 @mod_s_i64(i64 %a, i64 %b) {
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    leas -24,s
-; O1-NEXT:    tfr x,u
+; O1-NEXT:    leau ,x
 ; O1-NEXT:    ldd 34,s
 ; O1-NEXT:    ldx 32,s
 ; O1-NEXT:    stx <__rs0
@@ -1372,7 +1372,7 @@ define dso_local i64 @mod_s_i64(i64 %a, i64 %b) {
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -24,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 34,s
 ; O2-NEXT:    ldx 32,s
 ; O2-NEXT:    stx <__rs0
@@ -1418,7 +1418,7 @@ define dso_local i64 @mod_s_i64(i64 %a, i64 %b) {
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    leas -24,s
-; O3-NEXT:    tfr x,u
+; O3-NEXT:    leau ,x
 ; O3-NEXT:    ldd 34,s
 ; O3-NEXT:    ldx 32,s
 ; O3-NEXT:    stx <__rs0
@@ -1515,7 +1515,7 @@ define dso_local i64 @mod_u_i64(i64 %a, i64 %b) {
 ; O1:       ; %bb.0: ; %entry
 ; O1-NEXT:    pshs u
 ; O1-NEXT:    leas -24,s
-; O1-NEXT:    tfr x,u
+; O1-NEXT:    leau ,x
 ; O1-NEXT:    ldd 34,s
 ; O1-NEXT:    ldx 32,s
 ; O1-NEXT:    stx <__rs0
@@ -1561,7 +1561,7 @@ define dso_local i64 @mod_u_i64(i64 %a, i64 %b) {
 ; O2:       ; %bb.0: ; %entry
 ; O2-NEXT:    pshs u
 ; O2-NEXT:    leas -24,s
-; O2-NEXT:    tfr x,u
+; O2-NEXT:    leau ,x
 ; O2-NEXT:    ldd 34,s
 ; O2-NEXT:    ldx 32,s
 ; O2-NEXT:    stx <__rs0
@@ -1607,7 +1607,7 @@ define dso_local i64 @mod_u_i64(i64 %a, i64 %b) {
 ; O3:       ; %bb.0: ; %entry
 ; O3-NEXT:    pshs u
 ; O3-NEXT:    leas -24,s
-; O3-NEXT:    tfr x,u
+; O3-NEXT:    leau ,x
 ; O3-NEXT:    ldd 34,s
 ; O3-NEXT:    ldx 32,s
 ; O3-NEXT:    stx <__rs0

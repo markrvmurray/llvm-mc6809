@@ -24,12 +24,12 @@ declare void @llvm.stackrestore.p0(ptr)
 ; MIR:       LongBranchSubroutine @take
 ;
 ; CHECK-LABEL: block:
-; CHECK:       tfr s,u
+; CHECK:       {{tfr s,u|leau ,s}}
 ; CHECK:       sts [[SLOT:[0-9]+]],u
 ; CHECK:       lbsr take
 ; CHECK:       lds [[SLOT]],u
 ; CHECK:       lbsr take
-; CHECK:       tfr u,s
+; CHECK:       {{tfr u,s|leas ,u}}
 define void @block(i16 %n) {
   %sp = call ptr @llvm.stacksave.p0()
   %buf = alloca i8, i16 %n
@@ -47,13 +47,13 @@ define void @block(i16 %n) {
 ; MIR:       G_BRCOND
 ;
 ; CHECK-LABEL: each:
-; CHECK:       tfr s,u
+; CHECK:       {{tfr s,u|leau ,s}}
 ; CHECK:       .LBB1_1:
 ; CHECK:       sts [[SLOT:[0-9]+]],u
 ; CHECK:       lbsr take
 ; CHECK:       lds [[SLOT]],u
 ; CHECK:       bne .LBB1_1
-; CHECK:       tfr u,s
+; CHECK:       {{tfr u,s|leas ,u}}
 define void @each(i16 %n) {
 entry:
   br label %body
@@ -81,7 +81,7 @@ done:
 ; CHECK-LABEL: where:
 ; CHECK-NOT:   leas
 ; CHECK-NOT:   pshs
-; CHECK:       tfr s,x
+; CHECK:       {{tfr s,x|leax ,s}}
 ; CHECK-NEXT:  rts
 define ptr @where() {
   %sp = call ptr @llvm.stacksave.p0()
