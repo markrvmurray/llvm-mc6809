@@ -255,6 +255,14 @@ tag with no section here is not published.
   for nothing else these are `stx 2,s` and `ldx 2,s`, at every optimisation
   level. picolibc is 158 bytes smaller at `-Os` and 173 at `-Oz`; 1,301 of
   3,586 measured runs are faster and none slower.
+* **OS-9, with a frame pointer: a value that X has in it is stored and
+  compared from X.** Such a function has X as its one index register, and
+  what would live in an index register lives in D or the direct page. An
+  address just formed in X, or a pointer a call returned in it, was moved to
+  D to be stored or compared, `leax 4,y ; tfr x,d ; std ,s`; it is now
+  `leax 4,y ; stx ,s`, and `cmpx #100` for `tfr x,d ; cmpd #100`. picolibc
+  for OS-9 built with `-fno-omit-frame-pointer` is 706 bytes smaller at
+  `-Os`.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

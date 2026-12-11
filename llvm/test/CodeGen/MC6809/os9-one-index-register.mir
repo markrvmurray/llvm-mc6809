@@ -13,6 +13,7 @@
   define void @value_to_accumulator() "frame-pointer"="all" { ret void }
   define void @held() "frame-pointer"="all" { ret void }
   define void @copied_in_and_out() "frame-pointer"="all" { ret void }
+  define void @held_but_x_is_the_base() "frame-pointer"="all" { ret void }
   define void @borrowed() "frame-pointer"="all" { ret void }
   define void @carried_is_wanted() "frame-pointer"="all" { ret void }
   define void @call_through_slot() "frame-pointer"="all" { ret void }
@@ -66,15 +67,15 @@ body: |
     RTSr implicit $ix
 ...
 
-# A pointer that is stepped: loaded into an accumulator register, copied
-# into X for the store that steps it, and copied out again.
+# A pointer that is stepped: loaded into an accumulator register and copied
+# into X for the store that steps it. The stepped pointer is then stored
+# from X, where it is: it is wanted nowhere else, so it is not copied out.
 # CHECK-LABEL: name: copied_in_and_out
 # CHECK:      [[P:%[0-9]+]]:acc16 = Load_i16_Mem %fixed-stack.0, 0
 # CHECK-NEXT: [[V:%[0-9]+]]:acc16 = Load_i16_Imm 7
 # CHECK-NEXT: $ix = COPY [[P]]
 # CHECK-NEXT: $ix = Store_i16_PostInc [[V]], $ix
-# CHECK-NEXT: [[Q:%[0-9]+]]:acc16 = COPY $ix
-# CHECK-NEXT: Store_i16_Mem [[Q]], %fixed-stack.0, 0
+# CHECK-NEXT: Store_iPtr_Mem $ix, %fixed-stack.0, 0
 # CHECK-NEXT: RTSr
 ---
 name: copied_in_and_out
@@ -87,6 +88,29 @@ body: |
     %1:acc16 = Load_i16_Imm 7, implicit-def dead $nz, implicit-def dead $v
     %2:index16 = Store_i16_PostInc %1, %0, implicit-def dead $nz, implicit-def dead $v
     Store_iPtr_Mem %2, %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v
+    RTSr
+...
+
+# The value X has a copy of is stored through another pointer, which needs
+# X itself: the value is stored from the accumulator register it lives in.
+# CHECK-LABEL: name: held_but_x_is_the_base
+# CHECK:      [[P:%[0-9]+]]:acc16 = Load_i16_Mem %fixed-stack.0, 0
+# CHECK-NEXT: $ix = COPY [[P]]
+# CHECK-NEXT: $ix = LEAPtrAdd_Imm $ix, 2
+# CHECK-NEXT: [[Q:%[0-9]+]]:acc16 = COPY $ix
+# CHECK-NEXT: $ix = COPY [[P]]
+# CHECK-NEXT: Store_i16_Mem [[Q]], $ix, 0
+# CHECK-NEXT: RTSr
+---
+name: held_but_x_is_the_base
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 0, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    %0:index16 = Load_iPtr_Mem %fixed-stack.0, 0, implicit-def dead $nz, implicit-def dead $v
+    %1:index16 = LEAPtrAdd_Imm %0, 2, implicit-def dead $z
+    Store_iPtr_Mem %1, %0, 0, implicit-def dead $nz, implicit-def dead $v
     RTSr
 ...
 

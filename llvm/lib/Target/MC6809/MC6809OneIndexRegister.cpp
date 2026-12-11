@@ -96,7 +96,7 @@ private:
   bool isIndexOnly(const TargetRegisterClass *RC) const { return RC && MC6809::INDEX16RegClass.hasSubClassEq(RC); }
   Register reservedSource(Register V, const MachineInstr &User) const;
   bool callThroughSlot(MachineInstr &MI);
-  void accumulatorForm(MachineInstr &MI);
+  void accumulatorForm(MachineInstr &MI, Register Holds);
   void indexOperands(MachineInstr &MI, bool LiveAfter, Register &Holds);
   void rewriteBlock(MachineBasicBlock &MBB);
   void refuse(MachineInstr &MI) const;
@@ -228,6 +228,26 @@ static unsigned accumulatorTwin(unsigned Opc, unsigned &Op) {
   }
 }
 
+// The index-register instructions that read their operand as a value, to
+// store it or to compare it, and never as an address.
+static bool readsValueInIndex(unsigned Opc) {
+  switch (Opc) {
+  case MC6809::Store_iPtr_Mem:
+  case MC6809::Store_iPtr_MemIndirect:
+  case MC6809::Store_iPtr_Sym:
+  case MC6809::Compare_ptr_Imm:
+  case MC6809::Compare_ptr_Mem:
+  case MC6809::Compare_ptr_MemIndirect:
+  case MC6809::Compare_ptr_Sym:
+  case MC6809::CompareBranch_ptr_Imm:
+  case MC6809::CompareBranch_ptr_Mem:
+  case MC6809::CompareBranch_ptr_Sym:
+    return true;
+  default:
+    return false;
+  }
+}
+
 // If V is nothing but a reserved register's value -- its one definition a
 // copy of S, say -- and that register still holds it where User reads V,
 // the register.
@@ -285,12 +305,28 @@ bool MC6809OneIndexRegister::callThroughSlot(MachineInstr &MI) {
 
 // Take the accumulator form, for as long as there is one, of an instruction
 // whose operand now lives in an accumulator register.
-void MC6809OneIndexRegister::accumulatorForm(MachineInstr &MI) {
+//
+// Not where the operand is a value to be stored or compared that X has a
+// copy of, and the instruction wants X for nothing else: `stx 2,s` and
+// `cmpx #5` read it where it is, and an address just formed in X need not
+// go through D to be stored.
+void MC6809OneIndexRegister::accumulatorForm(MachineInstr &MI, Register Holds) {
   unsigned Op;
   while (unsigned Twin = accumulatorTwin(MI.getOpcode(), Op)) {
     const MachineOperand &MO = MI.getOperand(Op);
     if (!MO.isReg() || !MO.getReg().isVirtual() || MO.getSubReg() || MRI->getRegClass(MO.getReg()) != &MC6809::ACC16RegClass || reservedSource(MO.getReg(), MI))
       return;
+    if (MO.getReg() == Holds && readsValueInIndex(MI.getOpcode()) && (!MI.isTerminator() || MI.getIterator() == MI.getParent()->getFirstTerminator()) && !MI.readsRegister(MC6809::IX, TRI) && !MI.modifiesRegister(MC6809::IX, TRI)) {
+      bool OnlyThat = true;
+      for (unsigned I = 0, E = MI.getNumOperands(); I != E && OnlyThat; ++I) {
+        const MachineOperand &Other = MI.getOperand(I);
+        if (!Other.isReg() || !Other.getReg().isVirtual() || Other.getReg() == Holds)
+          continue;
+        OnlyThat = !isIndexOnly(MI.getRegClassConstraint(I, TII, TRI)) || (Other.isUse() && !Other.getSubReg() && reservedSource(Other.getReg(), MI));
+      }
+      if (OnlyThat)
+        return;
+    }
     MI.setDesc(TII->get(Twin));
     ++NumForms;
   }
@@ -449,7 +485,7 @@ void MC6809OneIndexRegister::rewriteBlock(MachineBasicBlock &MBB) {
       Holds = Register();
       continue;
     }
-    accumulatorForm(MI);
+    accumulatorForm(MI, Holds);
     indexOperands(MI, LiveAfter.count(&MI), Holds);
   }
 }
