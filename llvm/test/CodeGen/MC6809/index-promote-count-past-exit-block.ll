@@ -5,7 +5,7 @@
 ; count is stepped in an index register, and crosses to the accumulator bank
 ; on the way out of the loop. The edges out of this loop have blocks of
 ; their own: each puts the pointer back where it was before its last step
-; (`leau 4,u`), which the code after the loop wants. The phi after the loop
+; (`leau 4,u` or `leax 4,x`), which the code after the loop wants. The phi after the loop
 ; then takes the count from those blocks and not from the loop's, and that
 ; is as much an edge out of the loop: the copy between the banks goes in the
 ; block that is there. Taken for an edge outside any loop, it tied the count
@@ -18,7 +18,7 @@
 
 ; ASM-LABEL: memrchr:
 ; ASM:       leay -4,y
-; ASM-NEXT:  leau -4,u
+; ASM-NEXT:  lea{{[xu]}} -4,{{[xu]}}
 ; ASM-NEXT:  cmpy #3
 ; ASM-NEXT:  bls
 

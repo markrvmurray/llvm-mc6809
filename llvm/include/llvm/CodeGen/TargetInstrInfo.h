@@ -711,6 +711,14 @@ public:
   /// is in none is still split.
   virtual bool splitCriticalEdgesInsideLoops() const { return true; }
 
+  /// \returns true if PHI elimination should split an edge that leaves a
+  /// loop when the phi's copy on it is between two register classes with no
+  /// register in common. Such a copy is a kill, which PHI elimination
+  /// otherwise leaves in the loop for the coalescer to remove; across
+  /// classes the coalescer cannot, and it runs on every pass of the loop
+  /// rather than once on the way out. False, the default.
+  virtual bool splitLoopExitsForCrossClassCopies() const { return false; }
+
   virtual bool isBranchOffsetInRange(unsigned BranchOpc,
                                      int64_t BrOffset) const {
     llvm_unreachable("target did not implement");

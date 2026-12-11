@@ -150,6 +150,8 @@ public:
 
   unsigned getBranchDistanceCost(int64_t Distance) const override;
   bool splitCriticalEdgesInsideLoops() const override { return false; }
+  // A value returned in X from a loop that keeps it in D.
+  bool splitLoopExitsForCrossClassCopies() const override { return true; }
 
   void copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, const DebugLoc &DL, Register DestReg, Register SrcReg, bool KillSrc, bool RenamableDest = false, bool RenamableSrc = false) const override;
 

@@ -700,7 +700,19 @@ bool PHIEliminationImpl::SplitPHIEdges(MachineFunction &MF,
       //
       // If the copy would be a kill, there is no need to split the edge.
       bool ShouldSplit = isLiveOutPastPHIs(Reg, PreMBB);
-      if (!ShouldSplit && !NoPhiElimLiveOutEarlyExit)
+      // Unless, where the target asks, the copy leaves a loop and is between
+      // classes with no register in common: the coalescer cannot remove it.
+      bool CrossClassExit = false;
+      if (!ShouldSplit && PreLoop && CurLoop != PreLoop &&
+          MF.getSubtarget().getInstrInfo()->splitLoopExitsForCrossClassCopies()) {
+        const TargetRegisterClass *DefRC =
+            MRI->getRegClassOrNull(BBI->getOperand(0).getReg());
+        const TargetRegisterClass *SrcRC = MRI->getRegClassOrNull(Reg);
+        const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
+        CrossClassExit =
+            DefRC && SrcRC && !TRI->getCommonSubClass(DefRC, SrcRC);
+      }
+      if (!ShouldSplit && !NoPhiElimLiveOutEarlyExit && !CrossClassExit)
         continue;
       if (ShouldSplit) {
         LLVM_DEBUG(dbgs() << printReg(Reg) << " live-out before critical edge "
