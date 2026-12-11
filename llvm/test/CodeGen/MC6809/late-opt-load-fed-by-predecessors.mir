@@ -3,15 +3,16 @@
 # A value kept in a direct-page register across the ways into a block, and
 # read there once, into another register than the ones that stored it: a
 # function's result, set on each way to its return. Each predecessor
-# transfers the value where it stored it, and the load goes.
+# transfers the value where it stored it, and the load goes. (The values
+# are worked out in D: one only loaded there would be loaded into X.)
 
 # CHECK-LABEL: name: fed
 # CHECK:      bb.1:
-# CHECK:        LDDi_o5 4, $iy
+# CHECK:        ADDDi16 1
 # CHECK-NEXT:   $ix = TFRp $ad
 # CHECK-NOT:    STDd
 # CHECK:      bb.2:
-# CHECK:        LDDi_o5 6, $iy
+# CHECK:        ADDDi16 1
 # CHECK-NEXT:   $ix = TFRp $ad
 # CHECK-NOT:    STDd
 # CHECK:      bb.3:
@@ -32,6 +33,7 @@ body: |
     successors: %bb.3
     liveins: $iy
     LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    ADDDi16 1, implicit-def $ad, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit $ad
     STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
     BRAb %bb.3
 
@@ -39,6 +41,7 @@ body: |
     successors: %bb.3
     liveins: $iy
     LDDi_o5 6, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    ADDDi16 1, implicit-def $ad, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit $ad
     STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
 
   bb.3:
@@ -79,6 +82,7 @@ body: |
     successors: %bb.3
     liveins: $iy
     LDDi_o5 6, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    ADDDi16 1, implicit-def $ad, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit $ad
     STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
 
   bb.3:
@@ -109,6 +113,7 @@ body: |
     successors: %bb.3
     liveins: $iy
     LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    ADDDi16 1, implicit-def $ad, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit $ad
     STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
     BRAb %bb.3
 
@@ -116,6 +121,7 @@ body: |
     successors: %bb.3
     liveins: $iy
     LDDi_o5 6, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    ADDDi16 1, implicit-def $ad, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit $ad
     STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
 
   bb.3:
@@ -153,6 +159,7 @@ body: |
     successors: %bb.3
     liveins: $iy
     LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    ADDDi16 1, implicit-def $ad, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit $ad
     STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
     LDDi_o5 8, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
     STDi_o5 10, $iy, implicit killed $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z
@@ -162,6 +169,7 @@ body: |
     successors: %bb.3
     liveins: $iy
     LDDi_o5 6, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    ADDDi16 1, implicit-def $ad, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit $ad
     STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
 
   bb.3:
@@ -190,6 +198,7 @@ body: |
     successors: %bb.3
     liveins: $iy
     LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    ADDDi16 1, implicit-def $ad, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit $ad
     STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
     BRAb %bb.3
 
@@ -197,6 +206,7 @@ body: |
     successors: %bb.3
     liveins: $iy
     LDDi_o5 6, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    ADDDi16 1, implicit-def $ad, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def dead $c, implicit-def $aa, implicit-def $ab, implicit-def $ad, implicit $ad
     STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
 
   bb.3:

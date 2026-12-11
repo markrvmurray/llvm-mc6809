@@ -301,6 +301,12 @@ tag with no section here is not published.
   the return. Each way in now transfers it (`tfr d,x`), and the stores and
   the load go. A transfer between two registers that hold the same number
   is dropped.
+* **A word loaded into D only to be moved to X is loaded into X at the end
+  of a block too.** `ldd 4,y ; tfr d,x` is `ldx 4,y`, and `ldd #7 ; tfr d,x`
+  is `ldx #7`, when D is wanted for nothing else. At the end of a block
+  that goes on, D counted as wanted; the blocks it goes on to now say
+  whether it is. The same for a word fetched through D into a direct-page
+  register and read next by an index register.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

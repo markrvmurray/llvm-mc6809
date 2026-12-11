@@ -2345,7 +2345,7 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB, ArrayRef
         MachineInstr &Fetch = *prev_nodbg(MachineBasicBlock::iterator(Store), MBB.begin());
         unsigned FetchOpc = sameLoadOf(Fetch.getOpcode(), LoadReg);
         unsigned StoreOpc = sameAccessOf(Store.getOpcode(), LoadReg, /*IsStore=*/true);
-        bool Ok = FetchOpc && StoreOpc && accumulatorDeadAfter(MBB, MachineBasicBlock::const_iterator(MI), TRI, /*TrustLiveOuts=*/false);
+        bool Ok = FetchOpc && StoreOpc && accumulatorDeadAfter(MBB, MachineBasicBlock::const_iterator(MI), TRI, /*TrustLiveOuts=*/true);
         bool FlagsKept = true;
         if (Ok)
           for (const MachineInstr &I : instructionsWithoutDebug(std::next(MachineBasicBlock::iterator(Store)), MachineBasicBlock::iterator(MI))) {
@@ -3563,12 +3563,15 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
   ReversePostOrderTraversal<MachineFunction *> RPOT(&MF);
   // What each block's closing branch says on one of its edges.
   DenseMap<const MachineBasicBlock *, std::pair<const MachineBasicBlock *, ConstantLoad>> EdgeFacts;
-  for (const MachineBasicBlock &MBB : MF) {
+  auto NoteEdgeFact = [&](const MachineBasicBlock &MBB) {
     const MachineBasicBlock *ZeroSucc = nullptr;
     ConstantLoad Fact;
+    EdgeFacts.erase(&MBB);
     if (branchEqualityFact(MBB, TRI, ZeroSucc, Fact))
       EdgeFacts[&MBB] = {ZeroSucc, Fact};
-  }
+  };
+  for (const MachineBasicBlock &MBB : MF)
+    NoteEdgeFact(MBB);
   auto InOf = [&](const MachineBasicBlock &MBB) {
     KnownConstants In;
     // Nothing is known where control arrives from outside.
@@ -3705,7 +3708,7 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
             }
             auto Prev = prev_nodbg(At, MBB->begin());
             auto PL = constantLoadOf(*Prev);
-            if (Opc && PL && Prev->getOpcode() == MC6809::LDDi16 && accumulatorDeadAfter(*MBB, At, TRI)) {
+            if (Opc && PL && Prev->getOpcode() == MC6809::LDDi16 && accumulatorDeadAfter(*MBB, At, TRI, /*TrustLiveOuts=*/true)) {
               BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(Opc)).addImm(PL->Value & 0xffff);
               stepKnownConstants(MI, K, TRI);
               K.Val[KA].reset();
@@ -3722,7 +3725,7 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
             if (Opc && Prev->getOpcode() == MC6809::TFRp && Prev->getOperand(0).getReg() == MC6809::AD) {
               const MachineOperand &From = Prev->getOperand(1);
               const Register Src = From.getReg();
-              if ((Src == MC6809::AW || MC6809::INDEX16RegClass.contains(Src)) && Src != MI.getOperand(0).getReg() && accumulatorDeadAfter(*MBB, At, TRI)) {
+              if ((Src == MC6809::AW || MC6809::INDEX16RegClass.contains(Src)) && Src != MI.getOperand(0).getReg() && accumulatorDeadAfter(*MBB, At, TRI, /*TrustLiveOuts=*/true)) {
                 MI.getOperand(1).setReg(Src);
                 MI.getOperand(1).setIsKill(From.isKill());
                 Prev->eraseFromParent();
@@ -3772,7 +3775,7 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
               IsStore = true;
             }
             unsigned Opc = Access && (Index == MC6809::IX || Index == MC6809::IY || Index == MC6809::SU) ? sameAccessOf(Access->getOpcode(), Index, IsStore) : 0;
-            if (Opc && accumulatorDeadAfter(*MBB, At, TRI)) {
+            if (Opc && accumulatorDeadAfter(*MBB, At, TRI, /*TrustLiveOuts=*/true)) {
               MachineInstr *Direct = buildSameAccess(*MBB, MI, *Access, Opc, TII, TRI);
               // D is as it was before the pair, which is not recorded.
               K.Val[KA].reset();
@@ -3817,6 +3820,14 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
         }
         stepKnownConstants(MI, K, TRI);
       }
+      // What the block ends with now, for the blocks still to come. A fold
+      // that took a value's way through D out of the end of the block, on
+      // the successors' word that they do not read D, has left D without
+      // the value, and the closing branch may no longer speak of D either.
+      // (A block already done that went by D's value at the end of this
+      // one made D live into itself, and that is what stops such a fold.)
+      Out[MBB] = K;
+      NoteEdgeFact(*MBB);
     }
   }
   return Changed;

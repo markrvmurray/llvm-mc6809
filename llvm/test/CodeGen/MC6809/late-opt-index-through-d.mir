@@ -37,6 +37,50 @@ body: |
     RTSr implicit $ix
 ...
 
+# At the end of a block that goes on, the blocks it goes on to say whether
+# D is wanted: here it is not.
+# CHECK-LABEL: name: load_before_next_block
+# CHECK:      bb.0:
+# CHECK:        LDXi_o8 100, $iy
+# CHECK-NOT:    TFRp
+# CHECK:      bb.1:
+---
+name: load_before_next_block
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $iy
+    LDDi_o8 100, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp killed $ad
+
+  bb.1:
+    liveins: $ix
+    RTSr implicit $ix
+...
+
+# And here it is: the next block reads D.
+# CHECK-LABEL: name: load_before_next_block_that_reads_d
+# CHECK:      bb.0:
+# CHECK:        LDDi_o8 100, $iy
+# CHECK-NEXT:   $ix = TFRp $ad
+# CHECK:      bb.1:
+---
+name: load_before_next_block_that_reads_d
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $iy
+    LDDi_o8 100, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp $ad
+
+  bb.1:
+    liveins: $ix, $ad
+    STDi_o0 $ix, implicit killed $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z
+    RTSr implicit $ix
+...
+
 # A store into a register kept in the direct page still says that it
 # defines that register.
 # CHECK-LABEL: name: store_direct_page

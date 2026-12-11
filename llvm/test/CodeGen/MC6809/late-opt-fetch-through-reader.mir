@@ -132,3 +132,54 @@ body: |
     LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
     RTSr implicit $ix
 ...
+
+# At the end of a block that goes on, the blocks it goes on to say whether
+# D is wanted. Here it is not.
+# CHECK-LABEL: name: fetched_before_next_block
+# CHECK:      bb.0:
+# CHECK-NOT:    LDDi_o5
+# CHECK:        LDXi_o5 4, $iy
+# CHECK-NEXT:   STXd undef $rs0, {{.*}}implicit-def $rs0
+# CHECK-NOT:    LDXd
+# CHECK:      bb.1:
+---
+name: fetched_before_next_block
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $iy
+    LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+  bb.1:
+    liveins: $rs0, $ix, $iy
+    STXi_o5 6, $iy, implicit killed $ix, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z
+    JSRe 4096, implicit-def $ad, implicit-def $aa, implicit-def $ab, implicit-def $ix
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# And here it is: the next block reads D.
+# CHECK-LABEL: name: fetched_before_next_block_that_reads_d
+# CHECK:      bb.0:
+# CHECK:        LDDi_o5 4, $iy
+# CHECK-NEXT:   STDd undef $rs0
+# CHECK:      bb.1:
+---
+name: fetched_before_next_block_that_reads_d
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $iy
+    LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit $ad, implicit-def $rs0
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+  bb.1:
+    liveins: $rs0, $ix, $iy, $ad
+    STDi_o5 6, $iy, implicit killed $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z
+    JSRe 4096, implicit-def $ad, implicit-def $aa, implicit-def $ab, implicit-def $ix
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    RTSr implicit $ix
+...
