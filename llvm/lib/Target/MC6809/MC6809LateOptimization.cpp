@@ -70,6 +70,7 @@ STATISTIC(NumDirectPageLoadsOfConstants, "Loads from a direct-page register of k
 STATISTIC(NumConstantStoresElided, "Direct-page clears, stores and loads of a constant already in place removed");
 STATISTIC(NumConstantTransfersFolded, "ldd #k; tfr d,r folded to a load of r");
 STATISTIC(NumTransfersThroughDFolded, "Number of transfers through D made direct");
+STATISTIC(NumFetchesThroughReader, "Words fetched into a direct-page register through the register that reads them next");
 STATISTIC(NumConstantLoadsNarrowed, "16-bit constant loads narrowed to the byte that differs");
 
 using namespace llvm;
@@ -2171,6 +2172,25 @@ static void stepHeldSlots(MC6809ValueTracker &T, MachineInstr &MI) {
 
 static void extendKnownRegLiveness(MachineInstr &MI, unsigned I, const TargetRegisterInfo &TRI);
 static bool extendHolderLiveness(MachineInstr &MI, Register Holder, const TargetRegisterInfo &TRI);
+static unsigned sameAccessOf(unsigned Opc, Register To, bool IsStore);
+static unsigned sameLoadOf(unsigned Opc, Register To);
+static bool accumulatorDeadAfter(const MachineBasicBlock &MBB, MachineBasicBlock::const_iterator From, const TargetRegisterInfo &TRI, bool TrustLiveOuts);
+
+// Access, a load or store of D, made again ahead of Before as Opc, the same
+// access of an index register: its operands, and what it says besides its
+// own D and flags, which is that a store into the direct page defines the
+// register kept there.
+static MachineInstr *buildSameAccess(MachineBasicBlock &MBB, MachineBasicBlock::iterator Before, const MachineInstr &Access, unsigned Opc, const TargetInstrInfo &TII, const TargetRegisterInfo &TRI) {
+  MachineInstrBuilder Direct = BuildMI(MBB, Before, Access.getDebugLoc(), TII.get(Opc));
+  for (const MachineOperand &MO : Access.explicit_operands())
+    Direct.add(MO);
+  for (const MachineOperand &MO : Access.implicit_operands())
+    if (MO.isReg() && !TRI.regsOverlap(MO.getReg(), MC6809::AD) && !TRI.regsOverlap(MO.getReg(), MC6809::CC))
+      Direct.add(MO);
+  Direct.cloneMemRefs(Access);
+  Direct->setFlags(Access.getFlags());
+  return Direct;
+}
 
 // Drop a direct-page load whose value register still provably holds the same
 // slot's contents, from an earlier identical load or from the store that
@@ -2308,6 +2328,45 @@ bool MC6809LateOptimization::elideRedundantLoad(MachineBasicBlock &MBB, ArrayRef
         T.clearHolder(LoadReg);
         T.clearBase(LoadReg);
         continue;
+      }
+      // The slot's value is in D, which fetched it from memory for the
+      // store and is wanted for nothing else, and the slot is read again
+      // later, so that the store stays:
+      //     ldd 4,y ; std <__rs0 ; ldx <__rs0   ->   ldx 4,y ; stx <__rs0
+      // The word is fetched through the register that wants it. Nothing
+      // from the fetch to here may read or write either register (the fetch
+      // itself may address through the index register). Each of the three
+      // sets N and Z from the word and clears V, and so does each of the
+      // two.
+      if (M && M->Reg == MC6809::AD && M->Est && (LoadReg == MC6809::IX || LoadReg == MC6809::IY || LoadReg == MC6809::SU) && M->Est->getIterator() != MBB.begin()) {
+        MachineInstr &Store = *M->Est;
+        MachineInstr &Fetch = *prev_nodbg(MachineBasicBlock::iterator(Store), MBB.begin());
+        unsigned FetchOpc = sameLoadOf(Fetch.getOpcode(), LoadReg);
+        unsigned StoreOpc = sameAccessOf(Store.getOpcode(), LoadReg, /*IsStore=*/true);
+        bool Ok = FetchOpc && StoreOpc && accumulatorDeadAfter(MBB, MachineBasicBlock::const_iterator(MI), TRI, /*TrustLiveOuts=*/false);
+        bool FlagsKept = true;
+        if (Ok)
+          for (const MachineInstr &I : instructionsWithoutDebug(std::next(MachineBasicBlock::iterator(Store)), MachineBasicBlock::iterator(MI))) {
+            for (Register R : {Register(MC6809::AD), LoadReg})
+              Ok &= !I.readsRegister(R, &TRI) && !I.modifiesRegister(R, &TRI);
+            // `abx` names neither register it uses.
+            Ok &= I.getOpcode() != MC6809::ABXx;
+            FlagsKept &= !ModifiesFlags(I) && !I.modifiesRegister(MC6809::NZ, &TRI);
+          }
+        if (Ok && (FlagsKept || FlagsDeadAfter(MI))) {
+          buildSameAccess(MBB, Fetch.getIterator(), Fetch, FetchOpc, TII, TRI);
+          MachineInstr *Kept = buildSameAccess(MBB, Store.getIterator(), Store, StoreOpc, TII, TRI);
+          Fetch.eraseFromParent();
+          Store.eraseFromParent();
+          MI.eraseFromParent();
+          T.clearHolder(MC6809::AD);
+          T.clearHolder(LoadReg);
+          T.clearBase(LoadReg);
+          T.set(K, LoadReg, *Kept);
+          ++NumFetchesThroughReader;
+          Changed = true;
+          continue;
+        }
       }
       // One byte of a slot whose whole value a register holds, loaded into
       // that register's own byte of it:
@@ -3364,6 +3423,23 @@ static unsigned sameAccessOf(unsigned Opc, Register To, bool IsStore) {
   return Wide ? MC6809InstrInfo::getIdxSibling(Wide, *MC6809InstrInfo::getIdxForm(Opc)) : 0;
 }
 
+// The load of index register To that fetches what Opc, a load of D, does:
+// a number, or what sameAccessOf knows.
+static unsigned sameLoadOf(unsigned Opc, Register To) {
+  if (Opc != MC6809::LDDi16)
+    return sameAccessOf(Opc, To, /*IsStore=*/false);
+  switch (To.id()) {
+  case MC6809::IX:
+    return MC6809::LDXi16;
+  case MC6809::IY:
+    return MC6809::LDYi16;
+  case MC6809::SU:
+    return MC6809::LDUi16;
+  default:
+    return 0;
+  }
+}
+
 // Neither byte of D is read after From before it is written again, or
 // before the function returns. Reads are taken from the operands, which
 // name every register read; writes from knownRegsWritten, which does not
@@ -3602,16 +3678,7 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
             }
             unsigned Opc = Access && (Index == MC6809::IX || Index == MC6809::IY || Index == MC6809::SU) ? sameAccessOf(Access->getOpcode(), Index, IsStore) : 0;
             if (Opc && accumulatorDeadAfter(*MBB, At, TRI)) {
-              MachineInstrBuilder Direct = BuildMI(*MBB, MI, Access->getDebugLoc(), TII.get(Opc));
-              for (const MachineOperand &MO : Access->explicit_operands())
-                Direct.add(MO);
-              // What the access says besides its own D and flags: that a
-              // store into the direct page defines the register kept there.
-              for (const MachineOperand &MO : Access->implicit_operands())
-                if (MO.isReg() && !TRI.regsOverlap(MO.getReg(), MC6809::AD) && !TRI.regsOverlap(MO.getReg(), MC6809::CC))
-                  Direct.add(MO);
-              Direct.cloneMemRefs(*Access);
-              Direct->setFlags(Access->getFlags());
+              MachineInstr *Direct = buildSameAccess(*MBB, MI, *Access, Opc, TII, TRI);
               // D is as it was before the pair, which is not recorded.
               K.Val[KA].reset();
               K.Val[KB].reset();

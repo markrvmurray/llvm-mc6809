@@ -1,0 +1,134 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# A word fetched from memory into a direct-page register goes there through
+# a machine register. When D fetched it and the next thing to read it wants
+# it in an index register, with D wanted for nothing else, the index
+# register fetches it: the load back from the direct page goes.
+
+# CHECK-LABEL: name: fetched
+# CHECK:      bb.0:
+# CHECK-NOT:    LDDi_o5
+# CHECK:        LDXi_o5 4, $iy
+# CHECK-NEXT:   STXd undef $rs0, {{.*}}implicit-def $rs0
+# CHECK-NEXT:   LDDi_o0 killed $ix
+# CHECK:      bb.1:
+# CHECK:        LDXd $rs0
+---
+name: fetched
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $iy
+    LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    LDDi_o0 killed $ix, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    JSRe 4096, implicit killed $ad, implicit-def $ad, implicit-def $aa, implicit-def $ab, implicit-def $ix
+  bb.1:
+    liveins: $rs0
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# A number, and the index register it is fetched through is also what the
+# fetch addressed through.
+# CHECK-LABEL: name: number_and_own_base
+# CHECK:      bb.0:
+# CHECK:        LDXi16 100
+# CHECK-NEXT:   STXd undef $rs0
+# CHECK-NEXT:   LDXi_o5 2, killed $ix
+# CHECK-NEXT:   STXd undef $rs1
+# CHECK-NEXT:   LDDi_o0 killed $ix
+---
+name: number_and_own_base
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    LDDi16 100, implicit-def $ad, implicit-def $aa, implicit-def $ab, implicit-def $aq, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    LDDi_o5 2, killed $ix, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs1, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs1
+    LDXd $rs1, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    LDDi_o0 killed $ix, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    JSRe 4096, implicit killed $ad, implicit-def $ad, implicit-def $aa, implicit-def $ab, implicit-def $ix
+  bb.1:
+    liveins: $rs0, $rs1
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    LDDd $rs1, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    RTSr implicit $ix, implicit $ad
+...
+
+# D is read after the index register has the word: both want it.
+# CHECK-LABEL: name: d_read_after
+# CHECK:        LDDi_o5 4, $iy
+# CHECK-NEXT:   STDd undef $rs0
+# CHECK-NEXT:   LDXd $rs0
+---
+name: d_read_after
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $iy
+    LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit $ad, implicit-def $rs0
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    STDi_o0 killed $ix, implicit killed $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z
+    JSRe 4096, implicit-def $ad, implicit-def $aa, implicit-def $ab, implicit-def $ix
+  bb.1:
+    liveins: $rs0
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# The index register is still read between the store and the load: it is
+# not free to make the fetch.
+# CHECK-LABEL: name: index_read_between
+# CHECK:        LDDi_o5 4, $iy
+# CHECK-NEXT:   STDd undef $rs0
+# CHECK-NEXT:   STXi_o5 6, $iy
+# CHECK-NEXT:   LDXd $rs0
+---
+name: index_read_between
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $ix, $iy
+    LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+    STXi_o5 6, $iy, implicit killed $ix, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    LDDi_o0 killed $ix, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    JSRe 4096, implicit killed $ad, implicit-def $ad, implicit-def $aa, implicit-def $ab, implicit-def $ix
+  bb.1:
+    liveins: $rs0
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# A load that steps its base is not one another register can make.
+# CHECK-LABEL: name: stepping_fetch
+# CHECK:        LDDi_Inc2
+# CHECK-NEXT:   STDd undef $rs0
+# CHECK-NEXT:   LDXd $rs0
+---
+name: stepping_fetch
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $iy
+    LDDi_Inc2 $iy, implicit-def $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    LDDi_o0 killed $ix, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    JSRe 4096, implicit killed $ad, implicit-def $ad, implicit-def $aa, implicit-def $ab, implicit-def $ix
+  bb.1:
+    liveins: $rs0, $iy
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    RTSr implicit $ix
+...

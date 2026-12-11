@@ -277,6 +277,15 @@ tag with no section here is not published.
   `-fno-omit-frame-pointer` is 10,384 bytes smaller at `-Os`: 5.4% larger
   than without the option, where it was 16.3% before this and the two
   changes above. Code without a frame pointer does not change.
+* **A word on its way to a direct-page register is fetched by the register
+  that reads it next.** A value kept in the direct page gets there through a
+  machine register. When that was D and the next thing wanted the value in
+  an index register, it was loaded back: `ldd 4,y ; std <r ; ldx <r`. With D
+  wanted for nothing else the index register makes the fetch, `ldx 4,y ;
+  stx <r`. It is mostly a function with a frame pointer on OS-9 that does
+  this, where every pointer lives in D or the direct page: picolibc for OS-9
+  built with `-fno-omit-frame-pointer` is 326 bytes smaller at `-Os`.
+  Elsewhere it is 8 bytes at `-O2` and 7 at `-Og`.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled
