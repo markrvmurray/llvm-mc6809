@@ -1,0 +1,127 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-expand-pseudos -verify-machineinstrs %s -o - | FileCheck %s
+
+# A constant byte loaded into a direct-page imaginary register goes through A
+# or B, which is pushed and pulled round the load if its value is wanted
+# afterwards (7 bytes, 18 cycles). Zero needs no register: one clear of the
+# direct-page byte (2 bytes, 6 cycles), busy accumulator or not. With the
+# accumulator busy, 1 is a clear and an increment and -1 a clear and a
+# decrement (4 bytes, 12 cycles). A clear clears C, which the load leaves
+# alone, so none of this where C is read afterwards.
+
+---
+# B busy: one clear.
+name:            zero_busy
+tracksRegLiveness: true
+noPhis:          true
+isSSA:           false
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $ad
+    ; CHECK-LABEL: name: zero_busy
+    ; CHECK:      CLRd undef $rc2,
+    ; CHECK-NEXT: RTSr
+    $rc2 = Load_i8_Imm 0, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad, implicit $rc2
+...
+---
+# B free: still one clear, a byte shorter than clrb;stb.
+name:            zero_free
+tracksRegLiveness: true
+noPhis:          true
+isSSA:           false
+noVRegs:         true
+body:             |
+  bb.0:
+    ; CHECK-LABEL: name: zero_free
+    ; CHECK:      CLRd undef $rc2,
+    ; CHECK-NEXT: RTSr
+    $rc2 = Load_i8_Imm 0, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $rc2
+...
+---
+# B busy: 1 is a clear and an increment.
+name:            one_busy
+tracksRegLiveness: true
+noPhis:          true
+isSSA:           false
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $ad
+    ; CHECK-LABEL: name: one_busy
+    ; CHECK:      CLRd undef $rc2,
+    ; CHECK-NEXT: INCd $rc2,
+    ; CHECK-NEXT: RTSr
+    $rc2 = Load_i8_Imm 1, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad, implicit $rc2
+...
+---
+# B busy: -1 is a clear and a decrement.
+name:            minus_one_busy
+tracksRegLiveness: true
+noPhis:          true
+isSSA:           false
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $ad
+    ; CHECK-LABEL: name: minus_one_busy
+    ; CHECK:      CLRd undef $rc2,
+    ; CHECK-NEXT: DECd $rc2,
+    ; CHECK-NEXT: RTSr
+    $rc2 = Load_i8_Imm 255, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad, implicit $rc2
+...
+---
+# B free: 1 is loaded and stored, which is faster.
+name:            one_free
+tracksRegLiveness: true
+noPhis:          true
+isSSA:           false
+noVRegs:         true
+body:             |
+  bb.0:
+    ; CHECK-LABEL: name: one_free
+    ; CHECK-NOT:  CLRd
+    ; CHECK:      LDBi8
+    ; CHECK:      RTSr
+    $rc2 = Load_i8_Imm 1, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $rc2
+...
+---
+# B busy, another number: the push and pull.
+name:            other_busy
+tracksRegLiveness: true
+noPhis:          true
+isSSA:           false
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $ad
+    ; CHECK-LABEL: name: other_busy
+    ; CHECK-NOT:  CLRd
+    ; CHECK:      PSHSs
+    ; CHECK:      PULSs
+    ; CHECK:      RTSr
+    $rc2 = Load_i8_Imm 7, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad, implicit $rc2
+...
+---
+# C is read afterwards: the load, which leaves it alone.
+name:            carry_read
+tracksRegLiveness: true
+noPhis:          true
+isSSA:           false
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $ad, $c
+    ; CHECK-LABEL: name: carry_read
+    ; CHECK-NOT:  CLRd
+    ; CHECK:      PSHSs
+    ; CHECK:      STBd undef $rc2
+    ; CHECK:      PULSs
+    $rc2 = Load_i8_Imm 0, implicit-def dead $nz, implicit-def dead $v
+    RTSr implicit $ad, implicit $rc2, implicit $c
+...

@@ -199,6 +199,10 @@ tag with no section here is not published.
   made into a value, and'ed with the flag and tested: eleven instructions in
   the test for this, now four. `strverscmp` is 5 bytes smaller and its test
   1.6% faster (14 bytes and 4.9% on the 6309).
+* **A byte direct-page register is set to 0, 1 or -1 in place.** Zero is one
+  `clr`; with A and B busy, 1 is `clr ; inc` and -1 `clr ; dec`, in place of
+  a push, load, store and pull. On the 6309 the C library is 82 bytes smaller
+  at `-Os`, 191 with the math library.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

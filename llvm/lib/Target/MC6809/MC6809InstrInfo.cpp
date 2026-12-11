@@ -6926,6 +6926,26 @@ void MC6809InstrInfo::expandLoadImm(MachineIRBuilder &Builder, MachineInstr &MI)
         return;
       }
     }
+    // A byte needs no register either. Zero is one direct-page clear (2
+    // bytes, 6 cycles; B cleared and stored is 3 and 6). Where B would have
+    // to be saved round the load, 1 is a clear and an increment and -1 a clear
+    // and a decrement (4 bytes, 12 cycles; the push, load, store and pull are
+    // 7 and 18). The flags come out as the load's would, and C is cleared as
+    // well, so only where C is not read later.
+    if ((RealReg == MC6809::AA || RealReg == MC6809::AB) && (ValOp.isImm() || ValOp.isCImm())) {
+      int64_t Value = SignExtend64<8>(ValOp.isImm() ? ValOp.getImm() : ValOp.getCImm()->getSExtValue());
+      unsigned Step = Value == 1 ? MC6809::INCd : Value == -1 ? MC6809::DECd : 0;
+      MachineBasicBlock &MBB = *MI.getParent();
+      const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
+      if ((Value == 0 || (Step && stagingSaveNeeded(MI, RealReg))) && !stagingRegReadLater(MBB, std::next(MI.getIterator()), MC6809::C, TRI)) {
+        Register Dest = DestRegOp.getReg();
+        Builder.buildInstr(MC6809::CLRd).addReg(Dest, RegState::Undef).addReg(Dest, RegState::ImplicitDefine);
+        if (Step)
+          Builder.buildInstr(Step).addReg(Dest).addReg(Dest, RegState::ImplicitDefine);
+        MI.removeFromParent();
+        return;
+      }
+    }
     if (Transit) {
       auto Load = Builder.buildInstr(LoadImmediateOpcode.at(Transit)).addDef(Transit, RegState::Implicit);
       if (ValOp.isGlobal())
