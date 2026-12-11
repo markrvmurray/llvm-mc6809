@@ -21,7 +21,6 @@ define dso_local range(i16 7, 10) i16 @e_ind(ptr noundef readonly captures(none)
 ; MC6809-NEXT:  ; %bb.1: ; %select.false
 ; MC6809-NEXT:    ldx #9
 ; MC6809-NEXT:  .LBB0_2: ; %select.end
-; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,y,pc
 ;
 ; HD6309-LABEL: e_ind:
@@ -35,7 +34,6 @@ define dso_local range(i16 7, 10) i16 @e_ind(ptr noundef readonly captures(none)
 ; HD6309-NEXT:  ; %bb.1: ; %select.false
 ; HD6309-NEXT:    ldx #9
 ; HD6309-NEXT:  .LBB0_2: ; %select.end
-; HD6309-NEXT:    tfr u,s
 ; HD6309-NEXT:    puls u,y,pc
 entry:
   %0 = load ptr, ptr %pp, align 1, !tbaa !8
@@ -58,7 +56,6 @@ define dso_local range(i16 7, 10) i16 @l_ind(ptr noundef readonly captures(none)
 ; MC6809-NEXT:  ; %bb.1: ; %select.false
 ; MC6809-NEXT:    ldx #9
 ; MC6809-NEXT:  .LBB1_2: ; %select.end
-; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,y,pc
 ;
 ; HD6309-LABEL: l_ind:
@@ -72,7 +69,6 @@ define dso_local range(i16 7, 10) i16 @l_ind(ptr noundef readonly captures(none)
 ; HD6309-NEXT:  ; %bb.1: ; %select.false
 ; HD6309-NEXT:    ldx #9
 ; HD6309-NEXT:  .LBB1_2: ; %select.end
-; HD6309-NEXT:    tfr u,s
 ; HD6309-NEXT:    puls u,y,pc
 entry:
   %0 = load ptr, ptr %pp, align 1, !tbaa !8
@@ -95,7 +91,6 @@ define dso_local range(i16 7, 10) i16 @sw_ind(ptr noundef readonly captures(none
 ; MC6809-NEXT:  ; %bb.1: ; %select.false
 ; MC6809-NEXT:    ldx #9
 ; MC6809-NEXT:  .LBB2_2: ; %select.end
-; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,y,pc
 ;
 ; HD6309-LABEL: sw_ind:
@@ -109,7 +104,6 @@ define dso_local range(i16 7, 10) i16 @sw_ind(ptr noundef readonly captures(none
 ; HD6309-NEXT:  ; %bb.1: ; %select.false
 ; HD6309-NEXT:    ldx #9
 ; HD6309-NEXT:  .LBB2_2: ; %select.end
-; HD6309-NEXT:    tfr u,s
 ; HD6309-NEXT:    puls u,y,pc
 entry:
   %0 = load ptr, ptr %pp, align 1, !tbaa !8
@@ -133,7 +127,6 @@ define dso_local range(i16 7, 10) i16 @e16(ptr noundef readonly captures(none) %
 ; MC6809-NEXT:  ; %bb.1: ; %select.false
 ; MC6809-NEXT:    ldx #9
 ; MC6809-NEXT:  .LBB3_2: ; %select.end
-; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,y,pc
 ;
 ; HD6309-LABEL: e16:
@@ -148,7 +141,6 @@ define dso_local range(i16 7, 10) i16 @e16(ptr noundef readonly captures(none) %
 ; HD6309-NEXT:  ; %bb.1: ; %select.false
 ; HD6309-NEXT:    ldx #9
 ; HD6309-NEXT:  .LBB3_2: ; %select.end
-; HD6309-NEXT:    tfr u,s
 ; HD6309-NEXT:    puls u,y,pc
 entry:
   %0 = load ptr, ptr %pp, align 1, !tbaa !12

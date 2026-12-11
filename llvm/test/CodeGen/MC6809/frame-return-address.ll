@@ -72,17 +72,17 @@ define ptr @ra_args(i16 %a, i16 %b, i16 %c) {
 }
 
 ; Taking the frame address gives the function a frame pointer, set to S
-; when the frame is made, and that is the address.
+; when the frame is made, and that is the address. There is no frame here,
+; so S is still where the frame pointer points when the function returns,
+; and is not set from it.
 ; CHECK-LABEL: fa:
 ; BARE:      pshs u
 ; BARE-NEXT: leau ,s
 ; BARE-NEXT: leax ,u
-; BARE-NEXT: leas ,u
 ; BARE-NEXT: puls u,pc
 ; OS9:       pshs y
 ; OS9-NEXT:  leay ,s
 ; OS9-NEXT:  leax ,y
-; OS9-NEXT:  leas ,y
 ; OS9-NEXT:  puls y,pc
 define ptr @fa() {
   %r = call ptr @llvm.frameaddress.p0(i32 0)

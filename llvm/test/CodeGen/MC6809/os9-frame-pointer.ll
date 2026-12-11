@@ -64,7 +64,6 @@ define void @plain(i16 %n) {
 ; CHECK:       {{tfr s,y|leay ,s}}
 ; CHECK-NEXT:  ldd 4,y
 ; CHECK-NEXT:  std ,x
-; CHECK-NEXT:  {{tfr y,s|leas ,y}}
 ; CHECK-NEXT:  puls y,pc
 define void @through_pointer(ptr %pp, ptr %p) "frame-pointer"="all" {
   store ptr %p, ptr %pp

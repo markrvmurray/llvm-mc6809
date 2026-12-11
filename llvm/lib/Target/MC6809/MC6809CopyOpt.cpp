@@ -319,7 +319,10 @@ bool MC6809CopyOpt::runOnMachineFunction(MachineFunction &MF) {
         if (MI.getOperand(1).isKill() && Intermediate == Src) {
           // Verify the original source is still live at our COPY's
           // position (it hasn't been clobbered between the two COPYs).
-          bool Clobbered = false;
+          // And whether anything between the two reads the intermediate
+          // register: if nothing does, the first copy is left with no
+          // reader once this one reads the original source.
+          bool Clobbered = false, IntermediateRead = false;
           MachineBasicBlock::iterator It(DefMI->getIterator());
           ++It; // skip the defining COPY
           MachineBasicBlock::iterator End(MI.getIterator());
@@ -328,6 +331,7 @@ bool MC6809CopyOpt::runOnMachineFunction(MachineFunction &MF) {
               Clobbered = true;
               break;
             }
+            IntermediateRead |= It->readsRegister(Intermediate, &TRI);
           }
 
           // Bug #307 round 2 (2026-05-18): the chain shortening
@@ -378,6 +382,8 @@ bool MC6809CopyOpt::runOnMachineFunction(MachineFunction &MF) {
                 if (MO.isReg() && MO.isUse() && MO.isKill() && MO.getReg() && TRI.regsOverlap(MO.getReg(), OrigSrc))
                   MO.setIsKill(false);
             MI.getOperand(1).setReg(OrigSrc);
+            if (!IntermediateRead && !is_contained(ToDelete, DefMI))
+              ToDelete.push_back(DefMI);
             Changed = true;
           }
         }

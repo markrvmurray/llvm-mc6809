@@ -37,7 +37,6 @@ define dso_local signext i8 @mul_s_i8(i8 noundef signext %a, i8 noundef signext 
 ; O0-NEXT:    tfr s,u
 ; O0-NEXT:    lda 4,u
 ; O0-NEXT:    mul
-; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
 ; O1-LABEL: mul_s_i8:
@@ -46,7 +45,6 @@ define dso_local signext i8 @mul_s_i8(i8 noundef signext %a, i8 noundef signext 
 ; O1-NEXT:    leau ,s
 ; O1-NEXT:    lda 4,u
 ; O1-NEXT:    mul
-; O1-NEXT:    leas ,u
 ; O1-NEXT:    puls u,pc
 ;
 ; O2-LABEL: mul_s_i8:
@@ -55,7 +53,6 @@ define dso_local signext i8 @mul_s_i8(i8 noundef signext %a, i8 noundef signext 
 ; O2-NEXT:    leau ,s
 ; O2-NEXT:    lda 4,u
 ; O2-NEXT:    mul
-; O2-NEXT:    leas ,u
 ; O2-NEXT:    puls u,pc
 ;
 ; O3-LABEL: mul_s_i8:
@@ -64,7 +61,6 @@ define dso_local signext i8 @mul_s_i8(i8 noundef signext %a, i8 noundef signext 
 ; O3-NEXT:    leau ,s
 ; O3-NEXT:    lda 4,u
 ; O3-NEXT:    mul
-; O3-NEXT:    leas ,u
 ; O3-NEXT:    puls u,pc
 entry:
   %mul = mul i8 %b, %a
@@ -132,7 +128,6 @@ define dso_local i16 @mul_s_i8_i16(i8 noundef signext %a, i8 noundef signext %b)
 ; O0-NEXT:    mul
 ; O0-NEXT:    adda ,s++
 ; O0-NEXT:    tfr d,x
-; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
 ; O1-LABEL: mul_s_i8_i16:
@@ -276,7 +271,6 @@ define dso_local signext i8 @mul_s_i8_consts(i8 noundef signext %a, i8 noundef s
 ; O0-NEXT:    mul
 ; O0-NEXT:    lda 4,u
 ; O0-NEXT:    mul
-; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
 ; O1-LABEL: mul_s_i8_consts:
@@ -287,7 +281,6 @@ define dso_local signext i8 @mul_s_i8_consts(i8 noundef signext %a, i8 noundef s
 ; O1-NEXT:    mul
 ; O1-NEXT:    lda 4,u
 ; O1-NEXT:    mul
-; O1-NEXT:    leas ,u
 ; O1-NEXT:    puls u,pc
 ;
 ; O2-LABEL: mul_s_i8_consts:
@@ -298,7 +291,6 @@ define dso_local signext i8 @mul_s_i8_consts(i8 noundef signext %a, i8 noundef s
 ; O2-NEXT:    mul
 ; O2-NEXT:    lda 4,u
 ; O2-NEXT:    mul
-; O2-NEXT:    leas ,u
 ; O2-NEXT:    puls u,pc
 ;
 ; O3-LABEL: mul_s_i8_consts:
@@ -309,7 +301,6 @@ define dso_local signext i8 @mul_s_i8_consts(i8 noundef signext %a, i8 noundef s
 ; O3-NEXT:    mul
 ; O3-NEXT:    lda 4,u
 ; O3-NEXT:    mul
-; O3-NEXT:    leas ,u
 ; O3-NEXT:    puls u,pc
 entry:
   %mul = mul i8 %a, 12
@@ -350,7 +341,6 @@ define dso_local zeroext i8 @mul_u_i8(i8 noundef zeroext %a, i8 noundef zeroext 
 ; O0-NEXT:    tfr s,u
 ; O0-NEXT:    lda 4,u
 ; O0-NEXT:    mul
-; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
 ; O1-LABEL: mul_u_i8:
@@ -359,7 +349,6 @@ define dso_local zeroext i8 @mul_u_i8(i8 noundef zeroext %a, i8 noundef zeroext 
 ; O1-NEXT:    leau ,s
 ; O1-NEXT:    lda 4,u
 ; O1-NEXT:    mul
-; O1-NEXT:    leas ,u
 ; O1-NEXT:    puls u,pc
 ;
 ; O2-LABEL: mul_u_i8:
@@ -368,7 +357,6 @@ define dso_local zeroext i8 @mul_u_i8(i8 noundef zeroext %a, i8 noundef zeroext 
 ; O2-NEXT:    leau ,s
 ; O2-NEXT:    lda 4,u
 ; O2-NEXT:    mul
-; O2-NEXT:    leas ,u
 ; O2-NEXT:    puls u,pc
 ;
 ; O3-LABEL: mul_u_i8:
@@ -377,7 +365,6 @@ define dso_local zeroext i8 @mul_u_i8(i8 noundef zeroext %a, i8 noundef zeroext 
 ; O3-NEXT:    leau ,s
 ; O3-NEXT:    lda 4,u
 ; O3-NEXT:    mul
-; O3-NEXT:    leas ,u
 ; O3-NEXT:    puls u,pc
 entry:
   %mul = mul i8 %b, %a
@@ -429,7 +416,6 @@ define dso_local i16 @mul_u_i8_i16(i8 noundef zeroext %a, i8 noundef zeroext %b)
 ; O0-NEXT:    lda 4,u
 ; O0-NEXT:    mul
 ; O0-NEXT:    tfr d,x
-; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
 ; O1-LABEL: mul_u_i8_i16:
@@ -439,7 +425,6 @@ define dso_local i16 @mul_u_i8_i16(i8 noundef zeroext %a, i8 noundef zeroext %b)
 ; O1-NEXT:    lda 4,u
 ; O1-NEXT:    mul
 ; O1-NEXT:    tfr d,x
-; O1-NEXT:    leas ,u
 ; O1-NEXT:    puls u,pc
 ;
 ; O2-LABEL: mul_u_i8_i16:
@@ -449,7 +434,6 @@ define dso_local i16 @mul_u_i8_i16(i8 noundef zeroext %a, i8 noundef zeroext %b)
 ; O2-NEXT:    lda 4,u
 ; O2-NEXT:    mul
 ; O2-NEXT:    tfr d,x
-; O2-NEXT:    leas ,u
 ; O2-NEXT:    puls u,pc
 ;
 ; O3-LABEL: mul_u_i8_i16:
@@ -459,7 +443,6 @@ define dso_local i16 @mul_u_i8_i16(i8 noundef zeroext %a, i8 noundef zeroext %b)
 ; O3-NEXT:    lda 4,u
 ; O3-NEXT:    mul
 ; O3-NEXT:    tfr d,x
-; O3-NEXT:    leas ,u
 ; O3-NEXT:    puls u,pc
 entry:
   %conv = zext i8 %a to i16
@@ -513,7 +496,6 @@ define dso_local zeroext i8 @mul_u_i8_consts(i8 noundef zeroext %a, i8 noundef z
 ; O0-NEXT:    mul
 ; O0-NEXT:    lda 4,u
 ; O0-NEXT:    mul
-; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
 ; O1-LABEL: mul_u_i8_consts:
@@ -524,7 +506,6 @@ define dso_local zeroext i8 @mul_u_i8_consts(i8 noundef zeroext %a, i8 noundef z
 ; O1-NEXT:    mul
 ; O1-NEXT:    lda 4,u
 ; O1-NEXT:    mul
-; O1-NEXT:    leas ,u
 ; O1-NEXT:    puls u,pc
 ;
 ; O2-LABEL: mul_u_i8_consts:
@@ -535,7 +516,6 @@ define dso_local zeroext i8 @mul_u_i8_consts(i8 noundef zeroext %a, i8 noundef z
 ; O2-NEXT:    mul
 ; O2-NEXT:    lda 4,u
 ; O2-NEXT:    mul
-; O2-NEXT:    leas ,u
 ; O2-NEXT:    puls u,pc
 ;
 ; O3-LABEL: mul_u_i8_consts:
@@ -546,7 +526,6 @@ define dso_local zeroext i8 @mul_u_i8_consts(i8 noundef zeroext %a, i8 noundef z
 ; O3-NEXT:    mul
 ; O3-NEXT:    lda 4,u
 ; O3-NEXT:    mul
-; O3-NEXT:    leas ,u
 ; O3-NEXT:    puls u,pc
 entry:
   %mul = mul i8 %a, 13
@@ -603,7 +582,6 @@ define dso_local i16 @mul_s_i16(i16 noundef %a, i16 noundef %b) local_unnamed_ad
 ; O0-NEXT:    mul
 ; O0-NEXT:    adda ,s++
 ; O0-NEXT:    tfr d,x
-; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
 ; O1-LABEL: mul_s_i16:
@@ -626,7 +604,6 @@ define dso_local i16 @mul_s_i16(i16 noundef %a, i16 noundef %b) local_unnamed_ad
 ; O1-NEXT:    mul
 ; O1-NEXT:    adda ,s++
 ; O1-NEXT:    tfr d,x
-; O1-NEXT:    leas ,u
 ; O1-NEXT:    puls u,pc
 ;
 ; O2-LABEL: mul_s_i16:
@@ -649,7 +626,6 @@ define dso_local i16 @mul_s_i16(i16 noundef %a, i16 noundef %b) local_unnamed_ad
 ; O2-NEXT:    mul
 ; O2-NEXT:    adda ,s++
 ; O2-NEXT:    tfr d,x
-; O2-NEXT:    leas ,u
 ; O2-NEXT:    puls u,pc
 ;
 ; O3-LABEL: mul_s_i16:
@@ -672,7 +648,6 @@ define dso_local i16 @mul_s_i16(i16 noundef %a, i16 noundef %b) local_unnamed_ad
 ; O3-NEXT:    mul
 ; O3-NEXT:    adda ,s++
 ; O3-NEXT:    tfr d,x
-; O3-NEXT:    leas ,u
 ; O3-NEXT:    puls u,pc
 entry:
   %mul = mul nsw i16 %b, %a
@@ -746,7 +721,6 @@ define dso_local i16 @mul_s_i16_consts(i16 noundef %a, i16 noundef %b) local_unn
 ; O0-NEXT:    mul
 ; O0-NEXT:    adda ,s++
 ; O0-NEXT:    tfr d,x
-; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
 ; O1-LABEL: mul_s_i16_consts:
@@ -783,7 +757,6 @@ define dso_local i16 @mul_s_i16_consts(i16 noundef %a, i16 noundef %b) local_unn
 ; O1-NEXT:    mul
 ; O1-NEXT:    adda ,s++
 ; O1-NEXT:    tfr d,x
-; O1-NEXT:    leas ,u
 ; O1-NEXT:    puls u,pc
 ;
 ; O2-LABEL: mul_s_i16_consts:
@@ -820,7 +793,6 @@ define dso_local i16 @mul_s_i16_consts(i16 noundef %a, i16 noundef %b) local_unn
 ; O2-NEXT:    mul
 ; O2-NEXT:    adda ,s++
 ; O2-NEXT:    tfr d,x
-; O2-NEXT:    leas ,u
 ; O2-NEXT:    puls u,pc
 ;
 ; O3-LABEL: mul_s_i16_consts:
@@ -857,7 +829,6 @@ define dso_local i16 @mul_s_i16_consts(i16 noundef %a, i16 noundef %b) local_unn
 ; O3-NEXT:    mul
 ; O3-NEXT:    adda ,s++
 ; O3-NEXT:    tfr d,x
-; O3-NEXT:    leas ,u
 ; O3-NEXT:    puls u,pc
 entry:
   %mul = mul nsw i16 %a, 754
@@ -914,7 +885,6 @@ define dso_local i16 @mul_u_i16(i16 noundef %a, i16 noundef %b) local_unnamed_ad
 ; O0-NEXT:    mul
 ; O0-NEXT:    adda ,s++
 ; O0-NEXT:    tfr d,x
-; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
 ; O1-LABEL: mul_u_i16:
@@ -937,7 +907,6 @@ define dso_local i16 @mul_u_i16(i16 noundef %a, i16 noundef %b) local_unnamed_ad
 ; O1-NEXT:    mul
 ; O1-NEXT:    adda ,s++
 ; O1-NEXT:    tfr d,x
-; O1-NEXT:    leas ,u
 ; O1-NEXT:    puls u,pc
 ;
 ; O2-LABEL: mul_u_i16:
@@ -960,7 +929,6 @@ define dso_local i16 @mul_u_i16(i16 noundef %a, i16 noundef %b) local_unnamed_ad
 ; O2-NEXT:    mul
 ; O2-NEXT:    adda ,s++
 ; O2-NEXT:    tfr d,x
-; O2-NEXT:    leas ,u
 ; O2-NEXT:    puls u,pc
 ;
 ; O3-LABEL: mul_u_i16:
@@ -983,7 +951,6 @@ define dso_local i16 @mul_u_i16(i16 noundef %a, i16 noundef %b) local_unnamed_ad
 ; O3-NEXT:    mul
 ; O3-NEXT:    adda ,s++
 ; O3-NEXT:    tfr d,x
-; O3-NEXT:    leas ,u
 ; O3-NEXT:    puls u,pc
 entry:
   %mul = mul i16 %b, %a
@@ -1057,7 +1024,6 @@ define dso_local i16 @mul_u_i16_consts(i16 noundef %a, i16 noundef %b) local_unn
 ; O0-NEXT:    mul
 ; O0-NEXT:    adda ,s++
 ; O0-NEXT:    tfr d,x
-; O0-NEXT:    tfr u,s
 ; O0-NEXT:    puls u,pc
 ;
 ; O1-LABEL: mul_u_i16_consts:
@@ -1094,7 +1060,6 @@ define dso_local i16 @mul_u_i16_consts(i16 noundef %a, i16 noundef %b) local_unn
 ; O1-NEXT:    mul
 ; O1-NEXT:    adda ,s++
 ; O1-NEXT:    tfr d,x
-; O1-NEXT:    leas ,u
 ; O1-NEXT:    puls u,pc
 ;
 ; O2-LABEL: mul_u_i16_consts:
@@ -1131,7 +1096,6 @@ define dso_local i16 @mul_u_i16_consts(i16 noundef %a, i16 noundef %b) local_unn
 ; O2-NEXT:    mul
 ; O2-NEXT:    adda ,s++
 ; O2-NEXT:    tfr d,x
-; O2-NEXT:    leas ,u
 ; O2-NEXT:    puls u,pc
 ;
 ; O3-LABEL: mul_u_i16_consts:
@@ -1168,7 +1132,6 @@ define dso_local i16 @mul_u_i16_consts(i16 noundef %a, i16 noundef %b) local_unn
 ; O3-NEXT:    mul
 ; O3-NEXT:    adda ,s++
 ; O3-NEXT:    tfr d,x
-; O3-NEXT:    leas ,u
 ; O3-NEXT:    puls u,pc
 entry:
   %mul = mul i16 %a, 1111

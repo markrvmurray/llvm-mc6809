@@ -277,6 +277,14 @@ tag with no section here is not published.
   `-fno-omit-frame-pointer` is 10,384 bytes smaller at `-Os`: 5.4% larger
   than without the option, where it was 16.3% before this and the two
   changes above. Code without a frame pointer does not change.
+* **A function with a frame pointer and no frame does not put S back.** Its
+  epilogue set S from the frame pointer, `leas ,y ; puls y,pc`, to give up
+  a frame. With no locals and no outgoing-argument area there is none, S is
+  where the frame pointer points, and the return is `puls y,pc` alone. A
+  function that moves S itself (a variable-length array) still sets it.
+  With `-g` the call-frame information follows S again from the pull.
+  picolibc for OS-9 built with `-fno-omit-frame-pointer` is 402 bytes
+  smaller at `-Os`.
 * **A word on its way to a direct-page register is fetched by the register
   that reads it next.** A value kept in the direct page gets there through a
   machine register. When that was D and the next thing wanted the value in

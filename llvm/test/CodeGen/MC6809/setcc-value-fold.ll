@@ -24,7 +24,6 @@ define dso_local range(i16 0, 2) i16 @eqv(ptr noundef readonly captures(none) %p
 ; MC6809-NEXT:    rolb
 ; MC6809-NEXT:    clra
 ; MC6809-NEXT:    tfr d,x
-; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,pc
 ;
 ; HD6309-LABEL: eqv:
@@ -38,7 +37,6 @@ define dso_local range(i16 0, 2) i16 @eqv(ptr noundef readonly captures(none) %p
 ; HD6309-NEXT:    rolb
 ; HD6309-NEXT:    clra
 ; HD6309-NEXT:    tfr d,x
-; HD6309-NEXT:    tfr u,s
 ; HD6309-NEXT:    puls u,pc
 entry:
   %0 = load i8, ptr %p, align 1, !tbaa !8
@@ -60,7 +58,6 @@ define dso_local range(i16 0, 2) i16 @idxv(ptr noundef readonly captures(none) %
 ; MC6809-NEXT:    rolb
 ; MC6809-NEXT:    clra
 ; MC6809-NEXT:    tfr d,x
-; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,pc
 ;
 ; HD6309-LABEL: idxv:
@@ -74,7 +71,6 @@ define dso_local range(i16 0, 2) i16 @idxv(ptr noundef readonly captures(none) %
 ; HD6309-NEXT:    rolb
 ; HD6309-NEXT:    clra
 ; HD6309-NEXT:    tfr d,x
-; HD6309-NEXT:    tfr u,s
 ; HD6309-NEXT:    puls u,pc
 entry:
   %arrayidx = getelementptr inbounds nuw i8, ptr %p, i16 3
@@ -97,7 +93,6 @@ define dso_local range(i16 0, 2) i16 @indv(ptr noundef readonly captures(none) %
 ; MC6809-NEXT:    rolb
 ; MC6809-NEXT:    clra
 ; MC6809-NEXT:    tfr d,x
-; MC6809-NEXT:    leas ,u
 ; MC6809-NEXT:    puls u,pc
 ;
 ; HD6309-LABEL: indv:
@@ -111,7 +106,6 @@ define dso_local range(i16 0, 2) i16 @indv(ptr noundef readonly captures(none) %
 ; HD6309-NEXT:    rolb
 ; HD6309-NEXT:    clra
 ; HD6309-NEXT:    tfr d,x
-; HD6309-NEXT:    tfr u,s
 ; HD6309-NEXT:    puls u,pc
 entry:
   %0 = load ptr, ptr %pp, align 1, !tbaa !9

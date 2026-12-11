@@ -746,12 +746,11 @@ void MC6809FrameLowering::emitPrologue(MachineFunction &MF, MachineBasicBlock &M
   // With a frame pointer the saved registers are pushed first and the frame
   // pointer is set to S there, so that it points at them, the caller's
   // frame pointer among them, with the return address next. The frame is
-  // allocated
-  // after that, at lower addresses: [call area][locals] from S, the locals
-  // at negative offsets from the frame pointer, and [saved registers]
-  // [return address][arguments] at and beyond it. The outgoing-call area is
-  // reserved here too (hasReservedCallFrame) unless the function moves S
-  // itself.
+  // allocated after that, at lower addresses: [call area][locals] from S,
+  // the locals at negative offsets from the frame pointer, and [saved
+  // registers][return address][arguments] at and beyond it. The
+  // outgoing-call area is reserved here too (hasReservedCallFrame) unless
+  // the function moves S itself.
 
   // Skip the callee-saved push instructions.
   auto MBBI = std::find_if_not(Builder.getInsertPt(), MBB.end(), [](const MachineInstr &MI) { return MI.getFlag(MachineInstr::FrameSetup); });
@@ -836,8 +835,12 @@ void MC6809FrameLowering::emitEpilogue(MachineFunction &MF, MachineBasicBlock &M
     Builder.setInsertPt(MBB, MachineBasicBlock::iterator(MBBI));
 
     // Set the stack pointer to the frame pointer: the frame lies at lower
-    // addresses and goes with that.
-    Builder.buildInstr(MC6809::TFRp).addDef(MC6809::SS).addUse(TRI.getFrameRegister(MF));
+    // addresses and goes with that. A function with no frame, in which S
+    // moves by nothing that it does not move back (the outgoing-call area
+    // would be part of the frame), has S there already. MC6809StackCFI
+    // reckons the CFA from S again at the pull in that case.
+    if (MFI.getStackSize() || !hasReservedCallFrame(MF))
+      Builder.buildInstr(MC6809::TFRp).addDef(MC6809::SS).addUse(TRI.getFrameRegister(MF));
     foldReturnIntoPull(MBB);
     return;
   }

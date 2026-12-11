@@ -102,6 +102,26 @@ define void @framed(i16 %n) "frame-pointer"="all" uwtable {
   ret void
 }
 
+; A function with a frame pointer and no frame has nothing to give up, so
+; its epilogue has no `tfr u,s`: S is where U points. The CFA is reckoned
+; from S again ahead of the pull, which a jump to another function follows.
+; CHECK-LABEL: hands_on:
+; CHECK:       pshs u
+; CHECK-NEXT:  .cfi_adjust_cfa_offset 2
+; CHECK-NEXT:  .cfi_rel_offset u, 0
+; CHECK-NEXT:  {{tfr s,u|leau ,s}}
+; CHECK-NEXT:  .cfi_def_cfa_register u
+; CHECK-NEXT:  .cfi_def_cfa_register s
+; CHECK-NEXT:  puls u
+; CHECK-NEXT:  .cfi_adjust_cfa_offset -2
+; CHECK-NEXT:  .cfi_restore u
+; CHECK-NEXT:  lbra next
+declare i16 @next(i16)
+define i16 @hands_on(i16 %a) "frame-pointer"="all" uwtable {
+  %r = tail call i16 @next(i16 %a)
+  ret i16 %r
+}
+
 ; Asked for one in a function whose body never touches U: still kept.
 ; CHECK-LABEL: asked_bare:
 ; CHECK:       pshs u

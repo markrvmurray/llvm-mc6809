@@ -23,7 +23,8 @@
 // Prologue and epilogue included: the frame lowering states only the rule at
 // entry and where each saved register went.  In a function with a frame
 // pointer the CFA moves to it at the prologue's `tfr s,fp` -- from there S
-// may move as it likes -- and back to S at the epilogue's `tfr fp,s`.
+// may move as it likes -- and back to S at the epilogue's `tfr fp,s`, or,
+// where a function with no frame has none, at the epilogue's first pull.
 //
 //===----------------------------------------------------------------------===//
 
@@ -147,6 +148,14 @@ static Register cfaRegisterAfter(const MachineInstr &MI, Register CFAReg, Regist
   return CFAReg;
 }
 
+// MI is a pull of the epilogue's, met while the CFA is still reckoned from
+// the frame pointer. The function has no frame, so its epilogue has no
+// `tfr fp,s` to give one up with, and S is where the frame pointer points:
+// from here the CFA is reckoned from S.
+static bool pullsAtFramePointer(const MachineInstr &MI, Register CFAReg, Register FP) {
+  return FP && CFAReg == FP && MI.getFlag(MachineInstr::FrameDestroy) && (MI.getOpcode() == MC6809::PULSs || MI.getOpcode() == MC6809::PULSWx);
+}
+
 bool MC6809StackCFI::runOnMachineFunction(MachineFunction &MF) {
   if (!MF.needsFrameMoves())
     return false;
@@ -167,7 +176,7 @@ bool MC6809StackCFI::runOnMachineFunction(MachineFunction &MF) {
     const MachineBasicBlock *MBB = Work.pop_back_val();
     Register R = In[MBB];
     for (const MachineInstr &MI : *MBB)
-      R = cfaRegisterAfter(MI, R, FP, TII);
+      R = pullsAtFramePointer(MI, R, FP) ? Register(MC6809::SS) : cfaRegisterAfter(MI, R, FP, TII);
     for (const MachineBasicBlock *Succ : MBB->successors())
       if (In.try_emplace(Succ, R).second)
         Work.push_back(Succ);
@@ -194,6 +203,12 @@ bool MC6809StackCFI::runOnMachineFunction(MachineFunction &MF) {
       MachineInstr &MI = *I;
       if (MI.isMetaInstruction())
         continue;
+      if (pullsAtFramePointer(MI, CFAReg, FP)) {
+        // Said ahead of the pull, which is then followed like any other.
+        CFAReg = MC6809::SS;
+        BuildMI(MBB, I, MI.getDebugLoc(), TII.get(TargetOpcode::CFI_INSTRUCTION)).addCFIIndex(MF.addFrameInst(MCCFIInstruction::createDefCfaRegister(nullptr, MRI.getDwarfRegNum(CFAReg, /*isEH=*/true))));
+        Changed = true;
+      }
       Register After = cfaRegisterAfter(MI, CFAReg, FP, TII);
       if (After != CFAReg) {
         // The two registers are equal here, so the offset carries over.
