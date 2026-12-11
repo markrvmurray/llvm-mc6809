@@ -166,6 +166,13 @@ tag with no section here is not published.
   pointer: `leax 5,x ; cmpb -2,x ; bne` for `tfr x,u ; leax 5,x ;
   cmpb 3,u ; bne`, and no register to save. `strstr` at `-Oz` is 53 bytes
   where it was 67.
+* **A word in an index register is compared with memory and branched on in
+  one step.** Where the word compared was in X, Y or U (the first argument
+  of a function, most often) and the other side was in memory, the compare
+  built a 0 or a 1 from the flags and the branch tested that: `cmpx 4,u ;
+  bhi ; clrb ; bne ... ; ldb #1 ; beq`. It is now `cmpx 4,u ; bls`.
+  `sig2str` is 7 to 11 bytes smaller at every level above `-O0`, and its
+  test runs up to 3.7% faster.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

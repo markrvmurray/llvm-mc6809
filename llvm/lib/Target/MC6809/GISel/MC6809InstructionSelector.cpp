@@ -3337,7 +3337,20 @@ skip_globalvalue_fold:
         }
         auto CCOpt = Fold ? PredToCC(UsePred) : std::nullopt;
         const RegisterBank *SBank = SrcReg ? RBI.getRegBank(SrcReg, *MRI, TRI) : nullptr;
-        if (Fold && CCOpt && SBank && SBank->getID() == MC6809::ACCUMRegBankID && RBI.constrainGenericRegister(SrcReg, *RC, *MRI) && RBI.constrainGenericRegister(Fold->first, MC6809::INDEX16RegClass, *MRI)) {
+        // A word in the index bank (an argument that came in X, say) is
+        // taken as well, through a copy to the accumulator bank: the pass
+        // that folds such copies makes it `cmpx 8,y` where X can stay.
+        // Left out here, it got a compare, a 0 or 1 made from the flags,
+        // and a test of that: this branch is selected before its compare,
+        // and had nothing to join with.
+        const bool InIndex = SBank && SBank->getID() == MC6809::INDEXRegBankID && Ty == LLT::scalar(16);
+        if (Fold && CCOpt && InIndex && RBI.constrainGenericRegister(SrcReg, MC6809::INDEX16RegClass, *MRI)) {
+          Register InAccumulator = MRI->createVirtualRegister(RC);
+          BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(TargetOpcode::COPY), InAccumulator).addReg(SrcReg);
+          SrcReg = InAccumulator;
+        }
+        const bool InBank = InIndex || (SBank && SBank->getID() == MC6809::ACCUMRegBankID);
+        if (Fold && CCOpt && InBank && RBI.constrainGenericRegister(SrcReg, *RC, *MRI) && RBI.constrainGenericRegister(Fold->first, MC6809::INDEX16RegClass, *MRI)) {
           BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(UseOpc)).addImm(*CCOpt).addReg(SrcReg).addReg(Fold->first).addImm(Fold->second).addMBB(TargetMBB);
           Register ICmpDst = CondDef->getOperand(0).getReg();
           MI.eraseFromParent();
