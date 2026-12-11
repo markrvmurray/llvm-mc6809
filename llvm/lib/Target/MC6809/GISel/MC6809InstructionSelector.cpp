@@ -812,14 +812,40 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectAMImmed
 // this read alone. Where the read and the step are all that use it, the read
 // goes through the stepped pointer instead (`leay 1,y ; cmpb -1,y`): the
 // stepped pointer and how far back from it the read is.
+//
+// The same for a read of a member, at a constant offset from the pointer
+// (`if (p->num == n)` in a search of a table, `p++` between): `cmpd -2,x`
+// through the stepped pointer for `cmpd 8,y` through a copy of the old one.
+// Round a loop the pointer as it was and the stepped one are the same
+// register, and keeping the first is a copy every time (`tfr x,u`), which
+// costs more than any offset. Elsewhere the step can be made into another
+// register (`leau 300,x`), one that most often has to be saved for it: an
+// offset of a byte costs less than that, one of two bytes is taken only
+// where the offset it replaces was as long.
 std::optional<std::pair<Register, int64_t>> MC6809InstructionSelector::steppedPastRead(const MachineInstr &Read, const MachineInstr &User) const {
   const MachineBasicBlock *MBB = Read.getParent();
   if (User.getParent() != MBB)
     return std::nullopt;
   Register Base = Read.getOperand(1).getReg();
+  int64_t Offset = 0;
+  const MachineInstr *Member = MRI->getVRegDef(Base);
+  if (Member && Member->getOpcode() == TargetOpcode::G_PTR_ADD && MRI->hasOneNonDBGUse(Base)) {
+    auto At = getIConstantVRegSExtVal(Member->getOperand(2).getReg(), *MRI);
+    if (!At)
+      return std::nullopt;
+    Offset = *At;
+    Base = Member->getOperand(1).getReg();
+    // A member of a local or of a global is at an address of its own, and
+    // is not read through a register that something else steps.
+    const MachineInstr *Object = MRI->getVRegDef(Base);
+    if (Object && (Object->getOpcode() == TargetOpcode::G_FRAME_INDEX || Object->getOpcode() == TargetOpcode::G_GLOBAL_VALUE))
+      return std::nullopt;
+  } else {
+    Member = nullptr;
+  }
   const MachineInstr *Step = nullptr;
   for (const MachineInstr &U : MRI->use_nodbg_instructions(Base)) {
-    if (&U == &Read)
+    if (&U == &Read || &U == Member)
       continue;
     if (Step || U.getOpcode() != TargetOpcode::G_PTR_ADD || U.getParent() != MBB || U.getOperand(1).getReg() != Base)
       return std::nullopt;
@@ -827,8 +853,22 @@ std::optional<std::pair<Register, int64_t>> MC6809InstructionSelector::steppedPa
   }
   if (!Step)
     return std::nullopt;
+  // An address that one load or store alone uses is no step: it is that
+  // access's own offset from the pointer (`ldb -2,x`), and no register.
+  const Register SteppedTo = Step->getOperand(0).getReg();
+  if (MRI->hasOneNonDBGUse(SteppedTo)) {
+    const MachineInstr &Access = *MRI->use_instr_nodbg_begin(SteppedTo);
+    if ((Access.getOpcode() == TargetOpcode::G_LOAD || Access.getOpcode() == TargetOpcode::G_STORE) && Access.getOperand(1).getReg() == SteppedTo)
+      return std::nullopt;
+  }
   auto By = getIConstantVRegSExtVal(Step->getOperand(2).getReg(), *MRI);
-  if (!By || !isInt<5>(-*By))
+  if (!By)
+    return std::nullopt;
+  const MachineInstr *Carried = MRI->getVRegDef(Base);
+  const bool RoundALoop = Carried && Carried->isPHI() && any_of(Carried->uses(), [&](const MachineOperand &In) { return In.isReg() && In.getReg() == SteppedTo; });
+  // What an offset costs: nothing, a cycle, a byte, two bytes.
+  auto Cost = [](int64_t O) { return O == 0 ? 0 : isInt<5>(O) ? 1 : isInt<8>(O) ? 2 : 3; };
+  if (!RoundALoop && Cost(Offset - *By) > std::max(2, Cost(Offset)))
     return std::nullopt;
   // Where the read ends up: at the user, or at the branch on it.
   const MachineInstr *ReadAt = &User;
@@ -839,7 +879,7 @@ std::optional<std::pair<Register, int64_t>> MC6809InstructionSelector::steppedPa
   }
   for (auto It = std::next(Read.getIterator()); It != MBB->end() && &*It != ReadAt; ++It)
     if (&*It == Step)
-      return std::make_pair(Step->getOperand(0).getReg(), -*By);
+      return std::make_pair(SteppedTo, Offset - *By);
   return std::nullopt;
 }
 
@@ -933,6 +973,11 @@ InstructionSelector::ComplexRendererFns MC6809InstructionSelector::selectAMIndex
           return {{
               [=](MachineInstrBuilder &MIB) { MIB.add(Frame->getOperand(1)); },
               [=](MachineInstrBuilder &MIB) { MIB.addImm(OffDef->getOperand(1).getCImm()->getSExtValue()); },
+          }};
+        if (auto Stepped = steppedPastRead(*RootDef, *Root.getParent()))
+          return {{
+              [=](MachineInstrBuilder &MIB) { MIB.addReg(Stepped->first); },
+              [=](MachineInstrBuilder &MIB) { MIB.addImm(Stepped->second); },
           }};
         return {{
             [=](MachineInstrBuilder &MIB) { MIB.add(AddrDef->getOperand(1)); },
@@ -3209,6 +3254,10 @@ skip_globalvalue_fold:
           return std::nullopt;
         if (!MRI->hasOneNonDBGUse(V) || !shouldFoldMemAccess(MI, *LD, AA))
           return std::nullopt;
+        // Made at the branch, after everything in the block: through the
+        // stepped pointer if its step is in between.
+        if (auto Stepped = steppedPastRead(*LD, *CondDef))
+          return Stepped;
         Register Addr = LD->getOperand(1).getReg();
         MachineInstr *AD = MRI->getVRegDef(Addr);
         if (AD && AD->getOpcode() == TargetOpcode::G_PTR_ADD) {

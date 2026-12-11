@@ -158,6 +158,14 @@ tag with no section here is not published.
   grow, by 39 to 106 bytes. The inliner still counts such a shift as the
   call it was, so that a loop over the bits of a `long long` is not copied
   into every caller of a function built for size.
+* **A record's member is compared through the pointer that has stepped past
+  it.** In a search of a table (`for (;; p++) if (p->key == k) ...`) the
+  compare is made at the branch, after the pointer has moved on, and the
+  pointer as it was used to be copied to a second register on every pass to
+  read the member through. The member is now read back from the stepped
+  pointer: `leax 5,x ; cmpb -2,x ; bne` for `tfr x,u ; leax 5,x ;
+  cmpb 3,u ; bne`, and no register to save. `strstr` at `-Oz` is 53 bytes
+  where it was 67.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

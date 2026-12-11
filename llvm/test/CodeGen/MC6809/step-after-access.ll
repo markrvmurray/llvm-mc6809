@@ -112,6 +112,10 @@ done:
 ; pointer as it was is kept in a third register (`tfr u,y ; leau 1,u ; cmpb
 ; ,y`), and a loop with a count in it has nowhere to put the count.
 ;
+; The compare ahead of the loop reads through its stepped pointer in the same
+; way, which makes it the same code as the loop's own: the two are one, and
+; the loop is entered at its compare.
+;
 ; CHECK-LABEL: define i1 @same(
 ; CHECK:       loop:
 ; CHECK-NEXT:    [[PB:%.*]] = phi ptr
@@ -121,13 +125,15 @@ done:
 ; CHECK-NEXT:    %b1 = load i8, ptr [[PB]]
 ;
 ; ASM-LABEL: same:
-; ASM:         ldb ,x+
+; ASM:         ldu 4,s
+; ASM-NEXT:  .LBB2_1:
+; ASM-NEXT:    ldb ,x+
 ; ASM-NEXT:    cmpb ,u+
 ; ASM-NEXT:    bne
-; ASM:         ldb ,x+
-; ASM-NEXT:    cmpb ,u+
-; ASM-NEXT:    beq
+; ASM-NEXT:    tstb
+; ASM-NEXT:    bne .LBB2_1
 ; ASM-NOT:     lea
+; ASM-NOT:     cmpb
 ; ASM:       .Lfunc_end2:
 ;
 ; BEFORE-LABEL: same:
