@@ -2707,6 +2707,21 @@ MachineInstr *MC6809InstrInfo::foldSlotIntoUser(MachineFunction &MF, MachineInst
     return MIB;
   }
 
+  // A call through a spilled pointer reads it where it is kept, `jsr [2,s]`.
+  // Reloaded, it wants an index register at the call, where X has an
+  // argument in it as often as not: the allocator then takes one from a value
+  // it had meant to hold across the call, and that value goes to the frame
+  // too.
+  if (Opc == MC6809::JSRi_o0 && Ops.size() == 1 && Ops[0] == 0) {
+    MachineInstrBuilder Call = BuildMI(*MI.getParent(), InsertPt, MI.getDebugLoc(), get(MC6809::JSR_iPtr_Mem)).addFrameIndex(FrameIndex).addImm(0);
+    // The register mask and the argument and result registers follow the
+    // target.
+    for (const MachineOperand &MO : drop_begin(MI.operands()))
+      Call.add(MO);
+    Call->setFlags(MI.getFlags());
+    return Call;
+  }
+
   if (Opc == MC6809::EXTRACT_LO_i16 || Opc == MC6809::EXTRACT_HI_i16) {
     // Only fold the source operand (index 1). Folding a spilled def would
     // need a separate extract-into-scratch-then-store, which is not a

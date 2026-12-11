@@ -232,6 +232,15 @@ tag with no section here is not published.
   or two less. An index register stored to a slot is also now known to hold
   it, so a reload of the slot into the same register goes. The qsort tests
   are 0.2% to 0.9% faster on the 6809.
+* **A call through a pointer kept in the frame reads it there.** When a
+  function pointer has to live in the frame, each call through it is
+  `jsr [2,s]`, made that way by the register allocator as it puts the pointer
+  there. It used to reload the pointer for the call, and the reload could
+  take an index register from a value that was being held across the call,
+  so that both ended up in the frame and the register was saved and restored
+  for nothing: `puts` kept both the stream and its put function in the frame
+  with U unused. The C library is 74 to 335 bytes smaller at every level, and
+  several of the sprintf tests are 2% to 6% faster.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled
