@@ -307,6 +307,12 @@ tag with no section here is not published.
   that goes on, D counted as wanted; the blocks it goes on to now say
   whether it is. The same for a word fetched through D into a direct-page
   register and read next by an index register.
+* **OS-9, a copying loop in a function with a frame pointer keeps the
+  word copied in D.** With X the only index register both pointers live in
+  the direct page, and the count had D: D was pushed and pulled around the
+  load of each word and around its store. The word now has D and the count
+  waits in the direct page (in W on the 6309); a pass of the loop is 10
+  instructions where it was 15.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

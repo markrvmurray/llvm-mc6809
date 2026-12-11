@@ -54,6 +54,7 @@
 
 #include "MC6809.h"
 #include "MC6809FrameLowering.h"
+#include "MC6809RegisterInfo.h"
 #include "MC6809Subtarget.h"
 #include "MCTargetDesc/MC6809MCTargetDesc.h"
 
@@ -73,6 +74,7 @@ STATISTIC(NumHomes, "Index values given an accumulator register to live in");
 STATISTIC(NumForms, "Instructions changed to their accumulator form");
 STATISTIC(NumCopies, "Copies into or out of the index register");
 STATISTIC(NumReused, "Uses of a value the index register still held");
+STATISTIC(NumInFlight, "Words on their way from memory to memory hinted to D");
 STATISTIC(NumRestored, "Times the index register was put back after an instruction borrowed it");
 STATISTIC(NumCalls, "Indirect calls made through a frame slot");
 
@@ -99,6 +101,7 @@ private:
   void accumulatorForm(MachineInstr &MI, Register Holds);
   void indexOperands(MachineInstr &MI, bool LiveAfter, Register &Holds);
   void rewriteBlock(MachineBasicBlock &MBB);
+  void hintWordsInFlight(MachineBasicBlock &MBB);
   void refuse(MachineInstr &MI) const;
 };
 
@@ -490,6 +493,59 @@ void MC6809OneIndexRegister::rewriteBlock(MachineBasicBlock &MBB) {
   }
 }
 
+// A word on its way from one place in memory to another is loaded into D and
+// stored from D, whatever register it is given. In a direct-page register it
+// goes there from D and comes back to D, and when D has something else in it
+// that is pushed and pulled around each:
+//     pshs d ; ldd ,x++ ; std <__rs2 ; puls d
+//     pshs d ; ldd <__rs2 ; std ,x++ ; puls d
+// The allocator weighs uses, and a count with three outweighs the word's
+// two; that the count only passes through here, read by nothing between the
+// load and the store, it does not see. With both pointers out of the index
+// registers, a copying loop has nothing else to give the count.
+//
+// The word is hinted to D (MC6809RI::PreferD), which places it first.
+// Whatever else would have had D waits in the direct page, where a use of it
+// outside these few instructions finds D free. The hint is kept to where it
+// was measured to pay:
+//   - a block that is a loop by itself, where the push and the pull are
+//     paid every time round (elsewhere the hint moved other values out of
+//     D for as much as it saved);
+//   - no other such word in flight at the same time (a swap: two words,
+//     and D for one was a push and a pull for the other as often as not).
+void MC6809OneIndexRegister::hintWordsInFlight(MachineBasicBlock &MBB) {
+  if (!MBB.isSuccessor(&MBB))
+    return;
+  struct Flight {
+    Register Word;
+    unsigned From, To;
+  };
+  SmallVector<Flight, 4> Flights;
+  DenseMap<const MachineInstr *, unsigned> At;
+  for (const MachineInstr &MI : MBB)
+    At[&MI] = At.size();
+  for (MachineInstr &Load : MBB) {
+    if (Load.isDebugInstr() || !Load.mayLoad() || Load.mayStore() || Load.isCall() || !Load.getNumOperands())
+      continue;
+    const MachineOperand &Def = Load.getOperand(0);
+    if (!Def.isReg() || !Def.isDef() || !Def.getReg().isVirtual())
+      continue;
+    Register Word = Def.getReg();
+    if (MRI->getRegClass(Word) != &MC6809::ACC16RegClass || !MRI->hasOneDef(Word) || !MRI->hasOneNonDBGUse(Word))
+      continue;
+    MachineInstr &Store = *MRI->use_instr_nodbg_begin(Word);
+    if (Store.getParent() != &MBB || !Store.mayStore() || Store.mayLoad() || Store.isCall() || At[&Store] < At[&Load])
+      continue;
+    Flights.push_back({Word, At[&Load], At[&Store]});
+  }
+  for (const Flight &F : Flights) {
+    if (MRI->getRegAllocationHint(F.Word).first || any_of(Flights, [&](const Flight &O) { return O.Word != F.Word && O.From < F.To && F.From < O.To; }))
+      continue;
+    MRI->setRegAllocationHint(F.Word, MC6809RI::PreferD, MC6809::AD);
+    ++NumInFlight;
+  }
+}
+
 bool MC6809OneIndexRegister::runOnMachineFunction(MachineFunction &MF) {
   const auto &TFI = static_cast<const MC6809FrameLowering &>(*MF.getSubtarget().getFrameLowering());
   if (!TFI.hasOneIndexRegister(MF))
@@ -524,6 +580,9 @@ bool MC6809OneIndexRegister::runOnMachineFunction(MachineFunction &MF) {
       MO.getParent()->setDebugValueUndef();
     MI->eraseFromParent();
   }
+
+  for (MachineBasicBlock &MBB : MF)
+    hintWordsInFlight(MBB);
   return true;
 }
 

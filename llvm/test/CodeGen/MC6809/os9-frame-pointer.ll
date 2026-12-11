@@ -1,6 +1,6 @@
 ; RUN: llc -global-isel -global-isel-abort=1 -mtriple=mc6809-unknown-os9 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,O2
 ; RUN: llc -global-isel -global-isel-abort=1 -mtriple=mc6809-unknown-os9 -O0 -verify-machineinstrs < %s | FileCheck %s
-; RUN: llc -global-isel -global-isel-abort=1 -mtriple=mc6809-unknown-os9 -mcpu=hd6309 -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -global-isel -global-isel-abort=1 -mtriple=mc6809-unknown-os9 -mcpu=hd6309 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,H63
 
 ; On OS-9 U is the base of the process's data, so the frame pointer is Y. A
 ; function has one when it needs one (a variable-sized object) or is asked
@@ -84,16 +84,30 @@ define i16 @same(ptr %p, ptr %q) "frame-pointer"="all" {
 }
 
 ; Two pointers that both move: each lives in a direct-page register and
-; takes its turn in X.
+; takes its turn in X. The word copied has D, and the count waits in the
+; direct page (in W on the 6309): with the count in D, D was pushed and
+; pulled around the load and around the store.
 ; O2-LABEL: copy:
 ; O2:       leay ,s
-; O2:       ldx <__rs1
-; O2:       ldd ,x++
-; O2:       stx <__rs1
-; O2-NEXT:  ldx <__rs0
-; O2:       std ,x++
-; O2:       stx <__rs0
-; O2:       bne
+; O2:       ldx <__rs2
+; O2-NEXT:  ldd ,x++
+; O2-NEXT:  stx <__rs2
+; O2-NEXT:  ldx <__rs1
+; O2-NEXT:  std ,x++
+; O2-NEXT:  stx <__rs1
+; O2-NEXT:  ldd <__rs0
+; O2-NEXT:  addd #-1
+; O2-NEXT:  std <__rs0
+; O2-NEXT:  bne
+; H63-LABEL: copy:
+; H63:      ldx <__rs1
+; H63-NEXT: ldd ,x++
+; H63-NEXT: stx <__rs1
+; H63-NEXT: ldx <__rs0
+; H63-NEXT: std ,x++
+; H63-NEXT: stx <__rs0
+; H63-NEXT: addw #-1
+; H63-NEXT: bne
 define void @copy(ptr %to, ptr %from, i16 %n) "frame-pointer"="all" {
 entry:
   %z = icmp eq i16 %n, 0
@@ -112,6 +126,56 @@ loop:
 done:
   ret void
 }
+
+; Two words in flight at once, a swap: D for one of them is a push and a
+; pull for the other, and which the allocator then gives it to is not this
+; pass's to say. Neither is asked for D, and the loop is as it was.
+; O2-LABEL: swap:
+; O2:       ldx <__rs0
+; O2-NEXT:  ldx ,x
+; O2-NEXT:  stx <__rs2
+; O2-NEXT:  ldx <__rs1
+; O2-NEXT:  ldx ,x
+; O2-NEXT:  stx <__rs3
+define void @swap(ptr %a, ptr %b, i16 %n) "frame-pointer"="all" {
+entry:
+  %z = icmp eq i16 %n, 0
+  br i1 %z, label %done, label %loop
+
+loop:
+  %i = phi i16 [ 0, %entry ], [ %next, %loop ]
+  %pa = getelementptr i16, ptr %a, i16 %i
+  %pb = getelementptr i16, ptr %b, i16 %i
+  %va = load i16, ptr %pa
+  %vb = load i16, ptr %pb
+  store i16 %vb, ptr %pa
+  store i16 %va, ptr %pb
+  %next = add nuw i16 %i, 1
+  %more = icmp ne i16 %next, %n
+  br i1 %more, label %loop, label %done
+
+done:
+  ret void
+}
+
+; A word moved once, outside any loop, is not asked for D either: what is
+; kept across the second call stays where it was.
+; O2-LABEL: once:
+; O2:       addd #7
+; O2-NEXT:  std <__rs1
+; O2-NEXT:  ldd [4,y]
+; O2-NEXT:  std [-2,y]
+; O2-NEXT:  ldx <__rs1
+define i16 @once(ptr %to, ptr %from, i16 %n) "frame-pointer"="all" {
+  %m = call i16 @next(i16 %n)
+  %k = add i16 %m, 7
+  %v = load i16, ptr %from
+  store i16 %v, ptr %to
+  %r = call i16 @next(i16 %k)
+  ret i16 %r
+}
+
+declare i16 @next(i16)
 
 ; A call through a pointer with a pointer for its first argument: the
 ; argument has X, so the address called is put in the frame and the call
