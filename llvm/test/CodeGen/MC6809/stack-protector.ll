@@ -93,3 +93,26 @@ entry:
   %r = add i16 %a, 1
   ret i16 %r
 }
+
+; The accumulator holds the result across the test: the copy is compared in
+; an index register that is free (in W on the 6309), not through the direct
+; page with D pushed and pulled round the compare.
+;
+; ASM-LABEL: result_in_d:
+; ASM:         lbsr g8
+; FOLD-NEXT:   ld[[R:[xw]]] 8,s
+; FOLD-NEXT:   cmp[[R]] __stack_chk_guard
+; FOLD-NEXT:   bne
+; OS9-NEXT:    ldx 8,s
+; OS9-NEXT:    cmpx ,y
+; OS9-NEXT:    bne
+; ASM:         lbsr __stack_chk_fail
+declare zeroext i8 @g8()
+define i16 @result_in_d() sspstrong {
+entry:
+  %buf = alloca [8 x i8], align 1
+  call void @use(ptr %buf)
+  %b = call zeroext i8 @g8()
+  %r = zext i8 %b to i16
+  ret i16 %r
+}

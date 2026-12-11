@@ -121,6 +121,17 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A word kept in the direct page is compared with memory in a free index
+  register.** A 16-bit value the allocator kept in a direct-page register
+  was loaded into D to be compared with memory, and D was pushed and pulled
+  round the compare where it was in use. Where X, U or Y is free the value
+  is loaded and compared there, as it already was for a compare with a
+  constant. The stack protector's test in a function that returns a byte
+  was `ldx 8,s ; pshs d ; tfr x,d ; cmpd __stack_chk_guard,pc ; puls d` and
+  is `ldx 8,s ; cmpx __stack_chk_guard,pc`. The C library is 34 to 162 bytes
+  smaller at the ten levels measured; the `fmemopen` test is 2.9% to 4.5%
+  faster at six of the twelve levels timed and `sig2str` 3.7% to 4.1% at
+  three.
 * **A volatile read is made by the instruction that uses the value.** A
   volatile read is a load of its own when instructions are chosen, which is
   what makes it happen exactly once. With the other operand in a register

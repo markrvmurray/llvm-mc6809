@@ -1546,6 +1546,41 @@ static unsigned transitLoadDP(Register R) {
   assert(Opc && "not a transit register");
   return Opc;
 }
+
+/// A 16-bit direct-page value compared with memory: where X, U or Y is free
+/// and D is not, load the value there and make MI the same compare on that
+/// register (`ldx <rs ; cmpx mem` sets the flags `cmpd mem` would), so that
+/// D needs no saving round it. SrcIdx is the operand compared.
+static void compareInFreeIndex(MachineIRBuilder &Builder, MachineInstr &MI, unsigned SrcIdx, const TargetInstrInfo &TII) {
+  unsigned OnIndex = 0;
+  switch (MI.getOpcode()) {
+  case MC6809::Compare_i16_Mem:
+    OnIndex = MC6809::Compare_ptr_Mem;
+    break;
+  case MC6809::Compare_i16_Sym:
+    OnIndex = MC6809::Compare_ptr_Sym;
+    break;
+  case MC6809::CompareBranch_i16_Mem:
+    OnIndex = MC6809::CompareBranch_ptr_Mem;
+    break;
+  case MC6809::CompareBranch_i16_Sym:
+    OnIndex = MC6809::CompareBranch_ptr_Sym;
+    break;
+  default:
+    return;
+  }
+  MachineOperand &Src = MI.getOperand(SrcIdx);
+  if (!Src.isReg() || !MC6809::Imag16RegClass.contains(Src.getReg()))
+    return;
+  Register Transit = freeTransitIndex(MI, Register());
+  if (!Transit)
+    return;
+  Builder.buildInstr(transitLoadDP(Transit)).addDef(Transit, RegState::Implicit).addReg(Src.getReg());
+  MI.setDesc(TII.get(OnIndex));
+  Src.setReg(Transit);
+  Src.setIsRenamable(false);
+  Src.setIsKill();
+}
 static unsigned transitStoreDP(Register R) {
   unsigned Opc = MC6809InstrInfo::getDirLoadStoreOpcode(R, true);
   assert(Opc && "not a transit register");
@@ -4703,6 +4738,7 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
   case MC6809::Compare_i8_Sym:
   case MC6809::Compare_i16_Sym:
   case MC6809::Compare_ptr_Sym:
+    compareInFreeIndex(Builder, MI, 2, *this);
     wrapStagedCCSources(MI, [&] { expandCompareIdx(Builder, MI); });
     break;
   case MC6809::AddZext8_i16_Mem:
@@ -4813,6 +4849,8 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
         ExpansionMI = &*New;
         return expandPostRAPseudoImpl(*New);
       }
+    // Compared with memory, likewise.
+    compareInFreeIndex(Builder, MI, 1, *this);
     // The register-register compare stages what it must itself, and saves
     // the staging register only where it is live, as the unfused compare
     // does. A bracket here would save D round `cmpd <__rs0` or `cmpw
