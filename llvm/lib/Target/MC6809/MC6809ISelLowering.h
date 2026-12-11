@@ -36,6 +36,11 @@ public:
   // which is extraordinarily more expensive.
   bool isIntDivCheap(EVT VT, AttributeList Attr) const override { return true; }
 
+  // The result of a comparison is in the flags, and making a value of it to
+  // and with a flag from elsewhere costs several instructions; a branch on
+  // each costs one more branch.
+  bool branchOnConditionFromOtherBlock() const override { return true; }
+
   // CodeGenPrepare asks this of a call followed by a jump to a shared return,
   // and gives the call a return of its own if the answer is yes.
   bool mayBeEmittedAsTailCall(const CallInst *CI) const override;

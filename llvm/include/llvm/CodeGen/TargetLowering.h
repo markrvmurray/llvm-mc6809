@@ -657,6 +657,14 @@ public:
   /// avoided.
   bool isJumpExpensive() const { return JumpIsExpensive; }
 
+  /// A branch on conditions and'ed or or'ed together is emitted as a branch
+  /// for each, where jumps are not expensive, as long as every condition is
+  /// computed in the block. Return true to have the same done where one of
+  /// them comes from another block (a flag carried in a variable, and'ed with
+  /// a comparison): the comparison is then branched on, where otherwise its
+  /// result would be made into a value for the and.
+  virtual bool branchOnConditionFromOtherBlock() const { return false; }
+
   // Costs parameters used by
   // SelectionDAGBuilder::shouldKeepJumpConditionsTogether.
   // shouldKeepJumpConditionsTogether will use these parameter value to

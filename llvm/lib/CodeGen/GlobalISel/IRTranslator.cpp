@@ -1174,8 +1174,11 @@ void IRTranslatorImpl::emitBranchForMergedCondition(
     MachineBasicBlock *CurBB, MachineBasicBlock *SwitchBB,
     BranchProbability TProb, BranchProbability FProb, bool InvertCond) {
   // If the leaf of the tree is a comparison, merge the condition into
-  // the caseblock.
-  if (const CmpInst *BOp = dyn_cast<CmpInst>(Cond)) {
+  // the caseblock. (One from another block, which a target may ask to have
+  // branched on by itself, has been made into a value there: that is branched
+  // on, and the comparison is not made again.)
+  const CmpInst *BOp = dyn_cast<CmpInst>(Cond);
+  if (BOp && BOp->getParent() == CurBB->getBasicBlock()) {
     CmpInst::Predicate Condition;
     if (const ICmpInst *IC = dyn_cast<ICmpInst>(Cond)) {
       Condition = InvertCond ? IC->getInversePredicate() : IC->getPredicate();
@@ -1248,9 +1251,13 @@ void IRTranslatorImpl::findMergedConditions(
   // If this node is not part of the or/and tree, emit it as a branch.
   // Note that all nodes in the tree should have same opcode.
   bool BOpIsInOrAndTree = BOpc && BOpc == Opc && BOp->hasOneUse();
+  // An operand computed in another block ends the tree too, unless the target
+  // would branch on such an operand by itself.
+  bool OperandsHere = TLI->branchOnConditionFromOtherBlock() ||
+                      (isValInBlock(BOpOp0, CurBB->getBasicBlock()) &&
+                       isValInBlock(BOpOp1, CurBB->getBasicBlock()));
   if (!BOpIsInOrAndTree || BOp->getParent() != CurBB->getBasicBlock() ||
-      !isValInBlock(BOpOp0, CurBB->getBasicBlock()) ||
-      !isValInBlock(BOpOp1, CurBB->getBasicBlock())) {
+      !OperandsHere) {
     emitBranchForMergedCondition(Cond, TBB, FBB, CurBB, SwitchBB, TProb, FProb,
                                  InvertCond);
     return;

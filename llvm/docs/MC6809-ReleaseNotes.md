@@ -194,6 +194,11 @@ tag with no section here is not published.
   `test-iconv` is 7.4% faster at `-O2` and `-Os` and 2.1% faster with
   link-time optimisation; `getopt` is 50 bytes smaller at `-O2` and 71 at
   `-Os`.
+* **A flag and a comparison are each branched on.** For
+  `if (flag && a < b)` with the flag set earlier, the comparison's result was
+  made into a value, and'ed with the flag and tested: eleven instructions in
+  the test for this, now four. `strverscmp` is 5 bytes smaller and its test
+  1.6% faster (14 bytes and 4.9% on the 6309).
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled
