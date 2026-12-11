@@ -8238,6 +8238,16 @@ static void emit6809RegPairFromMem(MachineIRBuilder &Builder, Register LHS, Regi
   // this one, so its 0,s/1,s reads stay consistent.
   bool StagedLHS = needsMaterialization(LHS);
   unsigned StagePushed = (StagedLHS) ? pushStagingReg(Builder, MC6809::AD) : 0;
+  // When D is both the second source and the value kept across the window,
+  // the push that keeps it has already put the source at 0,s and 1,s: read
+  // it there rather than push it a second time (and pop that copy). The
+  // push then reads all of D, whatever is read of it afterwards.
+  bool SourceSaved = StagePushed == 2 && RHS == MC6809::AD;
+  if (SourceSaved) {
+    MachineInstr &Push = *std::prev(Builder.getInsertPt());
+    assert(Push.getOpcode() == MC6809::PSHSs && Push.getOperand(0).getReg() == MC6809::AD && "staging push of D expected");
+    Push.getOperand(0).setIsUndef(false);
+  }
 
   if (RHS.isPhysical() && MC6809::Imag16RegClass.contains(RHS)) {
     // Path (b-dp): RHS lives at a fixed direct-page address -- read its
@@ -8260,6 +8270,15 @@ static void emit6809RegPairFromMem(MachineIRBuilder &Builder, Register LHS, Regi
     // AD (= LHS), the AND becomes `LHS AND LHS = LHS` (wrong).
     //
     // Push the (still-correct) RHS first, then materialize LHS into AD.
+    if (SourceSaved) {
+      if (needsMaterialization(LHS))
+        materializeReg(Builder, LHS, MF);
+      Builder.buildInstr(OpcBO5).addDef(MC6809::AB, RegState::Implicit).addImm(1).addReg(MC6809::SS);
+      Builder.buildInstr(OpcAO0).addDef(MC6809::AA, RegState::Implicit).addReg(MC6809::SS);
+      dematerializeReg(Builder, MC6809::AD, OrigLHS, MF);
+      pullStagingReg(Builder, MC6809::AD, StagePushed);
+      return;
+    }
     if (needsMaterialization(RHS))
       RealRHS = materializeReg(Builder, RHS, MF);
 

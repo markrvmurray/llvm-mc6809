@@ -1,0 +1,84 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-expand-pseudos -verify-machineinstrs -o - %s | FileCheck %s
+# RUN: llc -mtriple=mc6809 -mcpu=hd6309 -run-pass=mc6809-expand-pseudos -verify-machineinstrs -o - %s | FileCheck %s
+
+# D taken from a 16-bit direct-page register while D is read afterwards (the
+# `b - a` arm of a subtraction GCD). The direct-page value is loaded into D,
+# so D is pushed to keep it; that push has already put the second source at
+# 0,s and 1,s, and is read there (on the 6309 too:
+# `subr` cannot name a direct-page register). It was pushed a second time and popped:
+# `pshs d ; pshs d ; ldd <rs0 ; subd ,s ; leas 2,s ; std <rs0 ; puls d`.
+# CHECK-LABEL: name: sub_d_kept
+# CHECK:      PSHSs $ad
+# CHECK-NEXT: LDDd $rs0
+# CHECK-NEXT: SUBBi_o5 1, $ss
+# CHECK-NEXT: SBCAi_o0 $ss
+# CHECK-NEXT: STDd undef $rs0
+# CHECK-NEXT: $ad = PULSs
+# CHECK-NEXT: RTSr
+---
+name: sub_d_kept
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $rs0
+    $rs0 = Sub_i16_Reg $rs0, $ad, implicit-def $nz, implicit-def $v, implicit-def $c
+    RTSr implicit $ad, implicit $rs0
+...
+
+# Only B is read afterwards: the push still keeps all of D, since all of it
+# is the source the subtract reads.
+# CHECK-LABEL: name: sub_d_low_kept
+# CHECK:      PSHSs $ad
+# CHECK-NOT:  undef $ad
+# CHECK-NEXT: LDDd $rs0
+# CHECK-NEXT: SUBBi_o5 1, $ss
+# CHECK-NEXT: SBCAi_o0 $ss
+# CHECK-NEXT: STDd undef $rs0
+# CHECK-NEXT: $ad = PULSs
+---
+name: sub_d_low_kept
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $rs0
+    $rs0 = Sub_i16_Reg $rs0, $ad, implicit-def $nz, implicit-def $v, implicit-def $c
+    RTSr implicit $ab, implicit $rs0
+...
+
+# D not read afterwards: nothing is kept, and the source is pushed once for
+# the subtract and popped.
+# CHECK-LABEL: name: sub_d_dead
+# CHECK:      PSHSs $ad
+# CHECK-NEXT: LDDd $rs0
+# CHECK-NEXT: SUBBi_o5 1, $ss
+# CHECK-NEXT: SBCAi_o0 $ss
+# CHECK-NEXT: LEASi_o5 2, $ss
+# CHECK-NEXT: STDd undef $rs0
+# CHECK-NEXT: RTSr
+---
+name: sub_d_dead
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $rs0
+    $rs0 = Sub_i16_Reg $rs0, killed $ad, implicit-def $nz, implicit-def $v, implicit-def $c
+    RTSr implicit $rs0
+...
+
+# The same for a carry-chain half (no 16-bit memory form): one push.
+# CHECK-LABEL: name: sub_carry_d_kept
+# CHECK:      PSHSs $ad
+# CHECK-NEXT: LDDd $rs0
+# CHECK-NEXT: SBCBi_o5 1, $ss
+# CHECK-NEXT: SBCAi_o0 $ss
+# CHECK-NEXT: STDd undef $rs0
+# CHECK-NEXT: $ad = PULSs
+---
+name: sub_carry_d_kept
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ad, $rs0, $c
+    $rs0 = SubSetCarryUse_i16_Reg $rs0, $ad, implicit-def $nz, implicit-def $v, implicit-def $c, implicit $c
+    RTSr implicit $ad, implicit $rs0
+...
