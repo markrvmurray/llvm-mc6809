@@ -511,8 +511,9 @@ void MC6809OneIndexRegister::rewriteBlock(MachineBasicBlock &MBB) {
 //   - a block that is a loop by itself, where the push and the pull are
 //     paid every time round (elsewhere the hint moved other values out of
 //     D for as much as it saved);
-//   - no other such word in flight at the same time (a swap: two words,
-//     and D for one was a push and a pull for the other as often as not).
+//   - one word at a time: of words in flight together (a swap), the one
+//     stored first, then the next loaded after that store. The other waits
+//     in the direct page, read and written through D where D is free.
 void MC6809OneIndexRegister::hintWordsInFlight(MachineBasicBlock &MBB) {
   if (!MBB.isSuccessor(&MBB))
     return;
@@ -538,9 +539,14 @@ void MC6809OneIndexRegister::hintWordsInFlight(MachineBasicBlock &MBB) {
       continue;
     Flights.push_back({Word, At[&Load], At[&Store]});
   }
+  // D holds one word at a time: of words in flight together, the one stored
+  // first is taken, then the next that is loaded after that store.
+  llvm::sort(Flights, [](const Flight &A, const Flight &B) { return A.To < B.To; });
+  unsigned Free = 0;
   for (const Flight &F : Flights) {
-    if (MRI->getRegAllocationHint(F.Word).first || any_of(Flights, [&](const Flight &O) { return O.Word != F.Word && O.From < F.To && F.From < O.To; }))
+    if (F.From < Free || MRI->getRegAllocationHint(F.Word).first)
       continue;
+    Free = F.To;
     MRI->setRegAllocationHint(F.Word, MC6809RI::PreferD, MC6809::AD);
     ++NumInFlight;
   }

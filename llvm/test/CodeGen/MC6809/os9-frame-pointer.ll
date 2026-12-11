@@ -127,16 +127,44 @@ done:
   ret void
 }
 
-; Two words in flight at once, a swap: D for one of them is a push and a
-; pull for the other, and which the allocator then gives it to is not this
-; pass's to say. Neither is asked for D, and the loop is as it was.
-; O2-LABEL: swap:
-; O2:       ldx <__rs0
-; O2-NEXT:  ldx ,x
-; O2-NEXT:  stx <__rs2
-; O2-NEXT:  ldx <__rs1
-; O2-NEXT:  ldx ,x
-; O2-NEXT:  stx <__rs3
+; Two words in flight at once, a swap: D holds one word at a time, so the
+; one stored first is asked for it, and the other waits in the direct page.
+; No push or pull of D; the count goes to the direct page on the 6809, to W
+; on the 6309.
+; CHECK-LABEL: swap:
+; CHECK-NOT:   pshs d
+; CHECK-NOT:   puls d
+; O2:          ldx <__rs1
+; O2-NEXT:     ldd ,x
+; O2-NEXT:     std <__rs3
+; O2-NEXT:     ldx <__rs2
+; O2-NEXT:     ldd ,x
+; O2-NEXT:     ldx <__rs1
+; O2-NEXT:     std ,x++
+; O2-NEXT:     stx <__rs1
+; O2-NEXT:     ldx <__rs2
+; O2-NEXT:     ldd <__rs3
+; O2-NEXT:     std ,x++
+; O2-NEXT:     stx <__rs2
+; O2-NEXT:     ldd <__rs0
+; O2-NEXT:     addd #-1
+; O2-NEXT:     std <__rs0
+; O2-NEXT:     bne
+; H63:         ldx <__rs0
+; H63-NEXT:    ldd ,x
+; H63-NEXT:    std <__rs2
+; H63-NEXT:    ldx <__rs1
+; H63-NEXT:    ldd ,x
+; H63-NEXT:    ldx <__rs0
+; H63-NEXT:    std ,x++
+; H63-NEXT:    stx <__rs0
+; H63-NEXT:    ldx <__rs1
+; H63-NEXT:    ldd <__rs2
+; H63-NEXT:    std ,x++
+; H63-NEXT:    stx <__rs1
+; H63-NEXT:    addw #-1
+; H63-NEXT:    bne
+; CHECK:       .Lfunc_end
 define void @swap(ptr %a, ptr %b, i16 %n) "frame-pointer"="all" {
 entry:
   %z = icmp eq i16 %n, 0

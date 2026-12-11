@@ -312,7 +312,9 @@ tag with no section here is not published.
   the direct page, and the count had D: D was pushed and pulled around the
   load of each word and around its store. The word now has D and the count
   waits in the direct page (in W on the 6309); a pass of the loop is 10
-  instructions where it was 15.
+  instructions where it was 15. A loop that swaps two words (`permute` in
+  getopt) gives D to the word stored first, and the other waits in the
+  direct page: 16 instructions a pass where it was 20, with no push or pull.
 * **OS-9, a pointer lent to X more than once is not kept in D between.**
   With a frame pointer X is the only index register, and a pointer kept in
   the frame was loaded into D and copied to X for each use: `ldd -2,y ;
