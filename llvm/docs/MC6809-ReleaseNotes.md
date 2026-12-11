@@ -173,6 +173,16 @@ tag with no section here is not published.
   bhi ; clrb ; bne ... ; ldb #1 ; beq`. It is now `cmpx 4,u ; bls`.
   `sig2str` is 7 to 11 bytes smaller at every level above `-O0`, and its
   test runs up to 3.7% faster.
+* **A loop's count is compared after its step.** A loop that steps its count
+  and tests it at the bottom (`do { ...; i += 10; } while (i < 340);`)
+  reached the backend comparing the count as it was before the step, so
+  the old count and the new were both held at the compare: `tfr d,y ;
+  leay 10,y ; cmpd #330` and `tfr y,d` back at the top. The compare is now
+  made of the stepped count (`leay 10,y ; cmpy #340`), where the count is
+  no wider than a register and nothing else uses the old one. `sig2str`
+  is up to 10 bytes smaller again and its test up to 8.9% faster; `fgets` is 8
+  to 10 bytes smaller. `vfprintf` changes in one loop and is allocated
+  differently for it: 56 bytes smaller at `-Os`, 58 larger at `-O2`.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

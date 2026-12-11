@@ -81,6 +81,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMC6809Target() {
   initializeMC6809DirectPageByteOperandsPass(PR);
   initializeMC6809SpillFlagsPass(PR);
   initializeMC6809BranchConditionValuesPass(PR);
+  initializeMC6809CompareAfterStepPass(PR);
   initializeMC6809StepAfterAccessPass(PR);
   initializeMC6809CarryMasksPass(PR);
   initializeMC6809SplitLogicalBranchesPass(PR);
@@ -279,6 +280,9 @@ void MC6809PassConfig::addIRPasses() {
     // InstCombine rewrites a pointer stepped after its access as one stepped
     // before it, undoing what the loop strength reducer has just arranged.
     addPass(createMC6809StepAfterAccessPass());
+    // And compares a count as it was before its step, which then wants the
+    // count before and the count after in a register each.
+    addPass(createMC6809CompareAfterStepPass());
     // Before CodeGenPrepare sinks a tested condition to its later uses.
     addPass(createMC6809BranchConditionValuesPass());
     // After every InstCombine: a select on an unsigned compare made a mask
