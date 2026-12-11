@@ -213,6 +213,12 @@ tag with no section here is not published.
   another call to the compare routine. One call now serves. `fma` is 280
   bytes smaller at `-Os`, and a test that checks every comparison of pairs of
   values is 14.7% faster.
+* **A 16-bit count whose low byte is used in its loop is stepped in X.** In
+  `for (i = 0; i < n; i++) c ^= (char)i;` the 6809 kept the count in D as two
+  byte additions, and the byte being built in memory. The count is now one
+  addition in an index register. The tests of `memset` and `strncpy`, which
+  fill and check buffers with `(char)i`, are 4% to 5% faster. (The 6309
+  already did this, in W.)
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

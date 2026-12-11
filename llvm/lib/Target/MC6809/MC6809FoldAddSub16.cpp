@@ -584,8 +584,19 @@ bool MC6809FoldAddSub16::runOnMachineFunction(MachineFunction &MF) {
   // subtract needs D, A and B are its halves, and D is saved and restored
   // around it (strcmp-1's fill loop, `*p++ = c` then `c + 1`: 4% slower).
   // The 6309 does it in W and keeps the byte in B (25% faster).
+  //
+  // The 6809's exception is a constant added to a word whose byte is read
+  // only in the chain's own block (OtherReadersIn): a 16-bit count whose low
+  // byte is used each time round, `c ^= (char)i` or `p[i] = (char)i`. As byte
+  // additions the count is tied to D for the whole loop, and whatever else
+  // wants an accumulator there lives in memory; as one addition it can be
+  // stepped in an index register (test-memset 3.8% faster, test-strncpy 5%).
+  // Not for a register or memory operand: on two registers the 16-bit
+  // operation goes through the stack (a test of open_memstream 4.8% slower).
+  // Not for a byte read in another block: that is the fill loop above, where
+  // the byte outlives the addition.
   bool Has6309 = MF.getSubtarget<MC6809Subtarget>().has6309();
-  auto SharedOnlyWithChains = [&](Register Byte) {
+  auto SharedOnlyWithChains = [&](Register Byte, const MachineBasicBlock *OtherReadersIn = nullptr) {
     if (MRI.hasOneNonDBGUse(Byte))
       return true;
     if (!FoldSharedExtracts)
@@ -593,7 +604,7 @@ bool MC6809FoldAddSub16::runOnMachineFunction(MachineFunction &MF) {
     if (Has6309)
       return true;
     for (const MachineInstr &U : MRI.use_nodbg_instructions(Byte))
-      if (!isChainByteOpcode(U.getOpcode()))
+      if (!isChainByteOpcode(U.getOpcode()) && U.getParent() != OtherReadersIn)
         return false;
     return true;
   };
@@ -713,8 +724,9 @@ bool MC6809FoldAddSub16::runOnMachineFunction(MachineFunction &MF) {
       SmallVector<MachineInstr *, 2> SrcDefsToErase;
       bool MaterialiseConst = false;
       int16_t ConstImm = 0;
-      if (LoSrcDef->getOpcode() == MC6809::EXTRACT_LO_i16 && HiSrcDef->getOpcode() == MC6809::EXTRACT_HI_i16 && LoSrcDef->getOperand(1).getReg() == HiSrcDef->getOperand(1).getReg() && SharedOnlyWithChains(LoSrc) &&
-          SharedOnlyWithChains(HiSrc)) {
+      const MachineBasicBlock *ConstantsBlock = Kind == Imm ? LoDef->getParent() : nullptr;
+      if (LoSrcDef->getOpcode() == MC6809::EXTRACT_LO_i16 && HiSrcDef->getOpcode() == MC6809::EXTRACT_HI_i16 && LoSrcDef->getOperand(1).getReg() == HiSrcDef->getOperand(1).getReg() && SharedOnlyWithChains(LoSrc, ConstantsBlock) &&
+          SharedOnlyWithChains(HiSrc, ConstantsBlock)) {
         // Extracted-halves minuend: the common `x +/- y`, `x - 1`, ... shape.
         // The 16-bit operation reads the word itself; a shared extract stays
         // for its other reader until that folds too.
