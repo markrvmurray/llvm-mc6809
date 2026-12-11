@@ -577,12 +577,38 @@ static bool isLastBeforeReturn(const Instruction &I) {
   return isa_and_nonnull<ReturnInst>(Next);
 }
 
+/// Whether nothing can write to memory between \p Load and \p CB, which it
+/// reaches on every way there: \p CB's block, and the blocks before it each
+/// with one predecessor, back to the block of \p Load. Judged on the IR,
+/// whose blocks all have their predecessors while the calls are lowered.
+static bool memoryUnchangedBetween(const LoadInst &Load, const CallBase &CB) {
+  if (!Load.isSimple())
+    return false;
+  auto Writes = [&](const Instruction &I) { return &I != &CB && !comesToNoCode(I) && (I.mayWriteToMemory() || isa<CallBase>(I)); };
+  const BasicBlock *Block = CB.getParent();
+  const Instruction *End = &CB;
+  for (unsigned Step = 0; Step != 8; ++Step) {
+    bool Here = Block == Load.getParent();
+    const Instruction *From = Here ? Load.getNextNode() : &Block->front();
+    if (any_of(make_range(From->getIterator(), End->getIterator()), Writes))
+      return false;
+    if (Here)
+      return true;
+    Block = Block->getUniquePredecessor();
+    if (!Block)
+      return false;
+    End = Block->getTerminator();
+  }
+  return false;
+}
+
 /// The load that gives the target \p Reg, if the jump can read the target
 /// again where it is made: a plain load of memory that never changes (an
-/// argument of the function's own, read where the function starts), or one in
-/// the jump's own block \p MBB with nothing after it that may write to
-/// memory.
-static const MachineInstr *targetReadAgain(Register Reg, const MachineRegisterInfo &MRI, const MachineBasicBlock &MBB) {
+/// argument of the function's own, read where the function starts), or one
+/// with nothing that may write to memory between it and the call \p CB:
+/// in the jump's own block \p MBB, or before it (`if (f) return f(x);`,
+/// where the target is tested first).
+static const MachineInstr *targetReadAgain(Register Reg, const MachineRegisterInfo &MRI, const MachineBasicBlock &MBB, const CallBase *CB) {
   const MachineInstr *Load = getDefIgnoringCopies(Reg, MRI);
   if (!Load || Load->getOpcode() != TargetOpcode::G_LOAD)
     return nullptr;
@@ -591,9 +617,12 @@ static const MachineInstr *targetReadAgain(Register Reg, const MachineRegisterIn
     return nullptr;
   if (MMO->isInvariant())
     return Load;
-  if (Load->getParent() != &MBB || any_of(make_range(std::next(MachineBasicBlock::const_iterator(Load)), MBB.end()), [](const MachineInstr &MI) { return MI.mayStore() || MI.isCall() || MI.hasUnmodeledSideEffects(); }))
-    return nullptr;
-  return Load;
+  if (Load->getParent() == &MBB && none_of(make_range(std::next(MachineBasicBlock::const_iterator(Load)), MBB.end()), [](const MachineInstr &MI) { return MI.mayStore() || MI.isCall() || MI.hasUnmodeledSideEffects(); }))
+    return Load;
+  const auto *Read = CB ? dyn_cast<LoadInst>(CB->getCalledOperand()) : nullptr;
+  if (Load->getParent() != &MBB && Read && MMO->getValue() == Read->getPointerOperand() && memoryUnchangedBetween(*Read, *CB))
+    return Load;
+  return nullptr;
 }
 
 /// Whether \p V, the target of the call \p CB or the address it is read
@@ -748,7 +777,7 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
   // hold it: from a global; from among this function's own arguments on the
   // stack; or at an offset from X, when X is free to be given the address or
   // the argument in it is that address (the object a method is called on).
-  if (const MachineInstr *Load = targetReadAgain(Info.Callee.getReg(), MRI, MIRBuilder.getMBB())) {
+  if (const MachineInstr *Load = targetReadAgain(Info.Callee.getReg(), MRI, MIRBuilder.getMBB(), Info.CB)) {
     Register Base = Load->getOperand(1).getReg();
     int64_t Offset = 0;
     if (const MachineInstr *Add = getOpcodeDef(TargetOpcode::G_PTR_ADD, Base, MRI))

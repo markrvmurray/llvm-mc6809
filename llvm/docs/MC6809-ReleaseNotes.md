@@ -817,8 +817,10 @@ calls each made last, run in constant stack.
   [handler,pcr]` (in an OS-9 module, `jmp [mc6809_os9_data(handler),u]`), and
   a function handed over on the stack is `jmp [2,s]`. An entry of a table
   chosen at run time is read by the jump too: `return ops[i]();` is `jmp
-  [d,x]` (and a call that is not last is `jsr [d,x]`). Any other goes through
-  X (`jmp ,x`), or through D when X carries an argument (`tfr d,pc`).
+  [d,x]` (and a call that is not last is `jsr [d,x]`). A pointer read from
+  memory and tested first, as in `if (f) return f(x);`, is read again by the
+  jump when nothing between could have written to memory. Any other goes
+  through X (`jmp ,x`), or through D when X carries an argument (`tfr d,pc`).
 * **When.** The arguments in X and B are free. An argument on the stack has
   to be the function's own, unchanged and in the same place, because the
   callee will find it there and this function's caller, who pushed it, will

@@ -295,13 +295,88 @@ define void @kept_over_call(ptr %f) {
   ret void
 }
 
-; X carries the argument, and the target is not read for the jump alone: it
-; is an address in an index register, not to be had in D for nothing.
+; X carries the argument, and the target is tested in another block first.
+; Nothing between can write to memory, so the jump reads the target again
+; where the test read it.
 ; CHECK-LABEL: tested_first:
-; CHECK:       jsr
-; CHECK-NOT:   tfr d,pc
+; CHECK:       ldd handler
+; CHECK-NEXT:  beq
+; CHECK-NEXT:  {{.*}}%bb.
+; ABS-NEXT:    jmp [handler]
+; PIC-NEXT:    jmp [handler,pc]
+; CHECK-NOT:   jsr
+; OS9-LABEL:   tested_first:
+; OS9:         jmp [mc6809_os9_data(handler),u]
 define i16 @tested_first(i16 %x) {
   %f = load ptr, ptr @handler
+  %none = icmp eq ptr %f, null
+  br i1 %none, label %done, label %go
+go:
+  %r = tail call i16 %f(i16 %x)
+  ret i16 %r
+done:
+  ret i16 0
+}
+
+; The same with a store on the way, which may change the target: it is not
+; read again, and with X taken it is kept for the call.
+; CHECK-LABEL: tested_first_then_stored:
+; CHECK:       jsr
+; CHECK-NOT:   jmp [handler
+define i16 @tested_first_then_stored(i16 %x, ptr %p) {
+  %f = load ptr, ptr @handler
+  %none = icmp eq ptr %f, null
+  br i1 %none, label %done, label %go
+go:
+  store i16 0, ptr %p
+  %r = tail call i16 %f(i16 %x)
+  ret i16 %r
+done:
+  ret i16 0
+}
+
+; A call on the way.
+; CHECK-LABEL: tested_first_then_called:
+; CHECK:       jsr
+; CHECK-NOT:   jmp [handler
+define i16 @tested_first_then_called(i16 %x) {
+  %f = load ptr, ptr @handler
+  %none = icmp eq ptr %f, null
+  br i1 %none, label %done, label %go
+go:
+  call void @gv()
+  %r = tail call i16 %f(i16 %x)
+  ret i16 %r
+done:
+  ret i16 0
+}
+
+; The block of the jump is reached two ways, one of them past a store: the
+; target is not read again.
+; CHECK-LABEL: tested_first_two_ways:
+; CHECK-NOT:   jmp [handler
+define i16 @tested_first_two_ways(i16 %x, ptr %p, i8 %c) {
+  %f = load ptr, ptr @handler
+  %none = icmp eq ptr %f, null
+  br i1 %none, label %done, label %test
+test:
+  %z = icmp eq i8 %c, 0
+  br i1 %z, label %go, label %write
+write:
+  store i16 0, ptr %p
+  br label %go
+go:
+  %r = tail call i16 %f(i16 %x)
+  ret i16 %r
+done:
+  ret i16 0
+}
+
+; A volatile read is made once.
+; CHECK-LABEL: tested_first_volatile:
+; CHECK-NOT:   jmp [handler
+define i16 @tested_first_volatile(i16 %x) {
+  %f = load volatile ptr, ptr @handler
   %none = icmp eq ptr %f, null
   br i1 %none, label %done, label %go
 go:
