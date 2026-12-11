@@ -3192,6 +3192,11 @@ skip_globalvalue_fold:
           CmpBrImmOpc = MC6809::CompareBranch_i16_Imm;
           RC = &MC6809::ACC16RegClass;
         }
+      } else if (LBank && LBank->getID() == MC6809::INDEXRegBankID && Ty == LLT::scalar(16) && CCOpt) {
+        // A word in the index bank (a pointer taken as an integer, say) is
+        // compared where it is: `cmpx #k` sets the flags as `cmpd #k` does.
+        CmpBrImmOpc = MC6809::CompareBranch_ptr_Imm;
+        RC = &MC6809::INDEX16RegClass;
       }
       if (CmpBrImmOpc && CCOpt) {
         if (auto Imm = FindImmRhs(Rhs); Imm && RBI.constrainGenericRegister(Lhs, *RC, *MRI)) {
@@ -3382,6 +3387,40 @@ skip_globalvalue_fold:
       const RegisterBank *LBank = RBI.getRegBank(Lhs, *MRI, TRI);
       const RegisterBank *RBank = RBI.getRegBank(Rhs, *MRI, TRI);
       bool BothAccum = LBank && RBank && LBank->getID() == MC6809::ACCUMRegBankID && RBank->getID() == MC6809::ACCUMRegBankID;
+      // A word in the index bank (an argument that came in X, say) is
+      // compared as well, taken to the accumulator bank. Left out, the
+      // branch got a compare, a 0 or 1 made from the flags, and a test of
+      // that: a byte live across three blocks, in B, which kept every word in
+      // a loop around it out of D. A word no other reader has given a class
+      // yet is an integer as good in D as in X, and is given the accumulator
+      // class outright: a copy to it was measured larger (a loop whose words
+      // then went round through X and a direct-page register).
+      auto IsWordBank = [](const RegisterBank *Bank) { return Bank && (Bank->getID() == MC6809::ACCUMRegBankID || Bank->getID() == MC6809::INDEXRegBankID); };
+      if (!BothAccum && Ty == LLT::scalar(16) && CCOpt && IsWordBank(LBank) && IsWordBank(RBank)) {
+        // One already given a class keeps it, and is copied: only an index
+        // class can be. Both are checked before either is changed.
+        auto Fits = [&](Register R, const RegisterBank *Bank) {
+          const TargetRegisterClass *Has = MRI->getRegClassOrNull(R);
+          return Bank->getID() != MC6809::INDEXRegBankID || !Has || TRI.getCommonSubClass(Has, &MC6809::INDEX16RegClass);
+        };
+        auto ToAccumulator = [&](Register &R, const RegisterBank *Bank) {
+          if (Bank->getID() != MC6809::INDEXRegBankID)
+            return;
+          if (!MRI->getRegClassOrNull(R)) {
+            giveClass(*MRI, R, &MC6809::ACC16RegClass, TII, TRI);
+            return;
+          }
+          RBI.constrainGenericRegister(R, MC6809::INDEX16RegClass, *MRI);
+          Register InAccumulator = MRI->createVirtualRegister(&MC6809::ACC16RegClass);
+          BuildMI(*MBB, MI, MI.getDebugLoc(), TII.get(TargetOpcode::COPY), InAccumulator).addReg(R);
+          R = InAccumulator;
+        };
+        if (Fits(Lhs, LBank) && Fits(Rhs, RBank)) {
+          ToAccumulator(Lhs, LBank);
+          ToAccumulator(Rhs, RBank);
+          BothAccum = true;
+        }
+      }
       unsigned CmpBrRegOpc = 0;
       const TargetRegisterClass *RC = nullptr;
       if (BothAccum && CCOpt) {

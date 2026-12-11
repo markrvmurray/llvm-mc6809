@@ -67,9 +67,9 @@ define i16 @sub_loaded_ptr(ptr %pp, i16 %v) {
 ; CHECK-NEXT:   rts
 
 ; A compare of an accumulator value against a register operand that must
-; survive. On the 6809 the accumulator value is in a direct-page register,
-; and the register is compared with it in place, the condition swapped
-; (v < q is q > v): nothing pushed or pulled.
+; survive, made as one compare and branch: on the 6809, D against U through
+; the stack (no register-register compare there); on the 6309, cmpr. No 0 or
+; 1 is made from the flags and tested.
 define i16 @cmp_keep_both(i16 %v, ptr %q) {
   %b = ptrtoint ptr %q to i16
   %r = icmp slt i16 %v, %b
@@ -77,9 +77,12 @@ define i16 @cmp_keep_both(i16 %v, ptr %q) {
   ret i16 %s
 }
 ; CHECK-LABEL: cmp_keep_both:
-; MC6809:       stx <__rs0
-; MC6809-NEXT:  ld[[R:[xu]]] {{[0-9]+}},s
-; MC6809-NEXT:  cmp[[R]] <__rs0
-; MC6809-NEXT:  {{l?}}bgt
-; HD6309:       cmpr {{[xu]}},d
+; MC6809:       ldu {{[0-9]+}},s
+; MC6809-NEXT:  pshs u
+; MC6809-NEXT:  cmpd ,s++
+; MC6809-NEXT:  {{l?}}blt
+; HD6309:       cmpr u,{{[dw]}}
 ; HD6309-NEXT:  {{l?}}blt
+; CHECK-NOT:    tstb
+; CHECK-NOT:    tstf
+; CHECK:        puls u,pc

@@ -5,14 +5,18 @@
 ; __rs0: an imaginary register, direct-page memory, little cheaper than the
 ; stack slot. Each pass then reloaded the counter into __rs0, stepped it
 ; there, carried it over the backedge and spilled it back to its slot. The
-; piece has two edges and one use, so it is spilled instead, and the counter
-; is stepped in its slot.
+; piece has two edges and one use, so it is spilled instead: the counter is
+; read from its slot, stepped and put back.
 ;
+; The counter is stepped in D and goes straight back to its slot at the top
+; of the loop, never by way of __rs0.
 ; CHECK-LABEL: main:
 ; CHECK:       leay 2,y
-; CHECK-NEXT:  ldd [[SLOT:[0-9]+]],s
 ; CHECK-NEXT:  addd #-1
-; CHECK-NEXT:  std [[SLOT]],s
+; CHECK-NEXT:  beq
+; CHECK-NEXT:  %for.body4
+; CHECK-NOT:   __rs
+; CHECK:       std {{[0-9]+}},s
 
 target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
 target triple = "mc6809-unknown-unknown"

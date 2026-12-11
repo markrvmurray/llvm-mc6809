@@ -36,9 +36,9 @@ define i16 @fill(i16 noundef %limit) optsize {
 ; CHECK-NEXT:    lbsr put
 ; CHECK-NEXT:    clra
 ; CHECK-NEXT:    clrb
-; CHECK-NEXT:    std <__rs0
+; CHECK-NEXT:    std <__rs1
 ; CHECK-NEXT:    cmpx #0
-; CHECK-NEXT:    blt .LBB0_7
+; CHECK-NEXT:    blt .LBB0_4
 ; CHECK-NEXT:  ; %bb.1: ; %cleanup.preheader
 ; CHECK-NEXT:    ldb #2
 ; CHECK-NEXT:    std 8,s ; 2-byte Folded Spill
@@ -46,38 +46,26 @@ define i16 @fill(i16 noundef %limit) optsize {
 ; CHECK-NEXT:    std 6,s ; 2-byte Folded Spill
 ; CHECK-NEXT:  .LBB0_2: ; %cleanup
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
-; CHECK-NEXT:    ldd <__rs0
-; CHECK-NEXT:    pshs d
-; CHECK-NEXT:    tfr x,d
-; CHECK-NEXT:    addd ,s
-; CHECK-NEXT:    leas 2,s
+; CHECK-NEXT:    ldd <__rs1
 ; CHECK-NEXT:    std <__rs0
-; CHECK-NEXT:    cmpu <__rs0
+; CHECK-NEXT:    tfr x,d
+; CHECK-NEXT:    addd <__rs0
+; CHECK-NEXT:    std <__rs1
+; CHECK-NEXT:    cmpu <__rs1
 ; CHECK-NEXT:    blt .LBB0_4
-; CHECK-NEXT:  ; %bb.3: ; %cleanup
-; CHECK-NEXT:    ; in Loop: Header=BB0_2 Depth=1
-; CHECK-NEXT:    clrb
-; CHECK-NEXT:    bra .LBB0_5
-; CHECK-NEXT:  .LBB0_4: ; %cleanup
-; CHECK-NEXT:    ; in Loop: Header=BB0_2 Depth=1
-; CHECK-NEXT:    ldb #1
-; CHECK-NEXT:  .LBB0_5: ; %cleanup
-; CHECK-NEXT:    ; in Loop: Header=BB0_2 Depth=1
-; CHECK-NEXT:    tstb
-; CHECK-NEXT:    bne .LBB0_7
-; CHECK-NEXT:  ; %bb.6: ; %for.cond
+; CHECK-NEXT:  ; %bb.3: ; %for.cond
 ; CHECK-NEXT:    ; in Loop: Header=BB0_2 Depth=1
 ; CHECK-NEXT:    ldd 8,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    std 2,s
 ; CHECK-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    std ,s
 ; CHECK-NEXT:    ldx #buffer
-; CHECK-NEXT:    ldd <__rs0
+; CHECK-NEXT:    ldd <__rs1
 ; CHECK-NEXT:    leax d,x
 ; CHECK-NEXT:    std 4,s ; 2-byte Folded Spill
 ; CHECK-NEXT:    lbsr put
 ; CHECK-NEXT:    ldd 4,s ; 2-byte Folded Reload
-; CHECK-NEXT:    std <__rs0
+; CHECK-NEXT:    std <__rs1
 ; CHECK-NEXT:    ldd 8,s ; 2-byte Folded Reload
 ; CHECK-NEXT:    addd #1
 ; CHECK-NEXT:    std 8,s ; 2-byte Folded Spill
@@ -87,8 +75,8 @@ define i16 @fill(i16 noundef %limit) optsize {
 ; CHECK-NEXT:    std 6,s ; 2-byte Folded Spill
 ; CHECK-NEXT:    cmpx #0
 ; CHECK-NEXT:    bge .LBB0_2
-; CHECK-NEXT:  .LBB0_7: ; %cleanup4
-; CHECK-NEXT:    ldx <__rs0
+; CHECK-NEXT:  .LBB0_4: ; %cleanup4
+; CHECK-NEXT:    ldx <__rs1
 ; CHECK-NEXT:    leas 10,s
 ; CHECK-NEXT:    puls u,pc
 entry:
