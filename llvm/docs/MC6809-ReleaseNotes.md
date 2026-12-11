@@ -814,11 +814,11 @@ calls each made last, run in constant stack.
   compiler calls for you (`return a / b;` is `lbra __divhi3`); and a function
   reached through a pointer. A pointer that is in memory is read by the jump
   itself: `return s->put(s, c);` is `jmp [4,x]`, a handler in a global is `jmp
-  [handler,pcr]`, and a function handed over on the stack is `jmp [2,s]`. An
-  entry of a table chosen at run time is read by the jump too: `return
-  ops[i]();` is `jmp [d,x]` (and a call that is not last is `jsr [d,x]`). Any
-  other goes through X (`jmp ,x`), or through D when X carries an argument
-  (`tfr d,pc`).
+  [handler,pcr]` (in an OS-9 module, `jmp [mc6809_os9_data(handler),u]`), and
+  a function handed over on the stack is `jmp [2,s]`. An entry of a table
+  chosen at run time is read by the jump too: `return ops[i]();` is `jmp
+  [d,x]` (and a call that is not last is `jsr [d,x]`). Any other goes through
+  X (`jmp ,x`), or through D when X carries an argument (`tfr d,pc`).
 * **When.** The arguments in X and B are free. An argument on the stack has
   to be the function's own, unchanged and in the same place, because the
   callee will find it there and this function's caller, who pushed it, will

@@ -46,6 +46,9 @@ private:
     Register Base;
     const GlobalValue *Global = nullptr;
     int64_t Offset = 0;
+    /// For AtGlobal on OS-9, MO_OS9_DATA or MO_OS9_BSS: read at an offset
+    /// from U, the data pointer.
+    unsigned Flags = 0;
   };
 
   bool isEligibleForTailCall(MachineIRBuilder &MIRBuilder, const CallLoweringInfo &Info, ArrayRef<ArgInfo> OutArgs, TailTarget &Target) const;

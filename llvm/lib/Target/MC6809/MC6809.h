@@ -39,6 +39,12 @@ class MC6809TargetMachine;
 /// both use this, so an object's access mode and placement agree.
 bool isOS9DataAreaObject(const GlobalVariable *GV);
 
+/// The access mode of a global on OS-9: MO_NO_FLAGS for an object in the
+/// body (PC-relative), MO_OS9_DATA or MO_OS9_BSS for one in the data area
+/// (U-relative). Agrees with the section selection through
+/// isOS9DataAreaObject.
+unsigned getOS9GlobalTargetFlags(const GlobalValue *GV);
+
 InstructionSelector *createMC6809InstructionSelector(const MC6809TargetMachine &TM, MC6809Subtarget &, MC6809RegisterBankInfo &);
 
 void initializeMC6809CombinerPass(PassRegistry &);

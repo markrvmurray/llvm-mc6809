@@ -84,31 +84,6 @@ static bool hasFakeUse(const MachineInstr &MI) {
   return false;
 }
 
-// The access mode of a global on OS-9: MO_NO_FLAGS for a body (PC-relative)
-// object, MO_OS9_DATA / MO_OS9_BSS for one in the data area (U-relative).
-// Agrees with the section selection (MC6809TargetObjectFile) through
-// isOS9DataAreaObject.
-static unsigned getOS9WritableGlobalTargetFlags(const GlobalValue *GV) {
-  const auto *GVar = dyn_cast<GlobalVariable>(GV->getAliaseeObject());
-  if (!GVar || !isOS9DataAreaObject(GVar))
-    return MC6809::MO_NO_FLAGS;
-  if (GVar->isDeclaration())
-    return MC6809::MO_OS9_DATA;
-
-  StringRef Section = GVar->getSection();
-  if (Section.starts_with(".bss"))
-    return MC6809::MO_OS9_BSS;
-  if (Section.starts_with(".data"))
-    return MC6809::MO_OS9_DATA;
-  // A pointer-holding constant sits in .data.rel.ro (the section selection
-  // puts it there even when zero-initialised), never in .bss.
-  if (GVar->isConstant())
-    return MC6809::MO_OS9_DATA;
-
-  const Constant *Init = GVar->getInitializer();
-  return Init->isNullValue() ? MC6809::MO_OS9_BSS : MC6809::MO_OS9_DATA;
-}
-
 // narrowToClass: returns a vreg of class `RC` holding the same value
 // as `R`.  If `R` is already in `RC`, returns `R` unchanged.
 // Otherwise emits a COPY to a fresh `RC`-classed vreg and returns
@@ -2382,7 +2357,7 @@ bool MC6809InstructionSelector::select(MachineInstr &MI) {
       // sets DP = U >> 8, so an object in the first page of the data area is
       // reached by direct addressing with its data-area offset as the byte
       // (the linker resolves it), exactly the fold below.
-      if (HaveGV && !IsDP && MF->getTarget().getTargetTriple().isOSOS9() && getOS9WritableGlobalTargetFlags(GV->getOperand(1).getGlobal()) != MC6809::MO_NO_FLAGS)
+      if (HaveGV && !IsDP && MF->getTarget().getTargetTriple().isOSOS9() && getOS9GlobalTargetFlags(GV->getOperand(1).getGlobal()) != MC6809::MO_NO_FLAGS)
         goto skip_globalvalue_fold;
       if (!HaveGV) {
         if (IsDP) {
@@ -2780,7 +2755,7 @@ skip_globalvalue_fold:
     // not pinned to IX + a COPY.
     if (MF->getTarget().getTargetTriple().isOSOS9()) {
       MachineOperand &GlobalOp = MI.getOperand(1);
-      unsigned OS9Flags = getOS9WritableGlobalTargetFlags(GlobalOp.getGlobal());
+      unsigned OS9Flags = getOS9GlobalTargetFlags(GlobalOp.getGlobal());
       if (OS9Flags != MC6809::MO_NO_FLAGS)
         GlobalOp.setTargetFlags(OS9Flags);
       // An extern-weak symbol may be undefined, and the C rule then says its

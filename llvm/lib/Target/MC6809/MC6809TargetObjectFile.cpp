@@ -9,6 +9,7 @@
 
 #include "MC6809TargetObjectFile.h"
 #include "MC6809.h"
+#include "MC6809InstrInfo.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/GlobalObject.h"
@@ -52,6 +53,27 @@ bool llvm::isOS9DataAreaObject(const GlobalVariable *GV) {
   if (GV->hasInitializer() && GV->getInitializer()->needsRelocation())
     return true;
   return false;
+}
+
+unsigned llvm::getOS9GlobalTargetFlags(const GlobalValue *GV) {
+  const auto *GVar = dyn_cast<GlobalVariable>(GV->getAliaseeObject());
+  if (!GVar || !isOS9DataAreaObject(GVar))
+    return MC6809::MO_NO_FLAGS;
+  if (GVar->isDeclaration())
+    return MC6809::MO_OS9_DATA;
+
+  StringRef Section = GVar->getSection();
+  if (Section.starts_with(".bss"))
+    return MC6809::MO_OS9_BSS;
+  if (Section.starts_with(".data"))
+    return MC6809::MO_OS9_DATA;
+  // A pointer-holding constant sits in .data.rel.ro (the section selection
+  // puts it there even when zero-initialised), never in .bss.
+  if (GVar->isConstant())
+    return MC6809::MO_OS9_DATA;
+
+  const Constant *Init = GVar->getInitializer();
+  return Init->isNullValue() ? MC6809::MO_OS9_BSS : MC6809::MO_OS9_DATA;
 }
 
 MCSection *MC6809TargetObjectFile::SelectSectionForGlobal(const GlobalObject *GO, SectionKind Kind, const TargetMachine &TM) const {

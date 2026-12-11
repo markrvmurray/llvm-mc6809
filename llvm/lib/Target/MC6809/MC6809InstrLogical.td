@@ -327,14 +327,15 @@ def TailJumpD : MC6809TailJumpIndirect { let Uses = [AD]; } // → TFRp pc, d
 // The same with the target read from memory by the jump itself: at an offset
 // from X (`jmp [4,x]`); at an offset from S, which by then is as the function
 // found it (`jmp [2,s]`, its first argument on the stack); or from a global
-// (`jmp [handler]`, and `jmp [handler,pcr]` in position-independent code).
+// (`jmp [handler]`, `jmp [handler,pcr]` in position-independent code, and
+// `jmp [mc6809_os9_data(handler),u]` in an OS-9 module's data area).
 class MC6809TailJumpAtOffset : MC6809TailJumpIndirect { // → JMPi_o0I, JMPi_o8I or JMPi_o16I
   let InOperandList = (ins imm16:$offset);
   let Size = 4;
 }
 def TailJumpAtX : MC6809TailJumpAtOffset { let Uses = [IX]; }
 def TailJumpAtStack : MC6809TailJumpAtOffset;
-def TailJumpAtGlobal : MC6809TailJumpIndirect { // → JMPi_eI or JMPi_o16PCI
+def TailJumpAtGlobal : MC6809TailJumpIndirect { // → JMPi_eI, JMPi_o16PCI, or JMPi_o16I from U in an OS-9 data area
   let InOperandList = (ins label:$from);
   let Size = 4;
 }

@@ -758,12 +758,18 @@ bool MC6809CallLowering::isEligibleForTailCall(MachineIRBuilder &MIRBuilder, con
       }
     const MachineInstr *BaseDef = getDefIgnoringCopies(Base, MRI);
     if (BaseDef && BaseDef->getOpcode() == TargetOpcode::G_GLOBAL_VALUE) {
-      // Not in an OS-9 module, whose data is reached from U at an offset the
-      // linker works out, nor in the direct page, whose addresses are bytes.
+      // In an OS-9 module a global the module writes is in the data area,
+      // reached from U at an offset the linker works out (`jmp
+      // [mc6809_os9_data(handler),u]`): U is the data pointer, which the
+      // epilogue leaves alone. One in the body is read PC-relative, as it is
+      // anywhere in position-independent code. Not in the direct page, whose
+      // addresses are bytes.
       const GlobalValue *Global = BaseDef->getOperand(1).getGlobal();
       Offset += BaseDef->getOperand(1).getOffset();
-      if (!MF.getTarget().getTargetTriple().isOSOS9() && Global->getAddressSpace() != MC6809::AS_DirectPage && !Global->isThreadLocal() && isInt<16>(Offset)) {
-        Target = {TailTarget::AtGlobal, Register(), Global, Offset};
+      unsigned Flags = MF.getTarget().getTargetTriple().isOSOS9() ? getOS9GlobalTargetFlags(Global) : MC6809::MO_NO_FLAGS;
+      bool Reached = Flags != MC6809::MO_NO_FLAGS || !MF.getTarget().getTargetTriple().isOSOS9() || MF.getTarget().isPositionIndependent();
+      if (Reached && Global->getAddressSpace() != MC6809::AS_DirectPage && !Global->isThreadLocal() && isInt<16>(Offset)) {
+        Target = {TailTarget::AtGlobal, Register(), Global, Offset, Flags};
         return true;
       }
     } else if (BaseDef && BaseDef->getOpcode() == TargetOpcode::G_FRAME_INDEX) {
@@ -903,7 +909,7 @@ bool MC6809CallLowering::lowerTailCall(MachineIRBuilder &MIRBuilder, CallLowerin
     Jump.addImm(Target.Offset);
     break;
   case TailTarget::AtGlobal:
-    Jump.addGlobalAddress(Target.Global, Target.Offset);
+    Jump.addGlobalAddress(Target.Global, Target.Offset, Target.Flags);
     break;
   default:
     break;

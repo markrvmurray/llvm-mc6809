@@ -209,11 +209,16 @@ void MC6809AsmPrinter::emitInstruction(const MachineInstr *MI) {
     return;
   }
   if (MI->getOpcode() == MC6809::TailJumpAtGlobal) {
+    // In an OS-9 module's data area: `jmp [mc6809_os9_data(handler),u]`.
+    unsigned Flags = MI->getOperand(0).getTargetFlags();
+    bool InDataArea = Flags == MC6809::MO_OS9_DATA || Flags == MC6809::MO_OS9_BSS;
     MCInst JMP;
-    JMP.setOpcode(TM.isPositionIndependent() ? MC6809::JMPi_o16PCI : MC6809::JMPi_eI);
+    JMP.setOpcode(InDataArea ? MC6809::JMPi_o16I : TM.isPositionIndependent() ? MC6809::JMPi_o16PCI : MC6809::JMPi_eI);
     MCOperand From;
     lowerOperand(MI->getOperand(0), From);
     JMP.addOperand(From);
+    if (InDataArea)
+      JMP.addOperand(MCOperand::createReg(MC6809::SU));
     EmitToStreamer(*OutStreamer, JMP);
     return;
   }

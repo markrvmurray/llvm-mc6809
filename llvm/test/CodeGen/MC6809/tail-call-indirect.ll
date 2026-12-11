@@ -18,14 +18,15 @@
 ; --- Read by the jump ---
 
 ; From a global. In an OS-9 module the global is in the data area, reached
-; from U at an offset the linker works out: read into X as before.
+; from U at an offset the linker works out, and U, the data pointer, is
+; still that at the jump.
 ; CHECK-LABEL: from_global:
 ; CHECK-NEXT:  {{.*}}%bb.0
 ; ABS-NEXT:    jmp [handler]
 ; PIC-NEXT:    jmp [handler,pc]
 ; OS9-LABEL:   from_global:
-; OS9:         ldx mc6809_os9_data(handler),u
-; OS9-NEXT:    jmp ,x
+; OS9-NEXT:  {{.*}}%bb.0
+; OS9-NEXT:    jmp [mc6809_os9_data(handler),u]
 define void @from_global() {
   %f = load ptr, ptr @handler
   tail call void %f()
