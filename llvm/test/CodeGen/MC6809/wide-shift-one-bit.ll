@@ -520,8 +520,7 @@ define i64 @left_two_bits(i64 %x) {
 ; M6809-NEXT:    std 4,s
 ; M6809-NEXT:    ldd <__rs1
 ; M6809-NEXT:    std 2,s
-; M6809-NEXT:    tfr x,d
-; M6809-NEXT:    std ,s
+; M6809-NEXT:    stx ,s
 ; M6809-NEXT:    ldd #2
 ; M6809-NEXT:    std 8,s
 ; M6809-NEXT:    leax 10,s
@@ -537,8 +536,7 @@ define i64 @left_two_bits(i64 %x) {
 ; M6809-NEXT:    std 4,u
 ; M6809-NEXT:    ldd <__rs1
 ; M6809-NEXT:    std 2,u
-; M6809-NEXT:    tfr x,d
-; M6809-NEXT:    std ,u
+; M6809-NEXT:    stx ,u
 ; M6809-NEXT:    leas 18,s
 ; M6809-NEXT:    puls u,pc
 ;

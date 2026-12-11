@@ -1,0 +1,92 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# A word on its way between memory and an index register that was given D
+# to live in: with D wanted for nothing else the index register is stored,
+# or loaded, itself.
+
+# CHECK-LABEL: name: store
+# CHECK:      bb.0:
+# CHECK-NOT:    TFRp
+# CHECK:        STXi_o5 2, $iy
+# CHECK-NEXT:   RTSr
+---
+name: store
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $iy
+    $ad = TFRp $ix
+    STDi_o5 2, $iy, implicit killed $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z
+    RTSr
+...
+
+# CHECK-LABEL: name: load
+# CHECK:      bb.0:
+# CHECK-NEXT:   liveins:
+# CHECK-NEXT:   {{  $}}
+# CHECK-NEXT:   LDXi_o8 100, $iy
+# CHECK-NEXT:   RTSr implicit $ix
+---
+name: load
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $iy
+    LDDi_o8 100, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp killed $ad
+    RTSr implicit $ix
+...
+
+# A store into a register kept in the direct page still says that it
+# defines that register.
+# CHECK-LABEL: name: store_direct_page
+# CHECK:      bb.0:
+# CHECK-NOT:    TFRp
+# CHECK:        STXd undef $rs1, {{.*}}implicit-def $rs1
+# CHECK:      bb.1:
+# CHECK:        LDDd $rs1
+---
+name: store_direct_page
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $ix
+    $ad = TFRp $ix
+    STDd undef $rs1, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs1
+    JSRe 4096, implicit-def $ad, implicit-def $aa, implicit-def $ab, implicit-def $ix
+  bb.1:
+    liveins: $rs1
+    LDDd $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    RTSr implicit $ad
+...
+
+# D is read afterwards: it is still wanted there.
+# CHECK-LABEL: name: d_read_after
+# CHECK:        $ad = TFRp $ix
+# CHECK-NEXT:   STDi_o5 2, $iy
+---
+name: d_read_after
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $iy
+    $ad = TFRp $ix
+    STDi_o5 2, $iy, implicit $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z
+    RTSr implicit $ad
+...
+
+# The stack pointer is not a value to be loaded behind the frame's back.
+# CHECK-LABEL: name: stack_pointer
+# CHECK:        LDDi_o5 2, $iy
+# CHECK-NEXT:   $ss = TFRp killed $ad
+---
+name: stack_pointer
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $iy
+    LDDi_o5 2, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    $ss = TFRp killed $ad
+    RTSr
+...

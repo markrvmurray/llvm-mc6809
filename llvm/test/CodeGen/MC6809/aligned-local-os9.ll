@@ -162,8 +162,7 @@ define void @modf_parts() {
 ; CHECK-NEXT:    std 4,s
 ; CHECK-NEXT:    ldd <__rs1
 ; CHECK-NEXT:    std 2,s
-; CHECK-NEXT:    tfr x,d
-; CHECK-NEXT:    std ,s
+; CHECK-NEXT:    stx ,s
 ; CHECK-NEXT:    leax 24,s
 ; CHECK-NEXT:    stx 8,s
 ; CHECK-NEXT:    leax 16,s

@@ -248,6 +248,13 @@ tag with no section here is not published.
   is four cycles in native mode, keeps `tfr`. Code size does not change; the
   6809 levels are 0.08% to 0.17% faster, with nearly every test a little
   quicker.
+* **An index register is stored and loaded itself, not through D.** A word
+  that arrived in an index register and was given D to live in was moved
+  there to be stored, `tfr x,d ; std 2,s`, and one wanted in an index
+  register was loaded into D and moved, `ldd 2,s ; tfr d,x`. With D wanted
+  for nothing else these are `stx 2,s` and `ldx 2,s`, at every optimisation
+  level. picolibc is 158 bytes smaller at `-Os` and 173 at `-Oz`; 1,301 of
+  3,586 measured runs are faster and none slower.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

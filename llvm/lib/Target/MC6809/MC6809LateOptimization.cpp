@@ -3351,6 +3351,19 @@ bool MC6809LateOptimization::elideLoadsHeldOnEntry(MachineFunction &MF) const {
   return Changed;
 }
 
+// The load or store of index register To that addresses what Opc, a load
+// or store of D in the direct page or at an offset from a register, does;
+// 0 if Opc is not one, or To has no such form.
+static unsigned sameAccessOf(unsigned Opc, Register To, bool IsStore) {
+  if (auto Dir = MC6809InstrInfo::getDirLoadStore(Opc))
+    return Dir->Value == MC6809::AD && Dir->IsStore == IsStore ? MC6809InstrInfo::getDirLoadStoreOpcode(To, IsStore) : 0;
+  auto Idx = MC6809InstrInfo::getIdxLoadStore(Opc);
+  if (!Idx || Idx->Value != MC6809::AD || Idx->IsStore != IsStore)
+    return 0;
+  unsigned Wide = MC6809InstrInfo::getIdxLoadStoreOpcode(To, IsStore, 0x4000);
+  return Wide ? MC6809InstrInfo::getIdxSibling(Wide, *MC6809InstrInfo::getIdxForm(Opc)) : 0;
+}
+
 // Neither byte of D is read after From before it is written again, or
 // before the function returns. Reads are taken from the operands, which
 // name every register read; writes from knownRegsWritten, which does not
@@ -3568,6 +3581,46 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
                 Changed = true;
                 continue;
               }
+            }
+          }
+          // `ldd 2,y ; tfr d,x` with D wanted for nothing else is `ldx 2,y`,
+          // and `tfr x,d ; std 2,y` is `stx 2,y`: a word on its way between
+          // memory and an index register that was given D to live in. The
+          // flags are the same, set from the word by the load or the store.
+          if (At != MBB->begin()) {
+            auto Prev = prev_nodbg(At, MBB->begin());
+            MachineInstr *Access = nullptr;
+            Register Index;
+            bool IsStore = false;
+            if (MI.getOpcode() == MC6809::TFRp && MI.getOperand(1).getReg() == MC6809::AD) {
+              Access = &*Prev;
+              Index = MI.getOperand(0).getReg();
+            } else if (Prev->getOpcode() == MC6809::TFRp && Prev->getOperand(0).getReg() == MC6809::AD) {
+              Access = &MI;
+              Index = Prev->getOperand(1).getReg();
+              IsStore = true;
+            }
+            unsigned Opc = Access && (Index == MC6809::IX || Index == MC6809::IY || Index == MC6809::SU) ? sameAccessOf(Access->getOpcode(), Index, IsStore) : 0;
+            if (Opc && accumulatorDeadAfter(*MBB, At, TRI)) {
+              MachineInstrBuilder Direct = BuildMI(*MBB, MI, Access->getDebugLoc(), TII.get(Opc));
+              for (const MachineOperand &MO : Access->explicit_operands())
+                Direct.add(MO);
+              // What the access says besides its own D and flags: that a
+              // store into the direct page defines the register kept there.
+              for (const MachineOperand &MO : Access->implicit_operands())
+                if (MO.isReg() && !TRI.regsOverlap(MO.getReg(), MC6809::AD) && !TRI.regsOverlap(MO.getReg(), MC6809::CC))
+                  Direct.add(MO);
+              Direct.cloneMemRefs(*Access);
+              Direct->setFlags(Access->getFlags());
+              // D is as it was before the pair, which is not recorded.
+              K.Val[KA].reset();
+              K.Val[KB].reset();
+              stepKnownConstants(*Direct, K, TRI);
+              Prev->eraseFromParent();
+              MI.eraseFromParent();
+              ++NumTransfersThroughDFolded;
+              Changed = true;
+              continue;
             }
           }
           stepKnownConstants(MI, K, TRI);

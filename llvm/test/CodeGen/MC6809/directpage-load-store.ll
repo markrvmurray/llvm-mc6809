@@ -38,8 +38,7 @@ define void @store_byte(i8 %v) {
 define i16 @load_word() {
 ; CHECK-LABEL: load_word:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldd <mc6809_8(g_word)
-; CHECK-NEXT:    tfr d,x
+; CHECK-NEXT:    ldx <mc6809_8(g_word)
 ; CHECK-NEXT:    rts
   %v = load i16, ptr addrspace(1) @g_word, align 1
   ret i16 %v
@@ -48,8 +47,7 @@ define i16 @load_word() {
 define void @store_word(i16 %v) {
 ; CHECK-LABEL: store_word:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    tfr x,d
-; CHECK-NEXT:    std <mc6809_8(g_word)
+; CHECK-NEXT:    stx <mc6809_8(g_word)
 ; CHECK-NEXT:    rts
   store i16 %v, ptr addrspace(1) @g_word, align 1
   ret void

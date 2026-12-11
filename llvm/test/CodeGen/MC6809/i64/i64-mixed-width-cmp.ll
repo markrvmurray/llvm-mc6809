@@ -146,8 +146,7 @@ define i1 @ult_i64_zext_i16(i64 %a, i16 %b) {
 ; O0-NEXT:    std 12,s
 ; O0-NEXT:    std 10,s
 ; O0-NEXT:    std 8,s
-; O0-NEXT:    tfr x,d
-; O0-NEXT:    std 14,s
+; O0-NEXT:    stx 14,s
 ; O0-NEXT:    leax 16,s
 ; O0-NEXT:    lbsr __ucmpdi2
 ; O0-NEXT:    ldd 18,s

@@ -119,8 +119,7 @@ define i64 @mul_neg1(i64 %x) {
 ; O0-NEXT:    std 4,s
 ; O0-NEXT:    ldd <__rs1
 ; O0-NEXT:    std 2,s
-; O0-NEXT:    tfr x,d
-; O0-NEXT:    std ,s
+; O0-NEXT:    stx ,s
 ; O0-NEXT:    ldd #-1
 ; O0-NEXT:    std 14,s
 ; O0-NEXT:    std 12,s
@@ -139,8 +138,7 @@ define i64 @mul_neg1(i64 %x) {
 ; O0-NEXT:    std 4,u
 ; O0-NEXT:    ldd <__rs1
 ; O0-NEXT:    std 2,u
-; O0-NEXT:    tfr x,d
-; O0-NEXT:    std ,u
+; O0-NEXT:    stx ,u
 ; O0-NEXT:    leas 24,s
 ; O0-NEXT:    puls u,pc
 ;

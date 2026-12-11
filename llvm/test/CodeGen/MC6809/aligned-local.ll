@@ -142,8 +142,7 @@ define dso_local noundef zeroext i1 @mulo(i64 noundef %a, i64 noundef %b, ptr no
 ; CHECK-NEXT:    std 2,s
 ; CHECK-NEXT:    ldd <__rs2
 ; CHECK-NEXT:    std ,s
-; CHECK-NEXT:    tfr x,d
-; CHECK-NEXT:    std 14,s
+; CHECK-NEXT:    stx 14,s
 ; CHECK-NEXT:    ldd 44,s
 ; CHECK-NEXT:    std 12,s
 ; CHECK-NEXT:    ldd 42,s

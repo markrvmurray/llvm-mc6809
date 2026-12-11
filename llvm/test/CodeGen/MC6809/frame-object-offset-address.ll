@@ -18,8 +18,8 @@ declare void @g(ptr)
 ; CHECK-NEXT:    rts
 ; O0-LABEL: store_and_load:
 ; O0-NOT:      pshs
-; O0:          std 2,s
-; O0-NEXT:     ldd 4,s
+; O0:          stx 2,s
+; O0-NEXT:     ldx 4,s
 define i16 @store_and_load(i16 %x) {
   %a = alloca [4 x i16]
   %p = getelementptr i16, ptr %a, i16 1

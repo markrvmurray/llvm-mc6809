@@ -113,8 +113,8 @@ done:
 ; goes through it.
 ; CHECK-LABEL: indirect:
 ; CHECK:       {{tfr s,y|leay ,s}}
-; CHECK-NEXT:  tfr x,d
-; CHECK-DAG:   std 2,y
+; O2-NOT:      tfr
+; CHECK-DAG:   {{stx|std}} 2,y
 ; CHECK-DAG:   ldx 6,y
 ; CHECK:       jsr [2,y]
 ; CHECK-NEXT:  {{tfr y,s|leas ,y}}

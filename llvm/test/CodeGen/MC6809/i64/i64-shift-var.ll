@@ -49,8 +49,7 @@ define i64 @shl_i64_by_i8(i64 %x, i8 %n) {
 ; O0-NEXT:    std 4,u
 ; O0-NEXT:    ldd <__rs1
 ; O0-NEXT:    std 2,u
-; O0-NEXT:    tfr x,d
-; O0-NEXT:    std ,u
+; O0-NEXT:    stx ,u
 ; O0-NEXT:    leas 18,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -90,8 +89,7 @@ define i64 @shl_i64_by_i8(i64 %x, i8 %n) {
 ; O2-NEXT:    std 4,u
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    std 2,u
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,u
+; O2-NEXT:    stx ,u
 ; O2-NEXT:    leas 18,s
 ; O2-NEXT:    puls u,pc
   %nn = zext i8 %n to i64
@@ -138,8 +136,7 @@ define i64 @lshr_i64_by_i16(i64 %x, i16 %n) {
 ; O0-NEXT:    std 4,u
 ; O0-NEXT:    ldd <__rs1
 ; O0-NEXT:    std 2,u
-; O0-NEXT:    tfr x,d
-; O0-NEXT:    std ,u
+; O0-NEXT:    stx ,u
 ; O0-NEXT:    leas 18,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -181,8 +178,7 @@ define i64 @lshr_i64_by_i16(i64 %x, i16 %n) {
 ; O2-NEXT:    std 4,u
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    std 2,u
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,u
+; O2-NEXT:    stx ,u
 ; O2-NEXT:    leas 18,s
 ; O2-NEXT:    puls u,pc
   %nn = zext i16 %n to i64
@@ -229,8 +225,7 @@ define i64 @ashr_i64_by_i32(i64 %x, i32 %n) {
 ; O0-NEXT:    std 4,u
 ; O0-NEXT:    ldd <__rs1
 ; O0-NEXT:    std 2,u
-; O0-NEXT:    tfr x,d
-; O0-NEXT:    std ,u
+; O0-NEXT:    stx ,u
 ; O0-NEXT:    leas 18,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -272,8 +267,7 @@ define i64 @ashr_i64_by_i32(i64 %x, i32 %n) {
 ; O2-NEXT:    std 4,u
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    std 2,u
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,u
+; O2-NEXT:    stx ,u
 ; O2-NEXT:    leas 18,s
 ; O2-NEXT:    puls u,pc
   %nn = zext i32 %n to i64
@@ -320,8 +314,7 @@ define i64 @shl_i64_by_i32_sext(i64 %x, i32 %n) {
 ; O0-NEXT:    std 4,u
 ; O0-NEXT:    ldd <__rs1
 ; O0-NEXT:    std 2,u
-; O0-NEXT:    tfr x,d
-; O0-NEXT:    std ,u
+; O0-NEXT:    stx ,u
 ; O0-NEXT:    leas 18,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -363,8 +356,7 @@ define i64 @shl_i64_by_i32_sext(i64 %x, i32 %n) {
 ; O2-NEXT:    std 4,u
 ; O2-NEXT:    ldd <__rs1
 ; O2-NEXT:    std 2,u
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,u
+; O2-NEXT:    stx ,u
 ; O2-NEXT:    leas 18,s
 ; O2-NEXT:    puls u,pc
   %nn = sext i32 %n to i64

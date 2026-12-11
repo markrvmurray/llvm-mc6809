@@ -65,8 +65,7 @@ define i32 @shl_i32_7(i32 %x) {
 ; O0-NEXT:    ldd 8,s
 ; O0-NEXT:    ldx 6,s
 ; O0-NEXT:    std 2,u
-; O0-NEXT:    tfr x,d
-; O0-NEXT:    std ,u
+; O0-NEXT:    stx ,u
 ; O0-NEXT:    leas 10,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -78,8 +77,7 @@ define i32 @shl_i32_7(i32 %x) {
 ; O2-NEXT:    ldd 16,s
 ; O2-NEXT:    ldx 14,s
 ; O2-NEXT:    std 2,s
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,s
+; O2-NEXT:    stx ,s
 ; O2-NEXT:    ldd #7
 ; O2-NEXT:    std 4,s
 ; O2-NEXT:    leax 6,s
@@ -87,8 +85,7 @@ define i32 @shl_i32_7(i32 %x) {
 ; O2-NEXT:    ldd 8,s
 ; O2-NEXT:    ldx 6,s
 ; O2-NEXT:    std 2,u
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,u
+; O2-NEXT:    stx ,u
 ; O2-NEXT:    leas 10,s
 ; O2-NEXT:    puls u,pc
   %r = shl i32 %x, 7
@@ -164,8 +161,7 @@ define i32 @shl_i32_15(i32 %x) {
 ; O0-NEXT:    ldd 8,s
 ; O0-NEXT:    ldx 6,s
 ; O0-NEXT:    std 2,u
-; O0-NEXT:    tfr x,d
-; O0-NEXT:    std ,u
+; O0-NEXT:    stx ,u
 ; O0-NEXT:    leas 10,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -177,8 +173,7 @@ define i32 @shl_i32_15(i32 %x) {
 ; O2-NEXT:    ldd 16,s
 ; O2-NEXT:    ldx 14,s
 ; O2-NEXT:    std 2,s
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,s
+; O2-NEXT:    stx ,s
 ; O2-NEXT:    ldd #15
 ; O2-NEXT:    std 4,s
 ; O2-NEXT:    leax 6,s
@@ -186,8 +181,7 @@ define i32 @shl_i32_15(i32 %x) {
 ; O2-NEXT:    ldd 8,s
 ; O2-NEXT:    ldx 6,s
 ; O2-NEXT:    std 2,u
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,u
+; O2-NEXT:    stx ,u
 ; O2-NEXT:    leas 10,s
 ; O2-NEXT:    puls u,pc
   %r = shl i32 %x, 15
@@ -237,8 +231,7 @@ define i32 @shl_i32_31(i32 %x) {
 ; O0-NEXT:    ldd 8,s
 ; O0-NEXT:    ldx 6,s
 ; O0-NEXT:    std 2,u
-; O0-NEXT:    tfr x,d
-; O0-NEXT:    std ,u
+; O0-NEXT:    stx ,u
 ; O0-NEXT:    leas 10,s
 ; O0-NEXT:    puls u,pc
 ;
@@ -250,8 +243,7 @@ define i32 @shl_i32_31(i32 %x) {
 ; O2-NEXT:    ldd 16,s
 ; O2-NEXT:    ldx 14,s
 ; O2-NEXT:    std 2,s
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,s
+; O2-NEXT:    stx ,s
 ; O2-NEXT:    ldd #31
 ; O2-NEXT:    std 4,s
 ; O2-NEXT:    leax 6,s
@@ -259,8 +251,7 @@ define i32 @shl_i32_31(i32 %x) {
 ; O2-NEXT:    ldd 8,s
 ; O2-NEXT:    ldx 6,s
 ; O2-NEXT:    std 2,u
-; O2-NEXT:    tfr x,d
-; O2-NEXT:    std ,u
+; O2-NEXT:    stx ,u
 ; O2-NEXT:    leas 10,s
 ; O2-NEXT:    puls u,pc
   %r = shl i32 %x, 31
