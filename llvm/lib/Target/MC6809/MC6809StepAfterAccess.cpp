@@ -33,8 +33,10 @@
 //
 // Only where the step can then be folded into an access (the target says
 // which steps an access of which type can take), and only where nothing
-// else reads the pointer as it was before the step: such a reader would
-// want both, and two index registers are all there are.
+// else reads the pointer as it was before the step but a load or a store
+// at a constant offset from it, which reads the new pointer as well:
+// any other reader would want both, and two index registers are all there
+// are.
 //
 // The first step is taken by a read through the starting pointer ahead of
 // the loop where there is one, and by the loop's own last step where the
@@ -134,6 +136,42 @@ static BasicBlock *blockToStepIn(const Instruction &Stepped, const PHINode &Carr
     if (all_of(Readers, [&](BasicBlock *Reader) { return DT.dominates(Reader, BB); }))
       return BB;
   return nullptr;
+}
+
+// What reads Carried, the pointer before its step, besides the step: true
+// if each is the address of a plain load or store at a constant offset from
+// it, made ahead of the end of StepIn each time round (`p[0] = p[1]` with
+// the store through the stepped pointer: the load reads two on from the
+// pointer as it was). Such a reader does as well off the pointer that is to
+// go round the loop in its place, a step less far, and wants no register of
+// its own. Anything else that reads the pointer as it was wants both, and
+// two index registers are all there are; and an access through the pointer
+// just as it was takes the step itself, the loop being right as it is.
+static bool readAtOffsetsAheadOfStep(PHINode &Carried, const Instruction &Stepped, const BasicBlock &StepIn, const Loop &L, const DataLayout &DL, const DominatorTree &DT, const LoopInfo &LI, SmallVectorImpl<std::pair<Use *, APInt>> &Addresses) {
+  auto IsAddress = [&](const Use &U) {
+    auto *I = cast<Instruction>(U.getUser());
+    if (LI.getLoopFor(I->getParent()) != &L || !DT.dominates(I->getParent(), &StepIn))
+      return false;
+    if (auto *Load = dyn_cast<LoadInst>(I))
+      return Load->isSimple();
+    auto *Store = dyn_cast<StoreInst>(I);
+    return Store && Store->isSimple() && U.getOperandNo() == StoreInst::getPointerOperandIndex();
+  };
+  const unsigned Bits = DL.getIndexTypeSizeInBits(Carried.getType());
+  for (Use &U : Carried.uses()) {
+    if (U.getUser() == &Stepped)
+      continue;
+    auto *GEP = dyn_cast<GetElementPtrInst>(U.getUser());
+    APInt Offset(Bits, 0);
+    if (!GEP || GEP->getPointerOperand() != &Carried || !GEP->accumulateConstantOffset(DL, Offset))
+      return false;
+    for (Use &Read : GEP->uses()) {
+      if (!IsAddress(Read))
+        return false;
+      Addresses.emplace_back(&Read, Offset);
+    }
+  }
+  return true;
 }
 
 // The blocks that can be reached once BB has been left, without going
@@ -318,7 +356,7 @@ static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT
 
   SmallVector<PHINode *, 4> Pointers;
   for (PHINode &Phi : L.getHeader()->phis())
-    if (Phi.getType()->isPointerTy() && Phi.getNumIncomingValues() == 2 && Phi.hasOneUse())
+    if (Phi.getType()->isPointerTy() && Phi.getNumIncomingValues() == 2)
       Pointers.push_back(&Phi);
 
   bool Changed = false;
@@ -330,9 +368,27 @@ static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT
     if (!Stepped->accumulateConstantOffset(DL, Offset))
       continue;
     const int64_t Step = Offset.getSExtValue();
+    // The loop strength reducer writes the step out again for each thing
+    // that reads the stepped pointer. One ahead of the step that goes round
+    // the loop is that step, made earlier.
+    for (User *U : make_early_inc_range(Carried->users())) {
+      auto *Same = dyn_cast<GetElementPtrInst>(U);
+      APInt SameOffset(Offset.getBitWidth(), 0);
+      if (!Same || Same == Stepped || Same->getPointerOperand() != Carried || !Same->accumulateConstantOffset(DL, SameOffset) || SameOffset != Offset || !DT.dominates(Same, Stepped))
+        continue;
+      Same->setNoWrapFlags(Same->getNoWrapFlags() & Stepped->getNoWrapFlags());
+      Stepped->replaceAllUsesWith(Same);
+      Stepped->eraseFromParent();
+      Stepped = Same;
+      Changed = true;
+      break;
+    }
     // Stepped once each time round, after the last read of it that time.
     BasicBlock *StepIn = blockToStepIn(*Stepped, *Carried, L, Step, DL, DT, LI, TTI);
     if (!StepIn)
+      continue;
+    SmallVector<std::pair<Use *, APInt>, 4> Addresses;
+    if (!readAtOffsetsAheadOfStep(*Carried, *Stepped, *StepIn, L, DL, DT, LI, Addresses))
       continue;
 
     // The start is a step on from where the loop began. A loop tested at
@@ -441,6 +497,16 @@ static bool stepAfterAccess(Loop &L, const LoopInfo &LI, const DominatorTree &DT
     }
     Pointer->addIncoming(Start, Preheader);
     Pointer->addIncoming(Next, Latch);
+
+    // What read the pointer as it was reads the new one, a step less far.
+    for (auto &[Address, Offset] : Addresses) {
+      auto *Reader = cast<Instruction>(Address->getUser());
+      auto *Old = dyn_cast<GetElementPtrInst>(Address->get());
+      Builder.SetInsertPoint(Reader);
+      Address->set(Builder.CreateGEP(I8, Pointer, ConstantInt::get(By->getType(), Offset - Step)));
+      if (Old && Old != Stepped && Old->use_empty())
+        Old->eraseFromParent();
+    }
 
     Pointer->takeName(Stepped);
     Stepped->replaceAllUsesWith(Pointer);

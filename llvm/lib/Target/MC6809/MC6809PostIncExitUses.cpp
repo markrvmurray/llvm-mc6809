@@ -400,11 +400,19 @@ bool MC6809PostIncExitUses::runOnMachineFunction(MachineFunction &MF) {
       // The step: a G_PTR_ADD of P by a small constant, inside the loop,
       // feeding the phi back; the access: a load or store through P at
       // offset 0 of the step's size, in the step's block. Nothing else in
-      // the loop may read P (or the fusion could not happen anyway).
+      // the loop may read P (or the fusion could not happen anyway) but an
+      // address at a constant offset from it, which is looked at below.
       MachineInstr *Step = nullptr, *Access = nullptr;
       int64_t C = 0;
       bool Other = false;
       SmallVector<MachineOperand *, 4> Outside;
+      SmallVector<std::pair<MachineInstr *, int64_t>, 2> Offsets;
+      auto FeedsBack = [&](Register R) {
+        for (unsigned I = 1; I < Phi.getNumOperands(); I += 2)
+          if (Phi.getOperand(I).getReg() == R && L->contains(Phi.getOperand(I + 1).getMBB()))
+            return true;
+        return false;
+      };
       for (MachineOperand &Use : MRI.use_nodbg_operands(P)) {
         MachineInstr &U = *Use.getParent();
         if (!L->contains(U.getParent())) {
@@ -415,11 +423,16 @@ bool MC6809PostIncExitUses::runOnMachineFunction(MachineFunction &MF) {
           Other = true; // a self loop of one block? leave it
           break;
         }
-        if (U.getOpcode() == TargetOpcode::G_PTR_ADD && !Step && U.getOperand(1).getReg() == P) {
+        if (U.getOpcode() == TargetOpcode::G_PTR_ADD && U.getOperand(1).getReg() == P) {
           auto K = getIConstantVRegValWithLookThrough(U.getOperand(2).getReg(), MRI);
-          if (K && (K->Value.abs() == 1 || K->Value.abs() == 2)) {
+          const bool Back = FeedsBack(U.getOperand(0).getReg());
+          if (K && Back && !Step && (K->Value.abs() == 1 || K->Value.abs() == 2)) {
             Step = &U;
             C = K->Value.getSExtValue();
+            continue;
+          }
+          if (K && !Back) {
+            Offsets.emplace_back(&U, K->Value.getSExtValue());
             continue;
           }
         }
@@ -439,14 +452,62 @@ bool MC6809PostIncExitUses::runOnMachineFunction(MachineFunction &MF) {
       unsigned Size = (*Access->memoperands_begin())->getSize().getValue();
       if (int64_t(Size) != std::abs(C))
         continue;
-      // The step's result must be what the phi takes back round the loop.
       Register Stepped = Step->getOperand(0).getReg();
-      bool FeedsPhi = false;
-      for (unsigned I = 1; I < Phi.getNumOperands(); I += 2)
-        if (Phi.getOperand(I).getReg() == Stepped && L->contains(Phi.getOperand(I + 1).getMBB()))
-          FeedsPhi = true;
-      if (!FeedsPhi)
+      // What else reads P at an offset must be an address read after the
+      // access, which the stepped pointer serves as well (see below).
+      bool AddressesAfter = C > 0 || Offsets.empty();
+      for (const auto &[Add, K] : Offsets)
+        for (MachineOperand &Use : MRI.use_nodbg_operands(Add->getOperand(0).getReg())) {
+          MachineInstr &U = *Use.getParent();
+          const bool Address = (U.getOpcode() == TargetOpcode::G_LOAD || U.getOpcode() == TargetOpcode::G_STORE) && Use.getOperandNo() == 1;
+          AddressesAfter &= Address && &U != Access && MDT.dominates(Access, &U);
+        }
+      if (!AddressesAfter)
         continue;
+      // A debug value that names a pointer ahead of where the pointer is now
+      // made has nothing to name.
+      auto DropDebugUsesAhead = [&](Register R, const MachineInstr &Def) {
+        for (MachineInstr &Dbg : make_early_inc_range(MRI.use_instructions(R)))
+          if (Dbg.isDebugValue() && !MDT.dominates(&Def, &Dbg))
+            Dbg.setDebugValueUndef();
+      };
+      // A forward step that sits ahead of the access because something reads
+      // through the stepped pointer first:
+      //
+      //     for (; (p[0] = p[1]) != 0; p++) ;
+      //     ; %q = G_PTR_ADD %p, 2 ; %v = G_LOAD %q ; G_STORE %v, %p
+      //
+      // That read is `2,p` from the pointer as it stands, and with it written
+      // so the step can come down to the access and be folded into it
+      // (`ldd 2,x ; std ,x++`). Left where it is, the stepped pointer and
+      // the one the access goes through are two registers, and a copy from
+      // the one to the other each time round. Only where every reader of
+      // the stepped pointer ahead of the access is the address of a load or
+      // a store: anything else would want it in a register all the same.
+      if (C > 0 && Step->getParent() == Access->getParent() && MDT.dominates(Step, Access)) {
+        SmallVector<MachineOperand *, 4> Early;
+        bool Addresses = true;
+        for (MachineOperand &Use : MRI.use_nodbg_operands(Stepped)) {
+          MachineInstr &U = *Use.getParent();
+          if (U.getParent() != Access->getParent() || U.isPHI() || !MDT.dominates(&U, Access))
+            continue;
+          if ((U.getOpcode() == TargetOpcode::G_LOAD || U.getOpcode() == TargetOpcode::G_STORE) && Use.getOperandNo() == 1)
+            Early.push_back(&Use);
+          else
+            Addresses = false;
+        }
+        if (Addresses && !Early.empty()) {
+          MachineIRBuilder B(*Step);
+          LLT PtrTy = MRI.getType(P);
+          auto Off = B.buildConstant(LLT::scalar(PtrTy.getSizeInBits()), C);
+          Register Ahead = B.buildPtrAdd(PtrTy, P, Off).getReg(0);
+          for (MachineOperand *Use : Early)
+            Use->setReg(Ahead);
+          Step->moveBefore(&*std::next(Access->getIterator()));
+          DropDebugUsesAhead(Stepped, *Step);
+          Changed = true;
+        }
+      }
       // A forward step that sits after the access -- in a later block (past
       // the loop's exit test, say) or further down the same one -- is pure
       // arithmetic on a value the access already has: bring it right up to
@@ -504,6 +565,36 @@ bool MC6809PostIncExitUses::runOnMachineFunction(MachineFunction &MF) {
         Step->eraseFromParent();
         Step = MRI.getVRegDef(NewStepped);
         Stepped = NewStepped;
+        Changed = true;
+      }
+      // The pointer read at an offset after the access through it:
+      //
+      //     ; %v = G_LOAD %p ; %a = G_PTR_ADD %p, -2 ; G_STORE %v, %a
+      //     ; %q = G_PTR_ADD %p, 2
+      //
+      // keeps the pointer as it was past the access, so the step cannot be
+      // folded into it (`ldy ,x ; sty -2,x ; leax 2,x`). Read from the
+      // stepped pointer, a step less far, it lets the pointer die at the
+      // access (`ldy ,x++ ; sty -4,x`).
+      if (!Offsets.empty()) {
+        // The step right after the access, with at most its constant
+        // between.
+        auto Next = std::next(Access->getIterator());
+        while (Next != Access->getParent()->end() && (Next->isDebugInstr() || Next->getOpcode() == TargetOpcode::G_CONSTANT))
+          ++Next;
+        if (Next != Step->getIterator())
+          continue;
+        LLT PtrTy = MRI.getType(P);
+        for (const auto &[Add, K] : Offsets) {
+          MachineIRBuilder B(*Step->getParent(), std::next(Step->getIterator()));
+          B.setDebugLoc(Add->getDebugLoc());
+          auto Off = B.buildConstant(LLT::scalar(PtrTy.getSizeInBits()), K - C);
+          auto Moved = B.buildPtrAdd(PtrTy, Stepped, Off);
+          const Register Old = Add->getOperand(0).getReg();
+          DropDebugUsesAhead(Old, *Moved);
+          MRI.replaceRegWith(Old, Moved.getReg(0));
+          Add->eraseFromParent();
+        }
         Changed = true;
       }
       if (Access->getParent() != Step->getParent())

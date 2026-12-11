@@ -121,6 +121,15 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **An array closed up over a removed entry is three instructions a pass.**
+  `for (; (p[0] = p[1]) != NULL; p++) ;`, the loop in `unsetenv`, was
+  `ldy ,x ; sty -2,x ; leax 2,x ; leay ,y ; bne` and is
+  `ldy ,x++ ; sty -4,x ; bne`.  Where the loop is left stepping the
+  pointer it stores through (as at `-Og`) it is
+  `ldd 2,x ; std ,x++ ; bne`.  A load or a store at a constant offset
+  from a stepped pointer no longer keeps the step from being folded into
+  the access through the pointer itself, and a test of the value just
+  stored is the store's own flags.
 * **A pointer stepped in a loop is not copied each time round for a use after it.**
   `p + 1` after `while (*(p += 4))` was worked out from where the pointer
   was before its last step, so that pointer was kept beside the stepped

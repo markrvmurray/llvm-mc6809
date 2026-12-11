@@ -137,7 +137,12 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
     // A dead store gone from between two halves leaves a pair.
     Changed |= fuseBytePairs(MBB);
     Changed |= foldLEAIntoLoad(MBB);
-    Changed |= formPostIncrement(MBB);
+    // A step folded into the access ahead of it no longer stands between
+    // a value stored and the test of it (`std ,x++ ; bne`).
+    if (formPostIncrement(MBB)) {
+      Changed = true;
+      elideCompareZero(MBB);
+    }
     Changed |= formWalkingCompareBranch(MBB);
     Changed |= hoistDiamondFalseLoad(MBB);
     Changed |= foldMemoryRMW(MBB);

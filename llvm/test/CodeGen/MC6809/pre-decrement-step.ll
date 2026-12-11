@@ -48,22 +48,26 @@ declare ptr @find(ptr, ptr)
 
 ; The loop that shape comes from is the strength reducer's when it steps the
 ; pointer the load reads through, which it does when it is not told of the
-; auto-increment modes (the second run). Told of them, it leaves the loop
-; stepping the pointer the store writes through.
+; auto-increment modes (the second run, and what clang gets): the store
+; then writes a step behind the pointer, after the load through it. The
+; step is folded into the load and the store writes two steps behind the
+; stepped pointer. Told of them, it leaves the loop stepping the pointer the
+; store writes through, with the load a step ahead of it: the load reads at
+; an offset from that pointer and the step is folded into the store. Either
+; way the store's flags are the test.
 ;
 ; STEPPED-LABEL: remove:
 ; STEPPED:       ldx environ
-; STEPPED:       ldy ,x
-; STEPPED-NEXT:  sty -2,x
-; STEPPED-NEXT:  leax 2,x
+; STEPPED:       ldy ,x++
+; STEPPED-NEXT:  sty -4,x
+; STEPPED-NEXT:  bne
 ; STEPPED-NOT:   ,--x
 ;
 ; CHECK-LABEL: remove:
 ; CHECK:       ldx environ
-; CHECK:       leay 2,y
-; CHECK-NEXT:  ldd ,y
-; CHECK-NEXT:  std ,x
-; CHECK-NEXT:  tfr y,x
+; CHECK:       ld[[V:[dy]]] 2,x
+; CHECK-NEXT:  st[[V]] ,x++
+; CHECK-NEXT:  bne
 ; CHECK-NOT:   ,--x
 define void @remove(ptr %name) {
 entry:
