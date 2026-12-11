@@ -121,6 +121,16 @@ tag with no section here is not published.
   levels checked. The library is 17 to 115 bytes smaller at eight of the ten
   levels measured (the same at `-O0`, 16 bytes larger for OS-9 at `-Os`),
   and its tests take the same time.
+* **A wide add loads each word of an argument as it is needed.** A 32- or
+  64-bit add or subtract stores each word of its result as it is made and
+  loads the next word's operand then. An operand that is an argument was
+  not loaded then: its load had to pass the store of the word before, which
+  goes through a pointer and might, for all that was checked, have written
+  the argument. An argument's place on the stack is never written. `a + b`
+  on two `long long` arguments loaded all four words of `a` into direct-page
+  registers before the first add; it is now `ldd 8,s ; addd 16,s ; std 6,x`
+  and three steps like it with the carry, 16 instructions where there were
+  24. The C library's own code does not change.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

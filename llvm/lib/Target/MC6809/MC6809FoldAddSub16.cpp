@@ -298,6 +298,22 @@ static bool readBytesFromMerge(MachineFunction &MF) {
   return Changed;
 }
 
+/// Whether all that Load reads is an incoming argument's slot. Those are
+/// fixed and immutable: no store in this function writes one, whatever
+/// address it is made through.
+static bool readsOnlyArguments(const MachineInstr &Load) {
+  const MachineFrameInfo &MFI = Load.getMF()->getFrameInfo();
+  bool AnySlot = false;
+  for (const MachineOperand &MO : Load.operands()) {
+    if (!MO.isFI())
+      continue;
+    AnySlot = true;
+    if (!MFI.isFixedObjectIndex(MO.getIndex()) || !MFI.isImmutableObjectIndex(MO.getIndex()))
+      return false;
+  }
+  return AnySlot;
+}
+
 /// Whether MI, an instruction that is neither a store nor a call, may read
 /// memory that Store writes.
 static bool mayReadWhatIsStored(const MachineInstr &MI, const MachineInstr &Store) {
@@ -314,21 +330,94 @@ static bool mayReadWhatIsStored(const MachineInstr &MI, const MachineInstr &Stor
   default:
     break;
   }
+  // A read of an incoming argument's slot is known by its frame index,
+  // whether or not it has a memory operand to go by; a read with neither is
+  // not known at all.
+  if (readsOnlyArguments(MI))
+    return false;
   if (!MI.memoperands_empty())
     return Store.mayAlias(static_cast<BatchAAResults *>(nullptr), MI, /*UseTBAA=*/false);
-  // No memory operand to go by. A read of an incoming argument's slot --
-  // fixed and immutable, so no store in this function writes it -- is
-  // known by its frame index; anything else is not known at all.
-  const MachineFrameInfo &MFI = MI.getMF()->getFrameInfo();
-  bool AnySlot = false;
-  for (const MachineOperand &MO : MI.operands()) {
-    if (!MO.isFI())
+  return true;
+}
+
+/// Piece has just produced one 16-bit piece of a chain's result, and First is
+/// the first instruction of that piece's arithmetic. When all that reads the
+/// piece is a store, bring the store up to follow it, when nothing between
+/// reads or writes memory and the store's address is already computed; then
+/// bring the later pieces' operand loads down to where they are used.
+static void storePieceWhereItIsMade(MachineInstr &Piece, MachineInstr &First) {
+  MachineBasicBlock &MBB = *Piece.getParent();
+  MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
+  const TargetRegisterInfo &TRI = *MRI.getTargetRegisterInfo();
+  Register Whole = Piece.getOperand(0).getReg();
+  if (!MRI.hasOneNonDBGUse(Whole))
+    return;
+  MachineInstr &Store = *MRI.use_instr_nodbg_begin(Whole);
+  if (Store.getOpcode() != MC6809::Store_i16_Mem || Store.getParent() != &MBB || !Store.getOperand(0).isReg() || Store.getOperand(0).getReg() != Whole || Store.hasOrderedMemoryRef())
+    return;
+  bool Movable = true;
+  for (auto It = std::next(Piece.getIterator()); Movable && &*It != &Store; ++It) {
+    if (It == MBB.end()) {
+      Movable = false;
+      break;
+    }
+    if (It->isDebugInstr())
       continue;
-    AnySlot = true;
-    if (!MFI.isFixedObjectIndex(MO.getIndex()) || !MFI.isImmutableObjectIndex(MO.getIndex()))
-      return true;
+    // A load the store cannot reach may stay ahead of it (an operand
+    // read from an argument slot, say); another store, or a call, ends
+    // the search.
+    if (It->mayStore() || It->isCall() || It->isInlineAsm() || mayReadWhatIsStored(*It, Store))
+      Movable = false;
+    for (unsigned I = 1, E = Store.getNumExplicitOperands(); Movable && I != E; ++I) {
+      const MachineOperand &MO = Store.getOperand(I);
+      if (MO.isReg() && MO.getReg() && It->modifiesRegister(MO.getReg(), &TRI))
+        Movable = false;
+    }
   }
-  return !AnySlot;
+  if (!Movable)
+    return;
+  MBB.splice(std::next(Piece.getIterator()), &MBB, Store.getIterator());
+
+  // The later pieces' operands were loaded before the chain began and
+  // would now sit in direct-page registers across this piece's
+  // arithmetic. Bring each such load down to its first use, when
+  // everything that reads it comes after the store just placed and
+  // nothing on the way may write what it reads.
+  DenseMap<const MachineInstr *, unsigned> Order;
+  unsigned N = 0;
+  for (const MachineInstr &I : MBB)
+    Order[&I] = N++;
+  SmallVector<MachineInstr *, 4> Loads;
+  for (auto It = MBB.begin(); &*It != &First; ++It)
+    if (It->getOpcode() == MC6809::Load_i16_Mem && !It->hasOrderedMemoryRef() && It->getOperand(0).getReg().isVirtual())
+      Loads.push_back(&*It);
+  for (MachineInstr *Load : Loads) {
+    MachineInstr *FirstUse = nullptr;
+    bool AllLater = true;
+    for (MachineInstr &U : MRI.use_nodbg_instructions(Load->getOperand(0).getReg())) {
+      if (U.getParent() != &MBB || U.isPHI() || Order[&U] < Order[&Store])
+        AllLater = false;
+      else if (!FirstUse || Order[&U] < Order[FirstUse])
+        FirstUse = &U;
+    }
+    if (!AllLater || !FirstUse)
+      continue;
+    bool Clear = true;
+    const bool FromArguments = readsOnlyArguments(*Load);
+    for (auto It = std::next(Load->getIterator()); Clear && &*It != FirstUse; ++It) {
+      if (It->isDebugInstr())
+        continue;
+      if (It->isCall() || It->isInlineAsm() || (!FromArguments && It->mayStore() && Load->mayAlias(static_cast<BatchAAResults *>(nullptr), *It, /*UseTBAA=*/false)))
+        Clear = false;
+      for (unsigned I = 1, E = Load->getNumExplicitOperands(); Clear && I != E; ++I) {
+        const MachineOperand &MO = Load->getOperand(I);
+        if (MO.isReg() && MO.getReg() && It->modifiesRegister(MO.getReg(), &TRI))
+          Clear = false;
+      }
+    }
+    if (Clear)
+      MBB.splice(FirstUse->getIterator(), &MBB, Load->getIterator());
+  }
 }
 
 /// A 32- or 64-bit add or subtract is a chain of byte operations, and the
@@ -358,7 +447,6 @@ static bool mayReadWhatIsStored(const MachineInstr &MI, const MachineInstr &Stor
 /// of a chain is left where it is: its flags may be read by what follows.
 static bool hoistChainMerges(MachineFunction &MF) {
   MachineRegisterInfo &MRI = MF.getRegInfo();
-  const TargetRegisterInfo &TRI = *MRI.getTargetRegisterInfo();
   bool Changed = false;
   for (MachineBasicBlock &MBB : MF) {
     SmallVector<MachineInstr *, 8> Merges;
@@ -400,77 +488,7 @@ static bool hoistChainMerges(MachineFunction &MF) {
       MBB.splice(After, &MBB, Merge->getIterator());
       Changed = true;
 
-      // The store that is the piece's only reader comes up with it, when
-      // nothing between reads or writes memory, and its address is already
-      // computed.
-      Register Whole = Merge->getOperand(0).getReg();
-      if (!MRI.hasOneNonDBGUse(Whole))
-        continue;
-      MachineInstr &Store = *MRI.use_instr_nodbg_begin(Whole);
-      if (Store.getOpcode() != MC6809::Store_i16_Mem || Store.getParent() != &MBB || !Store.getOperand(0).isReg() || Store.getOperand(0).getReg() != Whole || Store.hasOrderedMemoryRef())
-        continue;
-      bool Movable = true;
-      for (auto It = std::next(Merge->getIterator()); Movable && &*It != &Store; ++It) {
-        if (It == MBB.end()) {
-          Movable = false;
-          break;
-        }
-        if (It->isDebugInstr())
-          continue;
-        // A load the store cannot reach may stay ahead of it (an operand
-        // read from an argument slot, say); another store, or a call, ends
-        // the search.
-        if (It->mayStore() || It->isCall() || It->isInlineAsm() || mayReadWhatIsStored(*It, Store))
-          Movable = false;
-        for (unsigned I = 1, E = Store.getNumExplicitOperands(); Movable && I != E; ++I) {
-          const MachineOperand &MO = Store.getOperand(I);
-          if (MO.isReg() && MO.getReg() && It->modifiesRegister(MO.getReg(), &TRI))
-            Movable = false;
-        }
-      }
-      if (!Movable)
-        continue;
-      MBB.splice(std::next(Merge->getIterator()), &MBB, Store.getIterator());
-
-      // The later pieces' operands were loaded before the chain began and
-      // would now sit in direct-page registers across this piece's
-      // arithmetic. Bring each such load down to its first use, when
-      // everything that reads it comes after the store just placed and
-      // nothing on the way may write what it reads.
-      DenseMap<const MachineInstr *, unsigned> Order;
-      unsigned N = 0;
-      for (const MachineInstr &I : MBB)
-        Order[&I] = N++;
-      SmallVector<MachineInstr *, 4> Loads;
-      for (auto It = MBB.begin(); &*It != LoDef; ++It)
-        if (It->getOpcode() == MC6809::Load_i16_Mem && !It->hasOrderedMemoryRef() && It->getOperand(0).getReg().isVirtual())
-          Loads.push_back(&*It);
-      for (MachineInstr *Load : Loads) {
-        MachineInstr *FirstUse = nullptr;
-        bool AllLater = true;
-        for (MachineInstr &U : MRI.use_nodbg_instructions(Load->getOperand(0).getReg())) {
-          if (U.getParent() != &MBB || U.isPHI() || Order[&U] < Order[&Store])
-            AllLater = false;
-          else if (!FirstUse || Order[&U] < Order[FirstUse])
-            FirstUse = &U;
-        }
-        if (!AllLater || !FirstUse)
-          continue;
-        bool Clear = true;
-        for (auto It = std::next(Load->getIterator()); Clear && &*It != FirstUse; ++It) {
-          if (It->isDebugInstr())
-            continue;
-          if (It->isCall() || It->isInlineAsm() || (It->mayStore() && Load->mayAlias(static_cast<BatchAAResults *>(nullptr), *It, /*UseTBAA=*/false)))
-            Clear = false;
-          for (unsigned I = 1, E = Load->getNumExplicitOperands(); Clear && I != E; ++I) {
-            const MachineOperand &MO = Load->getOperand(I);
-            if (MO.isReg() && MO.getReg() && It->modifiesRegister(MO.getReg(), &TRI))
-              Clear = false;
-          }
-        }
-        if (Clear)
-          MBB.splice(FirstUse->getIterator(), &MBB, Load->getIterator());
-      }
+      storePieceWhereItIsMade(*Merge, *LoDef);
     }
   }
   return Changed;
