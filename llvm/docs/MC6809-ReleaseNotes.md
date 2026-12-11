@@ -292,15 +292,17 @@ tag with no section here is not published.
   `-Og`.
 * **A value that is only handed on does not hold a register others need.**
   An argument on its way to a call is loaded from the frame straight into
-  its register (`ldx ,s`), a cycle less than a transfer from the register
-  it would have been kept in.  The register allocator counted that copy
-  as a use like any other, and so could keep a stream's address in U
-  while the function called for every character went through the frame
-  (`jsr [,s]`).  The copy now counts for nothing on the 6809 at `-O2`,
-  `-O3` and `-Og`.  `-O2` and `-Og` are 0.16% and 0.18% faster, programs
-  that do little but print up to 4%; the C library is 279 bytes larger
-  at `-O2` and 101 at `-Og`.  Nothing changes at `-Os`, `-Oz` or `-O0`,
-  or on the 6309.
+  its register (`ldx ,s`), within a cycle or two of a copy from the
+  register it would have been kept in.  The register allocator counted
+  that copy as a use like any other, and so could keep a stream's address
+  in U while the function called for every character went through the
+  frame (`jsr [,s]`).  The copy now counts for nothing on the 6809 at
+  `-O2`, `-O3`, `-Og` and `-Os`.  `-O2` and `-Og` are 0.16% and 0.18%
+  faster, programs that do little but print up to 4%; the C library is
+  279 bytes larger at `-O2` and 101 at `-Og`.  At `-Os` the four levels
+  benched are 0.02% to 0.11% faster, programs that do little but print 2%,
+  and the library is 189 bytes larger.  Nothing changes at `-Oz` or
+  `-O0`, or on the 6309.
 * **A pointer member is read and written in one instruction.**
   `p->next` was an add and a load through its result, where an `int`
   member is `ldd 4,x`: pointers are selected by hand, and that code did

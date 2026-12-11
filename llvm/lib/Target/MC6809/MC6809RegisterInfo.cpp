@@ -541,15 +541,17 @@ float MC6809RegisterInfo::getSpillWeightScaleFactor(Register Reg, const MachineR
 // only ever passed on outweigh, say, the address a loop calls through, which
 // is then reached through the frame at every call.
 //
-// Only where speed is asked for: the value in the frame is often a byte
-// more at each such use, and the store that puts it there besides. And not
-// on the 6309, whose transfers in native mode are two cycles quicker than
-// the 6809's and its loads no quicker: measured there, it was a loss.
+// Not where nothing but size is asked for (-Oz): the value in the frame is
+// often a byte more at each such use, and the store that puts it there
+// besides. At -Os it is taken with the speed it buys. And not on the 6309,
+// whose transfers in native mode are as quick as the 6809's LEA and its
+// loads no quicker: measured there, when the 6809 still copied with a
+// transfer, it was a loss.
 float MC6809RegisterInfo::getSpillWeightScaleFactor(const MachineInstr &MI, Register Reg) const {
   if (!MI.isCopy())
     return 1.0f;
   const MachineFunction &MF = *MI.getMF();
-  if (MF.getFunction().hasOptSize() || MF.getFunction().hasOptNone() || MF.getSubtarget<MC6809Subtarget>().has6309())
+  if (MF.getFunction().hasMinSize() || MF.getFunction().hasOptNone() || MF.getSubtarget<MC6809Subtarget>().has6309())
     return 1.0f;
   const MachineOperand &Dst = MI.getOperand(0), &Src = MI.getOperand(1);
   if (Src.getReg() != Reg || Src.getSubReg() || !Dst.getReg().isPhysical())
