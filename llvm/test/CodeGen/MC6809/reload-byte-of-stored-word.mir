@@ -1,0 +1,157 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-spill-opt -verify-machineinstrs %s -o - | FileCheck %s
+
+# A word is stored to its stack slot and one of its bytes is read back from
+# the slot straight after: the spiller writes this for a use of the byte that
+# follows the word's last use. D still holds the word, so B (the byte below
+# the first) and A (the first byte) already are those bytes, and the load
+# goes.
+
+---
+# The store is the word's last use, and the byte load follows it.
+name: just_stored
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -4, size: 2, alignment: 1 }
+  - { id: 1, type: spill-slot, offset: -5, size: 1, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ad
+    ; CHECK-LABEL: name: just_stored
+    ; CHECK: STDi_o8 2, $ss, implicit renamable $ad
+    ; CHECK-NOT: LDBi_o8
+    ; CHECK-NEXT: STBi_o8 4, $ss, implicit killed renamable $ab
+    STDi_o8 2, $ss, implicit killed renamable $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s16) into %stack.0, align 1)
+    LDBi_o8 3, $ss, implicit-def renamable $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (load (s8) from %stack.0 + 1)
+    STBi_o8 4, $ss, implicit killed renamable $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s8) into %stack.1)
+    RTSr
+...
+---
+# The first byte of the word is A.
+name: first_byte
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -4, size: 2, alignment: 1 }
+  - { id: 1, type: spill-slot, offset: -5, size: 1, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ad
+    ; CHECK-LABEL: name: first_byte
+    ; CHECK: STDi_o8 2, $ss, implicit renamable $ad
+    ; CHECK-NOT: LDAi_o8
+    ; CHECK-NEXT: STAi_o8 4, $ss, implicit killed renamable $aa
+    STDi_o8 2, $ss, implicit killed renamable $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s16) into %stack.0, align 1)
+    LDAi_o8 2, $ss, implicit-def renamable $aa, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (load (s8) from %stack.0)
+    STAi_o8 4, $ss, implicit killed renamable $aa, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s8) into %stack.1)
+    RTSr
+...
+---
+# D is live past the store, so the load may come later.
+name: still_held
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -4, size: 2, alignment: 1 }
+  - { id: 1, type: spill-slot, offset: -5, size: 1, alignment: 1 }
+  - { id: 2, type: spill-slot, offset: -7, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ad, $ix
+    ; CHECK-LABEL: name: still_held
+    ; CHECK: STDi_o8 2, $ss, implicit renamable $ad
+    ; CHECK-NEXT: STXi_o8 5, $ss
+    ; CHECK-NOT: LDBi_o8
+    ; CHECK-NEXT: STBi_o8 4, $ss, implicit renamable $ab
+    STDi_o8 2, $ss, implicit renamable $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s16) into %stack.0, align 1)
+    STXi_o8 5, $ss, implicit killed renamable $ix, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s16) into %stack.2, align 1)
+    LDBi_o8 3, $ss, implicit-def renamable $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (load (s8) from %stack.0 + 1)
+    STBi_o8 4, $ss, implicit renamable $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s8) into %stack.1)
+    RTSr implicit $ad
+...
+---
+# The byte's flags are read: a load of the byte sets them from the byte, the
+# store set them from the word.
+name: flags_read
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -4, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ad
+    ; CHECK-LABEL: name: flags_read
+    ; CHECK: STDi_o8 2, $ss
+    ; CHECK-NEXT: LDBi_o8 3, $ss
+    ; CHECK-NEXT: Bbc_OnlyZ
+    STDi_o8 2, $ss, implicit killed renamable $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s16) into %stack.0, align 1)
+    LDBi_o8 3, $ss, implicit-def renamable $ab, implicit-def $nz, implicit-def $v, implicit-def $n, implicit-def $z :: (load (s8) from %stack.0 + 1)
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+
+  bb.1:
+    liveins: $ab
+    RTSr implicit $ab
+
+  bb.2:
+    liveins: $ab
+    RTSr implicit $ab
+...
+---
+# The word's first byte loaded into B is not a byte B has.
+name: other_byte
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -4, size: 2, alignment: 1 }
+  - { id: 1, type: spill-slot, offset: -5, size: 1, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ad
+    ; CHECK-LABEL: name: other_byte
+    ; CHECK: STDi_o8 2, $ss
+    ; CHECK-NEXT: LDBi_o8 2, $ss
+    ; CHECK-NEXT: STBi_o8 4, $ss
+    STDi_o8 2, $ss, implicit killed renamable $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s16) into %stack.0, align 1)
+    LDBi_o8 2, $ss, implicit-def renamable $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (load (s8) from %stack.0)
+    STBi_o8 4, $ss, implicit killed renamable $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s8) into %stack.1)
+    RTSr
+...
+---
+# The slot has been written since from another register.
+name: slot_rewritten
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -4, size: 2, alignment: 1 }
+  - { id: 1, type: spill-slot, offset: -5, size: 1, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ad, $ix
+    ; CHECK-LABEL: name: slot_rewritten
+    ; CHECK: STDi_o8 2, $ss
+    ; CHECK-NEXT: STXi_o8 2, $ss
+    ; CHECK-NEXT: LDBi_o8 3, $ss
+    ; CHECK-NEXT: STBi_o8 4, $ss
+    STDi_o8 2, $ss, implicit renamable $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s16) into %stack.0, align 1)
+    STXi_o8 2, $ss, implicit killed renamable $ix, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s16) into %stack.0, align 1)
+    LDBi_o8 3, $ss, implicit-def renamable $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (load (s8) from %stack.0 + 1)
+    STBi_o8 4, $ss, implicit killed renamable $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s8) into %stack.1)
+    RTSr
+...
+---
+# The store was D's last use and something else has come between: D is not
+# known to be untouched, and the load stays.
+name: not_straight_after
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -4, size: 2, alignment: 1 }
+  - { id: 1, type: spill-slot, offset: -5, size: 1, alignment: 1 }
+  - { id: 2, type: spill-slot, offset: -7, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ad, $ix
+    ; CHECK-LABEL: name: not_straight_after
+    ; CHECK: STDi_o8 2, $ss
+    ; CHECK-NEXT: STXi_o8 5, $ss
+    ; CHECK-NEXT: LDBi_o8 3, $ss
+    ; CHECK-NEXT: STBi_o8 4, $ss
+    STDi_o8 2, $ss, implicit killed renamable $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s16) into %stack.0, align 1)
+    STXi_o8 5, $ss, implicit killed renamable $ix, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s16) into %stack.2, align 1)
+    LDBi_o8 3, $ss, implicit-def renamable $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (load (s8) from %stack.0 + 1)
+    STBi_o8 4, $ss, implicit killed renamable $ab, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z :: (store (s8) into %stack.1)
+    RTSr
+...

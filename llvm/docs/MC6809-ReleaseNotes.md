@@ -183,6 +183,10 @@ tag with no section here is not published.
   is up to 10 bytes smaller again and its test up to 8.9% faster; `fgets` is 8
   to 10 bytes smaller. `vfprintf` changes in one loop and is allocated
   differently for it: 56 bytes smaller at `-Os`, 58 larger at `-O2`.
+* **A byte of a word just stored is not read back.** Where the word in D is
+  stored to its stack slot and one of its bytes is then loaded from the slot
+  into the half of D that already is that byte (`std 47,s ; ldb 48,s`), the
+  load is removed. Six library functions are 2 to 6 bytes smaller.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

@@ -491,6 +491,28 @@ bool MC6809PostRASpillOpt::runOnMachineFunction(MachineFunction &MF) {
         // above) clears Info->Reg in OTHER slots whose source register
         // gets killed at a later store, so this same check also
         // covers the tzcalc-style "kill at later store" cases.
+        // A byte of a word that D holds: `std 47,s ; ldb 48,s` reloads into B
+        // the byte B has. The spiller makes this of a word stored to its slot
+        // and a use of one of its bytes straight after, which it reads from
+        // the slot. The word's mirror serves where D is still live; where the
+        // store was D's last use it serves only if the store is the
+        // instruction before, when nothing can have had D since.
+        if (!SelfBase && (AccReg == MC6809::AA || AccReg == MC6809::AB)) {
+          SlotInfo *Word = FindSlot({Key.BaseReg, Key.Offset - (AccReg == MC6809::AB ? 1 : 0)});
+          auto JustStored = [&] {
+            MachineBasicBlock::iterator Here(MI);
+            return Here != MBB.begin() && &*prev_nodbg(Here, MBB.begin()) == Word->Est;
+          };
+          if (Word && Word->Reg == MC6809::AD && Word->Est && (!Word->SourceKilled || JustStored()) && flagsDeadAfter(MBB, MI, TRI)) {
+            LLVM_DEBUG(dbgs() << "  SpillOpt: deleting reload of a byte D holds: " << MI);
+            MC6809ValueTracker::clearKillsBeforeErasing(MI, TRI);
+            Word->SourceKilled = false;
+            MI.eraseFromParent();
+            ++NumAccReloads;
+            Changed = true;
+            continue;
+          }
+        }
         if (Info && Info->Reg == AccReg && !Info->SourceKilled && !SelfBase && (!IsIndex || EnableIndexReload)) {
           // The register already holds this slot's value → delete the load.
           // The reload re-defined AccReg, so clear any now-stale kill of AccReg
