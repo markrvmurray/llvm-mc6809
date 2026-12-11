@@ -71,6 +71,7 @@ STATISTIC(NumConstantStoresElided, "Direct-page clears, stores and loads of a co
 STATISTIC(NumConstantTransfersFolded, "ldd #k; tfr d,r folded to a load of r");
 STATISTIC(NumConstantTransfersElided, "Transfers to a register that already had the number removed");
 STATISTIC(NumTransfersThroughDFolded, "Number of transfers through D made direct");
+STATISTIC(NumLaterTransfersReloaded, "Second and later transfers of a word loaded into D done without D");
 STATISTIC(NumDPLoadsFedByPredecessors, "Direct-page loads replaced by a transfer in a predecessor that stored the value");
 STATISTIC(NumFetchesThroughReader, "Words fetched into a direct-page register through the register that reads them next");
 STATISTIC(NumConstantLoadsNarrowed, "16-bit constant loads narrowed to the byte that differs");
@@ -3549,6 +3550,108 @@ static bool accumulatorDeadAfter(const MachineBasicBlock &MBB, MachineBasicBlock
   return !(NeedA && LiveOut.contains(MC6809::AA)) && !(NeedB && LiveOut.contains(MC6809::AB));
 }
 
+// Load put a word from memory into D and First moved it to an index
+// register. A pointer kept in memory, with one index register to go round,
+// is fetched once and lent to that register for each instruction that uses
+// it, and D is only where it waits between them. Where everything that reads
+// D after First, up to where D is dead, is another such move, each of those
+// is done without D:
+//   - the register still has the word, stepped by a known amount or not at
+//     all since it was last given it: stepped back, or nothing
+//         ldd -2,y ; tfr d,x ; leax 2,x ; stx -2,y ; tfr d,x
+//      -> ldd -2,y ; tfr d,x ; leax 2,x ; stx -2,y ; leax -2,x
+//   - otherwise the word is loaded again, where it is still in memory as it
+//     was: nothing since the load has written a register its address is
+//     made from (for a direct-page register, the register itself) or stored
+//     anywhere but into the direct page, where no word addressed through a
+//     register is
+//         ldd -5,y ; tfr d,x ; ldx 4,x ; stx <__rs2 ; tfr d,x
+//      -> ldd -5,y ; tfr d,x ; ldx 4,x ; stx <__rs2 ; ldx -5,y
+// That leaves D dead after First, for the caller to make that pair a load of
+// the index register as well. A step sets Z and a load N, Z and V where a
+// transfer sets nothing, so those must be dead after each move replaced.
+// Nothing is changed unless every one of them can be.
+static bool reloadLaterTransfers(MachineBasicBlock &MBB, MachineInstr &Load, MachineInstr &First, const TargetInstrInfo &TII, const TargetRegisterInfo &TRI) {
+  SmallVector<Register, 2> AddressRegs;
+  for (const MachineOperand &MO : Load.operands())
+    if (MO.isReg() && MO.isUse() && MO.getReg())
+      AddressRegs.push_back(MO.getReg());
+  auto InAddress = [&](Register R) { return any_of(AddressRegs, [&](Register A) { return TRI.regsOverlap(A, R); }); };
+  Register Index = First.getOperand(0).getReg();
+  if (InAddress(Index))
+    return false;
+  // What is to be done at one later move: Opc, a load of its register, or
+  // with no Opc a step back by Step (nothing for a Step of zero).
+  struct Move {
+    MachineInstr *Transfer;
+    unsigned Opc;
+    int Step;
+  };
+  SmallVector<Move, 2> Later;
+  // Index is the word plus Step; the word is still where Load found it.
+  bool Stepped = true, Intact = true, Dead = false;
+  int Step = 0;
+  for (auto It = std::next(First.getIterator()); It != MBB.end() && !Dead; ++It) {
+    if (It->isDebugInstr())
+      continue;
+    if (It->getOpcode() == MC6809::TFRp && It->getOperand(1).getReg() == MC6809::AD) {
+      Register To = It->getOperand(0).getReg();
+      bool StepBack = To == Index && Stepped && isInt<5>(-Step);
+      unsigned Opc = !StepBack && Intact && !InAddress(To) && (To == MC6809::IX || To == MC6809::IY || To == MC6809::SU) ? sameAccessOf(Load.getOpcode(), To, /*IsStore=*/false) : 0;
+      if (!StepBack && !Opc)
+        return false;
+      if (!StepBack || Step)
+        for (Register F : {MC6809::Z, MC6809::N, MC6809::V})
+          if ((F == MC6809::Z || !StepBack) && !flagDeadAfter(MBB, *It, F, TRI))
+            return false;
+      Later.push_back({&*It, Opc, Step});
+      if (To == Index) {
+        Stepped = true;
+        Step = 0;
+      }
+      Dead = accumulatorDeadAfter(MBB, MachineBasicBlock::const_iterator(It), TRI, /*TrustLiveOuts=*/true);
+      continue;
+    }
+    if (It->readsRegister(MC6809::AA, &TRI) || It->readsRegister(MC6809::AB, &TRI) || (knownRegsWritten(*It, TRI) & (uint64_t(1) << KA | uint64_t(1) << KB)))
+      return false;
+    if (It->isCall() || It->isInlineAsm() || It->isTerminator() || It->getOpcode() == MC6809::ABXx || It->getOpcode() == MC6809::SWIx || It->getOpcode() == MC6809::SWI2x || It->getOpcode() == MC6809::SWI3x || It->getOpcode() == MC6809::OS9x)
+      return false;
+    int K;
+    if (leaSelfStep(*It, K) == Index)
+      Step += K;
+    else if (It->modifiesRegister(Index, &TRI))
+      Stepped = false;
+    if (It->mayStore() && !MC6809InstrInfo::getDirLoadStore(It->getOpcode()))
+      Intact = false;
+    for (Register A : AddressRegs)
+      if (It->modifiesRegister(A, &TRI))
+        Intact = false;
+  }
+  if (!Dead)
+    return false;
+  for (const Move &M : Later) {
+    if (M.Opc) {
+      // The address is read again here: nothing from the load on may say
+      // it is finished with before this.
+      for (auto It = Load.getIterator(), E = M.Transfer->getIterator(); It != E; ++It)
+        for (Register A : AddressRegs)
+          It->clearRegisterKills(A, &TRI);
+      buildSameAccess(MBB, *M.Transfer, Load, M.Opc, TII, TRI);
+    } else if (M.Step) {
+      unsigned Lea = Index == MC6809::IX ? MC6809::LEAXi_o5 : Index == MC6809::IY ? MC6809::LEAYi_o5 : MC6809::LEAUi_o5;
+      BuildMI(MBB, *M.Transfer, M.Transfer->getDebugLoc(), TII.get(Lea)).addImm(-M.Step).addReg(Index);
+    }
+    // The register is read again here, or is simply still in use,
+    // whatever read it last.
+    if (!M.Opc)
+      for (auto It = std::next(First.getIterator()), E = M.Transfer->getIterator(); It != E; ++It)
+        It->clearRegisterKills(Index, &TRI);
+    M.Transfer->eraseFromParent();
+    ++NumLaterTransfersReloaded;
+  }
+  return true;
+}
+
 bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
   if (!EnableKnownConstants)
     return false;
@@ -3775,6 +3878,11 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
               IsStore = true;
             }
             unsigned Opc = Access && (Index == MC6809::IX || Index == MC6809::IY || Index == MC6809::SU) ? sameAccessOf(Access->getOpcode(), Index, IsStore) : 0;
+            // The word may be moved again further on, `ldd 2,y ; tfr d,x ;
+            // ... ; tfr d,x`: each later move is then a load too, and D is
+            // not wanted here either.
+            if (Opc && !IsStore)
+              Changed |= reloadLaterTransfers(*MBB, *Access, MI, TII, TRI);
             if (Opc && accumulatorDeadAfter(*MBB, At, TRI, /*TrustLiveOuts=*/true)) {
               MachineInstr *Direct = buildSameAccess(*MBB, MI, *Access, Opc, TII, TRI);
               // D is as it was before the pair, which is not recorded.

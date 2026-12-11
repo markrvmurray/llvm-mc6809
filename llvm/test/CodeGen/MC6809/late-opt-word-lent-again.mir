@@ -1,0 +1,336 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# A pointer kept in memory, in a function with one index register to go
+# round, is fetched into D and lent to X for each instruction that uses it.
+# Where nothing but those loans reads D, the second and later ones are done
+# without it, and the first is then a load of X.
+
+# The va_arg shape: X still has the pointer, stepped by 2, and is stepped
+# back (`leax -2,x`, which goes into the load after it as `ldd ,--x`).
+# Nothing can be loaded again: the slot has the stepped pointer now.
+# CHECK-LABEL: name: stepped_back
+# CHECK:      bb.0:
+# CHECK-NOT:    TFRp
+# CHECK:        LDXi_o5 -2, $iy
+# CHECK-NEXT:   LEAXi_o5 2, $ix
+# CHECK-NEXT:   STXi_o5 -2, $iy
+# CHECK-NEXT:   LDDi_Dec2 $ix
+# CHECK-NEXT:   RTSr
+---
+name: stepped_back
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $iy
+    LDDi_o5 -2, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp $ad
+    LEAXi_o5 2, killed $ix, implicit-def $ix, implicit-def $z
+    STXi_o5 -2, $iy, implicit killed $ix, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z
+    $ix = TFRp killed $ad
+    LDDi_o0 $ix, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    RTSr implicit $ix, implicit $ad
+...
+
+# X has not moved since it was given the pointer: the second loan is nothing.
+# CHECK-LABEL: name: not_stepped
+# CHECK:      bb.0:
+# CHECK-NOT:    TFRp
+# CHECK:        LDXi_o5 4, $iy
+# CHECK-NEXT:   STXd undef $rs0
+# CHECK-NEXT:   LDDi_o5 2, killed $ix
+# CHECK-NEXT:   RTSr
+---
+name: not_stepped
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $iy
+    LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp $ad
+    STXd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ix, implicit-def $rs0
+    $ix = TFRp killed $ad
+    LDDi_o5 2, killed $ix, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    RTSr implicit $ad, implicit $rs0
+...
+
+# X has gone on to something else, and the pointer is still in its slot: a
+# store into the direct page does not reach a word addressed through Y.
+# CHECK-LABEL: name: loaded_again
+# CHECK:      bb.0:
+# CHECK-NOT:    TFRp
+# CHECK:        LDXi_o5 -5, $iy
+# CHECK-NEXT:   LDXi_o5 4, killed $ix
+# CHECK-NEXT:   STXd undef $rs2
+# CHECK-NEXT:   LDXi_o5 -5, $iy
+# CHECK-NEXT:   LDDd killed $rs1
+# CHECK-NEXT:   STDi_o0 $ix
+# CHECK-NEXT:   RTSr
+---
+name: loaded_again
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $iy, $rs1
+    LDDi_o5 -5, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp $ad
+    LDXi_o5 4, killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ix, implicit-def $rs2
+    $ix = TFRp killed $ad
+    LDDd killed $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    STDi_o0 $ix, implicit killed $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z
+    RTSr implicit $rs2
+...
+
+# The same from a direct-page register, which the first load said it had
+# finished with: it is read again.
+# CHECK-LABEL: name: loaded_again_direct_page
+# CHECK:      bb.0:
+# CHECK-NOT:    TFRp
+# CHECK:        LDXd $rs1
+# CHECK-NEXT:   LDXi_o5 4, killed $ix
+# CHECK-NEXT:   STXd undef $rs2
+# CHECK-NEXT:   LDXd $rs1
+# CHECK-NEXT:   RTSr
+---
+name: loaded_again_direct_page
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rs1
+    LDDd killed $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    $ix = TFRp $ad
+    LDXi_o5 4, killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ix, implicit-def $rs2
+    $ix = TFRp killed $ad
+    RTSr implicit $ix, implicit $rs2
+...
+
+# Three loans: one stepped back, one loaded again.
+# CHECK-LABEL: name: lent_three_times
+# CHECK:      bb.0:
+# CHECK-NOT:    TFRp
+# CHECK:        LDXi_o5 -5, $iy
+# CHECK-NEXT:   LEAXi_o5 4, $ix
+# CHECK-NEXT:   STXd undef $rs2
+# CHECK-NEXT:   LEAXi_o5 -4, $ix
+# CHECK-NEXT:   LDXi_o5 6, killed $ix
+# CHECK-NEXT:   STXd undef $rs3
+# CHECK-NEXT:   LDXi_o5 -5, $iy
+# CHECK-NEXT:   RTSr
+---
+name: lent_three_times
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $iy
+    LDDi_o5 -5, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp $ad
+    LEAXi_o5 4, killed $ix, implicit-def $ix, implicit-def $z
+    STXd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ix, implicit-def $rs2
+    $ix = TFRp $ad
+    LDXi_o5 6, killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXd undef $rs3, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ix, implicit-def $rs3
+    $ix = TFRp killed $ad
+    RTSr implicit $ix, implicit $rs2, implicit $rs3
+...
+
+# A step too long for the short form is not followed, and the word is loaded
+# again instead.
+# CHECK-LABEL: name: stepped_far
+# CHECK:      bb.0:
+# CHECK-NOT:    TFRp
+# CHECK:        LDXi_o5 -5, $iy
+# CHECK-NEXT:   LEAXi_o8 100, killed $ix
+# CHECK-NEXT:   STXd undef $rs2
+# CHECK-NEXT:   LDXi_o5 -5, $iy
+# CHECK-NEXT:   RTSr
+---
+name: stepped_far
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $iy
+    LDDi_o5 -5, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp $ad
+    LEAXi_o8 100, killed $ix, implicit-def $ix, implicit-def $z
+    STXd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ix, implicit-def $rs2
+    $ix = TFRp killed $ad
+    RTSr implicit $ix, implicit $rs2
+...
+
+# X has gone on to something else and the slot has been stored to: the word
+# is only in D.
+# CHECK-LABEL: name: negative_slot_written
+# CHECK:      bb.0:
+# CHECK:        LDDi_o5 -5, $iy
+# CHECK-NEXT:   $ix = TFRp $ad
+# CHECK:        STXi_o5 -5, $iy
+# CHECK-NEXT:   $ix = TFRp killed $ad
+---
+name: negative_slot_written
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $iy
+    LDDi_o5 -5, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp $ad
+    LDXi_o5 4, killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXi_o5 -5, $iy, implicit killed $ix, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z
+    $ix = TFRp killed $ad
+    RTSr implicit $ix
+...
+
+# A store through a register may be to the slot, for all that is known here.
+# CHECK-LABEL: name: negative_stored_through_a_register
+# CHECK:      bb.0:
+# CHECK:        LDDi_o5 -5, $iy
+# CHECK-NEXT:   $ix = TFRp $ad
+# CHECK:        STXi_o0 $su
+# CHECK-NEXT:   $ix = TFRp killed $ad
+---
+name: negative_stored_through_a_register
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $iy, $su
+    LDDi_o5 -5, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp $ad
+    LDXi_o5 4, killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXi_o0 $su, implicit killed $ix, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z
+    $ix = TFRp killed $ad
+    RTSr implicit $ix
+...
+
+# The direct-page register the word came from has something else in it.
+# CHECK-LABEL: name: negative_direct_page_register_written
+# CHECK:      bb.0:
+# CHECK:        LDDd killed $rs1
+# CHECK-NEXT:   $ix = TFRp $ad
+# CHECK:        STXd undef $rs1
+# CHECK-NEXT:   $ix = TFRp killed $ad
+---
+name: negative_direct_page_register_written
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rs1
+    LDDd killed $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    $ix = TFRp $ad
+    LDXi_o5 4, killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXd undef $rs1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ix, implicit-def $rs1
+    $ix = TFRp killed $ad
+    RTSr implicit $ix, implicit $rs1
+...
+
+# The branch reads what the load of 4,x left, across the second loan: a load
+# there would leave the pointer's flags instead.
+# CHECK-LABEL: name: negative_flags_read
+# CHECK:      bb.0:
+# CHECK:        LDDi_o5 -5, $iy
+# CHECK-NEXT:   $ix = TFRp $ad
+# CHECK-NEXT:   LDXi_o5 4, killed $ix
+# CHECK-NEXT:   STXd undef $rs2
+# CHECK-NEXT:   $ix = TFRp killed $ad
+# CHECK-NEXT:   Bbc_OnlyZ
+---
+name: negative_flags_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $iy
+    LDDi_o5 -5, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp $ad
+    LDXi_o5 4, killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ix, implicit-def $rs2
+    $ix = TFRp killed $ad
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+
+  bb.1:
+    liveins: $ix, $rs2
+    RTSr implicit $ix, implicit $rs2
+
+  bb.2:
+    liveins: $ix, $rs2
+    LEAXi_o5 1, killed $ix, implicit-def $ix, implicit-def $z
+    RTSr implicit $ix, implicit $rs2
+...
+
+# The same for a step back, which sets Z.
+# CHECK-LABEL: name: negative_step_flag_read
+# CHECK:      bb.0:
+# CHECK:        LDDi_o5 -5, $iy
+# CHECK-NEXT:   $ix = TFRp $ad
+# CHECK-NEXT:   LEAXi_o5 4, killed $ix
+# CHECK-NEXT:   STXd undef $rs2
+# CHECK-NEXT:   $ix = TFRp killed $ad
+# CHECK-NEXT:   Bbc_OnlyZ
+---
+name: negative_step_flag_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $iy
+    LDDi_o5 -5, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp $ad
+    LEAXi_o5 4, killed $ix, implicit-def $ix, implicit-def $z
+    STXd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ix, implicit-def $rs2
+    $ix = TFRp killed $ad
+    Bbc_OnlyZ 7, %bb.2, implicit $z
+
+  bb.1:
+    liveins: $ix, $rs2
+    RTSr implicit $ix, implicit $rs2
+
+  bb.2:
+    liveins: $ix, $rs2
+    LEAXi_o5 1, killed $ix, implicit-def $ix, implicit-def $z
+    RTSr implicit $ix, implicit $rs2
+...
+
+# D is read by something other than a loan: it has to have the word.
+# CHECK-LABEL: name: negative_d_read
+# CHECK:      bb.0:
+# CHECK:        LDDi_o5 -5, $iy
+# CHECK-NEXT:   $ix = TFRp $ad
+# CHECK:        $ix = TFRp $ad
+# CHECK-NEXT:   STDi_o5 2, $ix
+---
+name: negative_d_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $iy
+    LDDi_o5 -5, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp $ad
+    LDXi_o5 4, killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    STXd undef $rs2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ix, implicit-def $rs2
+    $ix = TFRp $ad
+    STDi_o5 2, $ix, implicit killed $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z
+    RTSr implicit $ix, implicit $rs2
+...
+
+# The same between two loans: D is wanted, so nothing is gained by doing the
+# second without it.
+# CHECK-LABEL: name: negative_d_read_between
+# CHECK:      bb.0:
+# CHECK:        LDDi_o5 -5, $iy
+# CHECK-NEXT:   $ix = TFRp $ad
+# CHECK-NEXT:   LEAXi_o5 4, killed $ix
+# CHECK-NEXT:   STDd undef $rs0
+# CHECK-NEXT:   $ix = TFRp killed $ad
+# CHECK-NEXT:   RTSr
+---
+name: negative_d_read_between
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $iy
+    LDDi_o5 -5, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z, implicit-def $aa, implicit-def $ab
+    $ix = TFRp $ad
+    LEAXi_o5 4, killed $ix, implicit-def $ix, implicit-def $z
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    $ix = TFRp killed $ad
+    RTSr implicit $ix, implicit $rs0
+...

@@ -313,6 +313,14 @@ tag with no section here is not published.
   load of each word and around its store. The word now has D and the count
   waits in the direct page (in W on the 6309); a pass of the loop is 10
   instructions where it was 15.
+* **OS-9, a pointer lent to X more than once is not kept in D between.**
+  With a frame pointer X is the only index register, and a pointer kept in
+  the frame was loaded into D and copied to X for each use: `ldd -2,y ;
+  tfr d,x ; leax 2,x ; stx -2,y ; tfr d,x ; ldd ,x` for `va_arg`. Where
+  nothing else wants D, the pointer is loaded into X, and a later use finds
+  it there, stepped back if it was stepped, or loads it again: `ldx -2,y ;
+  leax 2,x ; stx -2,y ; ldd ,--x`. vfprintf and vfprintf_s are 26 bytes
+  smaller each.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled
