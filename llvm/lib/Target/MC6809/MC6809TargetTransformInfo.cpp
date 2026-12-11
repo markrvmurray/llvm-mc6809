@@ -49,8 +49,10 @@ static bool becomesLibcall(const Instruction &I, bool Is6309) {
     // a whole number of bytes is its bytes moved (on the 6309 only some of
     // those are, today; the rest are calls), a long shifted right by 31 is
     // its sign, taken from the high word, and a long long shifted by a
-    // whole number of words is its words moved. Every other shift of a word
-    // or wider is a call.
+    // whole number of words is its words moved. By an odd number of bytes
+    // it is its bytes moved on the 6809, but for a signed shift in a
+    // function built for size alone. Every other shift of a word or wider
+    // is a call.
     unsigned Bits = I.getType()->getScalarSizeInBits();
     if (Bits == 16)
       return !IsConstant(1);
@@ -58,7 +60,9 @@ static bool becomesLibcall(const Instruction &I, bool Is6309) {
       if (const auto *Amt = dyn_cast<ConstantInt>(I.getOperand(1))) {
         if (Bits == 32 && Amt->getZExtValue() == 31 && I.getOpcode() != Instruction::Shl)
           return false;
-        return Amt->getZExtValue() % (Bits == 32 ? 8 : 16) != 0;
+        if (Bits == 64 && Amt->getZExtValue() % 16 != 0 && (Is6309 || (I.getOpcode() == Instruction::AShr && I.getFunction()->hasMinSize())))
+          return true;
+        return Amt->getZExtValue() % 8 != 0;
       }
     return Bits > 16;
   }

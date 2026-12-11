@@ -81,11 +81,62 @@ define double @copy_sign(double %x, double %y) {
   ret double %d
 }
 
-; A shift by anything else is still the library's.
+; By an odd number of bytes it is its bytes moved, on the 6809. On the 6309
+; a long's bytes come out of Q one at a time and moving them is larger than
+; the call, which stays.
 define i64 @right_one_byte(i64 %x) {
 ; CHECK-LABEL: right_one_byte:
-; CHECK:         lbsr __lshrdi3
+; M6809-NOT:     lbsr
+; H6309:         lbsr __lshrdi3
+; CHECK:         {{rts|puls .*pc}}
   %s = lshr i64 %x, 8
+  ret i64 %s
+}
+
+define i64 @left_three_bytes(i64 %x) {
+; CHECK-LABEL: left_three_bytes:
+; M6809-NOT:     lbsr
+; H6309:         lbsr __ashldi3
+; CHECK:         {{rts|puls .*pc}}
+  %s = shl i64 %x, 24
+  ret i64 %s
+}
+
+; The sign's fill byte is the top byte shifted right seven times.
+define i64 @signed_right_five_bytes(i64 %x) {
+; CHECK-LABEL: signed_right_five_bytes:
+; M6809-NOT:     lbsr
+; M6809:         asra
+; M6809-NOT:     lbsr
+; H6309:         lbsr __ashrdi3
+; CHECK:         {{rts|puls .*pc}}
+  %s = ashr i64 %x, 40
+  ret i64 %s
+}
+
+; With those seven shifts the call is the smaller: a function built for
+; size alone makes it. An unsigned shift is still its bytes moved.
+define i64 @right_one_byte_smallest(i64 %x) minsize optsize {
+; CHECK-LABEL: right_one_byte_smallest:
+; M6809-NOT:     lbsr
+; H6309:         lbsr __lshrdi3
+; CHECK:         {{rts|puls .*pc}}
+  %s = lshr i64 %x, 8
+  ret i64 %s
+}
+
+define i64 @signed_right_one_byte_smallest(i64 %x) minsize optsize {
+; CHECK-LABEL: signed_right_one_byte_smallest:
+; CHECK:         lbsr __ashrdi3
+  %s = ashr i64 %x, 8
+  ret i64 %s
+}
+
+; A shift by anything else is still the library's.
+define i64 @right_three_bits(i64 %x) {
+; CHECK-LABEL: right_three_bits:
+; CHECK:         lbsr __lshrdi3
+  %s = lshr i64 %x, 3
   ret i64 %s
 }
 

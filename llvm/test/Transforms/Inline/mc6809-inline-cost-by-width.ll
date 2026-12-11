@@ -1,5 +1,5 @@
-; RUN: opt -mtriple=mc6809 -passes='cgscc(inline)' -pass-remarks=inline -pass-remarks-missed=inline -disable-output %s 2>&1 | FileCheck %s --check-prefix=WIDTH
-; RUN: opt -mtriple=mc6809 -mcpu=hd6309 -passes='cgscc(inline)' -pass-remarks=inline -pass-remarks-missed=inline -disable-output %s 2>&1 | FileCheck %s --check-prefix=WIDTH
+; RUN: opt -mtriple=mc6809 -passes='cgscc(inline)' -pass-remarks=inline -pass-remarks-missed=inline -disable-output %s 2>&1 | FileCheck %s --check-prefixes=WIDTH,M6809
+; RUN: opt -mtriple=mc6809 -mcpu=hd6309 -passes='cgscc(inline)' -pass-remarks=inline -pass-remarks-missed=inline -disable-output %s 2>&1 | FileCheck %s --check-prefixes=WIDTH,H6309
 ; RUN: opt -mtriple=mc6809 -passes='cgscc(inline)' -pass-remarks=inline -pass-remarks-missed=inline -disable-output -mc6809-inline-cost-by-width=false %s 2>&1 | FileCheck %s --check-prefix=FLAT
 ; REQUIRES: mc6809-registered-target
 
@@ -11,7 +11,9 @@
 ; every caller of a function built for size. The loop over a short is still
 ; inlined, and so is a long shifted by a whole number of bytes, which is
 ; its bytes moved, a long long shifted by a whole number of words, and a
-; long shifted right by 31, which is its sign.
+; long shifted right by 31, which is its sign. A long long shifted by an
+; odd number of bytes is its bytes moved on the 6809; on the 6309, where
+; that is larger than the call, it is the call.
 
 ; WIDTH-DAG: 'count_ones_ull' not inlined into 'a' because too costly to inline
 ; WIDTH-DAG: 'count_ones_ull' not inlined into 'b' because too costly to inline
@@ -23,6 +25,10 @@
 ; WIDTH-DAG: 'high_words' inlined into 'b'
 ; WIDTH-DAG: 'signs' inlined into 'a'
 ; WIDTH-DAG: 'signs' inlined into 'b'
+; M6809-DAG: 'odd_bytes' inlined into 'a'
+; M6809-DAG: 'odd_bytes' inlined into 'b'
+; H6309-DAG: 'odd_bytes' not inlined into 'a' because too costly to inline
+; H6309-DAG: 'odd_bytes' not inlined into 'b' because too costly to inline
 
 ; FLAT-DAG: 'count_ones_ull' inlined into 'a'
 ; FLAT-DAG: 'count_ones_ull' inlined into 'b'
@@ -36,11 +42,13 @@ entry:
   %c3 = call i16 @high_word(i32 %l)
   %c4 = call i16 @high_words(i64 %v)
   %c5 = call i16 @signs(i32 %l, i32 %l)
+  %c6 = call i16 @odd_bytes(i64 %v)
   %s1 = add i16 %c1, %c2
   %s2 = add i16 %s1, %c3
   %s3 = add i16 %s2, %c4
   %s4 = add i16 %s3, %c5
-  ret i16 %s4
+  %s5 = add i16 %s4, %c6
+  ret i16 %s5
 }
 
 define i16 @b(i64 %v, i16 zeroext %w, i32 %l) optsize {
@@ -53,11 +61,13 @@ entry:
   %c3 = call i16 @high_word(i32 %z)
   %c4 = call i16 @high_words(i64 %x)
   %c5 = call i16 @signs(i32 %z, i32 %l)
+  %c6 = call i16 @odd_bytes(i64 %x)
   %s1 = add i16 %c1, %c2
   %s2 = add i16 %s1, %c3
   %s3 = add i16 %s2, %c4
   %s4 = add i16 %s3, %c5
-  ret i16 %s4
+  %s5 = add i16 %s4, %c6
+  ret i16 %s5
 }
 
 define internal i16 @count_ones_ull(i64 %value) optsize {
@@ -144,5 +154,15 @@ entry:
   %m = xor i32 %ps, %qs
   %n = xor i32 %m, %pb
   %r = trunc i32 %n to i16
+  ret i16 %r
+}
+
+define internal i16 @odd_bytes(i64 %ll) optsize {
+entry:
+  %h = lshr i64 %ll, 8
+  %top = lshr i64 %ll, 40
+  %th = trunc i64 %h to i16
+  %tt = trunc i64 %top to i16
+  %r = xor i16 %th, %tt
   ret i16 %r
 }

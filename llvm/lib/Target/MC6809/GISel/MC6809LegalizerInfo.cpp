@@ -2906,22 +2906,36 @@ bool MC6809LegalizerInfo::legalizeShiftRotate(LegalizerHelper &Helper, MachineRe
     // half is the value shifted right by 32, and putting a half back is a
     // shift left by 32. As calls, each passed the long long in memory and
     // took its result back the same way.
+    //
+    // By an odd number of bytes it is its bytes moved in the same way, on
+    // the 6809: faster than the call, and smaller but for the seven shifts
+    // that make the sign's fill byte, which a function built for size alone
+    // leaves to the call. On the 6309 a long is in Q and its bytes come out
+    // one at a time through D: moving them is half as large again as the
+    // call, and the call stays.
+    auto MovesBytes = [&] {
+      if (MI.getMF()->getSubtarget<MC6809Subtarget>().has6309())
+        return false;
+      return !MI.getMF()->getFunction().hasMinSize() || MI.getOpcode() != G_ASHR;
+    };
     if (Ty == LLT::scalar(64))
-      if (auto Amt = getIConstantVRegValWithLookThrough(AmtReg, MRI); Amt && Amt->Value.getZExtValue() % 16 == 0 && Amt->Value.getZExtValue() < 64) {
-        LLT S16 = LLT::scalar(16);
-        const unsigned Moved = Amt->Value.getZExtValue() / 16;
-        auto Words = Builder.buildUnmerge(S16, Src); // least significant first
+      if (auto Amt = getIConstantVRegValWithLookThrough(AmtReg, MRI); Amt && Amt->Value.getZExtValue() % 8 == 0 && Amt->Value.getZExtValue() < 64 && (Amt->Value.getZExtValue() % 16 == 0 || MovesBytes())) {
+        const bool ByWords = Amt->Value.getZExtValue() % 16 == 0;
+        const LLT PartTy = ByWords ? LLT::scalar(16) : S8;
+        const unsigned NumParts = 64 / PartTy.getSizeInBits();
+        const unsigned Moved = Amt->Value.getZExtValue() / PartTy.getSizeInBits();
+        auto Pieces = Builder.buildUnmerge(PartTy, Src); // least significant first
         Register Fill;
         if (MI.getOpcode() == G_ASHR)
-          Fill = Builder.buildAShr(S16, Words.getReg(3), Builder.buildConstant(S8, 15)).getReg(0);
+          Fill = Builder.buildAShr(PartTy, Pieces.getReg(NumParts - 1), Builder.buildConstant(S8, PartTy.getSizeInBits() - 1)).getReg(0);
         else
-          Fill = Builder.buildConstant(S16, 0).getReg(0);
-        SmallVector<Register, 4> Parts;
-        for (unsigned I = 0; I < 4; ++I)
+          Fill = Builder.buildConstant(PartTy, 0).getReg(0);
+        SmallVector<Register, 8> Parts;
+        for (unsigned I = 0; I < NumParts; ++I)
           if (MI.getOpcode() == G_SHL)
-            Parts.push_back(I >= Moved ? Words.getReg(I - Moved) : Fill);
+            Parts.push_back(I >= Moved ? Pieces.getReg(I - Moved) : Fill);
           else
-            Parts.push_back(I + Moved < 4 ? Words.getReg(I + Moved) : Fill);
+            Parts.push_back(I + Moved < NumParts ? Pieces.getReg(I + Moved) : Fill);
         Builder.buildMergeLikeInstr(Dst, Parts);
         MI.eraseFromParent();
         return true;

@@ -131,6 +131,17 @@ tag with no section here is not published.
   registers before the first add; it is now `ldd 8,s ; addd 16,s ; std 6,x`
   and three steps like it with the carry, 16 instructions where there were
   24. The C library's own code does not change.
+* **A `long long` shifted by 8, 24, 40 or 56 bits is its bytes moved, on
+  the 6809.** Each was a call to `__lshrdi3`, `__ashrdi3` or `__ashldi3`,
+  which shift one bit at a time with the value passed in memory. `x >> 8`
+  is 64 bytes where the call was 79, and `x << 24` is 52. A signed shift
+  makes its fill byte with seven shifts of the top byte, and `x >> 8` on a
+  signed value is 82 bytes: a function built with -Oz keeps the call for
+  that one. The `<stdbit.h>` tests run up to 9% faster at -Os and -Og and
+  up to 23% faster at -O2 and -O3 with LTO, and `__ultoa_invert` in the
+  floating-point `printf` is 49 bytes smaller. The 6309 keeps the call: a
+  `long` there is in Q, its bytes come out one at a time, and moving them
+  is larger than the call.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled
