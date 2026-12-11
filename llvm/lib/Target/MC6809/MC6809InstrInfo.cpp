@@ -1368,6 +1368,27 @@ static unsigned stagingPushSize(Register RealReg) {
   return 1;
 }
 
+/// Where to ask whether RealReg, D or a half of it, is read after a window
+/// that borrows it at Builder's insertion point.
+static MachineBasicBlock::iterator stagingLivenessPoint(MachineIRBuilder &Builder, Register RealReg) {
+  MachineBasicBlock &MBB = Builder.getMBB();
+  const auto &TII = static_cast<const MC6809InstrInfo &>(Builder.getTII());
+  MachineBasicBlock::iterator Q = TII.stagingQueryPoint(MBB, Builder.getInsertPt());
+  // A pseudo that defines RealReg itself: liveness after it is of its own
+  // result, so ask at the push.
+  if (Q != Builder.getInsertPt() && std::prev(Q)->modifiesRegister(RealReg, MBB.getParent()->getSubtarget().getRegisterInfo()))
+    Q = Builder.getInsertPt();
+  return Q;
+}
+
+/// Whether such a window has to save RealReg: something reads its value
+/// after this point, or the expansion in progress has loaded one.
+static bool stagingRegNeedsSaving(MachineIRBuilder &Builder, Register RealReg) {
+  MachineBasicBlock &MBB = Builder.getMBB();
+  const auto &TII = static_cast<const MC6809InstrInfo &>(Builder.getTII());
+  return stagingRegReadLater(MBB, stagingLivenessPoint(Builder, RealReg), RealReg, *MBB.getParent()->getSubtarget().getRegisterInfo()) || TII.writtenInExpansion(Builder.getInsertPt(), RealReg);
+}
+
 /// Save RealReg before a window that borrows it, unless nothing reads its
 /// value after this point (and the expansion in progress has not loaded
 /// one): then the window may clobber it, and nothing is pushed. Returns the
@@ -1387,11 +1408,7 @@ static unsigned pushStagingReg(MachineIRBuilder &Builder, Register RealReg) {
   }
   MachineBasicBlock &MBB = Builder.getMBB();
   const auto &TII = static_cast<const MC6809InstrInfo &>(Builder.getTII());
-  MachineBasicBlock::iterator Q = TII.stagingQueryPoint(MBB, Builder.getInsertPt());
-  // A pseudo that defines RealReg itself: liveness after it is of its own
-  // result, so ask at the push.
-  if (Q != Builder.getInsertPt() && std::prev(Q)->modifiesRegister(RealReg, MBB.getParent()->getSubtarget().getRegisterInfo()))
-    Q = Builder.getInsertPt();
+  MachineBasicBlock::iterator Q = stagingLivenessPoint(Builder, RealReg);
   bool ReadLater = stagingRegReadLater(MBB, Q, RealReg, *MBB.getParent()->getSubtarget().getRegisterInfo());
   if (!ReadLater && !TII.writtenInExpansion(Builder.getInsertPt(), RealReg))
     return 0;
@@ -3030,6 +3047,11 @@ std::optional<MCPhysReg> MC6809InstrInfo::phantomFlagOfProducer(unsigned Opcode)
   case MC6809::ASR_i8_Reg:
   case MC6809::ROL_i8_Reg:
   case MC6809::ROR_i8_Reg:
+  case MC6809::LSL_i16_Reg:
+  case MC6809::LSR_i16_Reg:
+  case MC6809::ASR_i16_Reg:
+  case MC6809::ROL_i16_Reg:
+  case MC6809::ROR_i16_Reg:
     return MC6809::C;
   case MC6809::SubSetOverflow_i8_Imm:
   case MC6809::SubSetOverflow_i16_Imm:
@@ -4179,9 +4201,11 @@ bool MC6809InstrInfo::expandPostRAPseudoImpl(MachineInstr &MI) const {
     expandShiftRight(Builder, MI, /*Arithmetic=*/true);
     break;
   case MC6809::ROL_i8_Reg:
+  case MC6809::ROL_i16_Reg:
     expandRotate(Builder, MI, /*Left=*/true);
     break;
   case MC6809::ROR_i8_Reg:
+  case MC6809::ROR_i16_Reg:
     expandRotate(Builder, MI, /*Left=*/false);
     break;
   case MC6809::MUL_D:
@@ -6582,6 +6606,21 @@ void MC6809InstrInfo::expandShiftRight(MachineIRBuilder &Builder, MachineInstr &
 
 void MC6809InstrInfo::expandRotate(MachineIRBuilder &Builder, MachineInstr &MI, bool Left) const {
   Register Reg = MI.getOperand(0).getReg();
+  MachineIRBuilder AtRotate(*MI.getParent(), MI.getIterator());
+  if (MC6809::Imag16RegClass.contains(Reg) && stagingRegNeedsSaving(AtRotate, MC6809::AD)) {
+    // A word in a direct-page register, with D holding something that is
+    // read later, is rotated where it is, a byte at a time: `rol <r+1 ;
+    // rol <r`, four bytes. Brought into D with D saved around it, it is
+    // ten. (With D free it goes through D as below: the load and the store
+    // are often ones the code around it wanted anyway.) The carry goes
+    // through the bytes in the same order as it does through D.
+    const TargetRegisterInfo &TRI = *MI.getMF()->getSubtarget().getRegisterInfo();
+    const Register Lo = TRI.getSubReg(Reg, MC6809::sub_lo_byte), Hi = TRI.getSubReg(Reg, MC6809::sub_hi_byte);
+    for (Register Byte : {Left ? Lo : Hi, Left ? Hi : Lo})
+      Builder.buildInstr(Left ? MC6809::ROLd : MC6809::RORd).addReg(Byte).addReg(Byte, RegState::ImplicitDefine);
+    MI.eraseFromParent();
+    return;
+  }
   if (needsMaterialization(Reg)) {
     Register OrigReg = Reg;
     MachineFunction &MF = *MI.getMF();
@@ -6591,13 +6630,39 @@ void MC6809InstrInfo::expandRotate(MachineIRBuilder &Builder, MachineInstr &MI, 
     // does. The staging load and store are LD/ST, which leave C alone, so
     // the carry the rotate consumes survives the round trip.
     MachineBasicBlock::iterator NextPt = std::next(MI.getIterator());
+    // A word is staged in D, which is saved around the rotate when its
+    // value is read later, as the 16-bit shifts save it: PSHS and PULS
+    // leave C alone too.
+    const bool Word = MC6809::Imag16RegClass.contains(OrigReg);
+    Register RealReg = getPhysRegFor(OrigReg);
+    unsigned StagePushed = 0;
+    if (Word) {
+      MachineIRBuilder PreBuilder(MBB, MI.getIterator());
+      StagePushed = pushStagingReg(PreBuilder, RealReg);
+    }
     Reg = materializeTiedDest(Builder, MI, Reg, MF);
     MI.getOperand(0).setReg(Reg);
+    if (Word)
+      MI.getOperand(0).setIsDead(false); // the store back reads it
     if (MI.getNumOperands() > 1 && MI.getOperand(1).isReg() && MI.getOperand(1).getReg() == OrigReg)
       MI.getOperand(1).setReg(Reg);
     expandRotate(Builder, MI, Left);
     MachineIRBuilder PostBuilder(MBB, NextPt);
     dematerializeReg(PostBuilder, Reg, OrigReg, MF);
+    if (Word)
+      pullStagingReg(PostBuilder, RealReg, StagePushed);
+    return;
+  }
+  if (Reg == MC6809::AD) {
+    // The carry goes in at one end of the word and comes out at the other:
+    // low byte first to the left, high byte first to the right.
+    if (MI.getMF()->getSubtarget<MC6809Subtarget>().has6309()) {
+      Builder.buildInstr(Left ? MC6809::ROLDa : MC6809::RORDa);
+    } else {
+      Builder.buildInstr(Left ? MC6809::ROLBa : MC6809::RORAa);
+      Builder.buildInstr(Left ? MC6809::ROLAa : MC6809::RORBa);
+    }
+    MI.eraseFromParent();
     return;
   }
   unsigned Opcode;

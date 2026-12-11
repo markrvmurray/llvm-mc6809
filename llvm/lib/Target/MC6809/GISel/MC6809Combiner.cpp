@@ -92,6 +92,8 @@ public:
   void applyLoadAddressIntoAccumulator(MachineInstr &MI) const;
 
   bool matchLoadPartOfValue(MachineInstr &MI, BuildFnTy &MatchInfo) const;
+  bool matchLoadWordsOfLong(MachineInstr &MI, BuildFnTy &MatchInfo) const;
+  bool matchStoreWordsOfLong(MachineInstr &MI, BuildFnTy &MatchInfo) const;
 
   bool matchExtendThroughPhisWhereFolded(MachineInstr &MI, MachineInstr *&ExtMI) const;
 
@@ -390,6 +392,71 @@ bool MC6809CombinerImpl::matchLoadPartOfValue(MachineInstr &MI, BuildFnTy &Match
   return true;
 }
 
+// Whether MI is one link of a shift by one bit through the words of a long
+// or a long long: a word shifted with the carry in and the carry out.
+static bool isCarryShift(const MachineInstr &MI) { return MI.getOpcode() == MC6809::G_SHLE || MI.getOpcode() == MC6809::G_LSHRE; }
+
+// G_UNMERGE_VALUES s16, s16 (G_LOAD s32) with each word read only by a link
+// of a carry chain => a load of each word, on the 6309 after the legalizer
+// (before it, and on the 6809, the legalizer does this itself). The two
+// loads stand where the one did.
+//
+// Only for a carry chain, which wants each word in D in its turn and has
+// no use for Q. Done for every long taken apart, it was measured: the 6309
+// C library with floating point grew by 2.8 KB at -Os.
+bool MC6809CombinerImpl::matchLoadWordsOfLong(MachineInstr &MI, BuildFnTy &MatchInfo) const {
+  if (Helper.isPreLegalize() || !MI.getMF()->getSubtarget<MC6809Subtarget>().has6309() || MI.getNumOperands() != 3)
+    return false;
+  const LLT S16 = LLT::scalar(16);
+  Register Lo = MI.getOperand(0).getReg(), Hi = MI.getOperand(1).getReg(), Whole = MI.getOperand(2).getReg();
+  if (MRI.getType(Lo) != S16 || MRI.getType(Whole) != LLT::scalar(32) || MRI.use_nodbg_empty(Lo) || MRI.use_nodbg_empty(Hi))
+    return false;
+  for (Register Word : {Lo, Hi})
+    if (!all_of(MRI.use_nodbg_instructions(Word), isCarryShift))
+      return false;
+  auto *Load = dyn_cast_or_null<GLoad>(MRI.getVRegDef(Whole));
+  if (!Load || !Load->isSimple() || !MRI.hasOneNonDBGUse(Whole) || Load->getMemSizeInBits().getValue() != 32 || MRI.getType(Load->getPointerReg()).getAddressSpace() != 0)
+    return false;
+  MatchInfo = [=](MachineIRBuilder &B) {
+    B.setInstrAndDebugLoc(*Load);
+    MachineFunction &MF = B.getMF();
+    Register Ptr = Load->getPointerReg();
+    // The high word is at the lower address.
+    B.buildLoad(Hi, Ptr, *MF.getMachineMemOperand(&Load->getMMO(), 0, S16));
+    Register LoPtr = B.buildPtrAdd(MRI.getType(Ptr), Ptr, B.buildConstant(S16, 2)).getReg(0);
+    B.buildLoad(Lo, LoPtr, *MF.getMachineMemOperand(&Load->getMMO(), 2, S16));
+  };
+  return true;
+}
+
+// G_STORE (G_MERGE_VALUES s16, s16) => a store of each word, under the same
+// conditions, where the merged value has no other use and each word comes
+// from a link of a carry chain.
+bool MC6809CombinerImpl::matchStoreWordsOfLong(MachineInstr &MI, BuildFnTy &MatchInfo) const {
+  if (Helper.isPreLegalize() || !MI.getMF()->getSubtarget<MC6809Subtarget>().has6309())
+    return false;
+  auto &Store = cast<GStore>(MI);
+  Register Whole = Store.getValueReg();
+  if (!Store.isSimple() || MRI.getType(Whole) != LLT::scalar(32) || Store.getMemSizeInBits().getValue() != 32 || MRI.getType(Store.getPointerReg()).getAddressSpace() != 0 || !MRI.hasOneNonDBGUse(Whole))
+    return false;
+  const MachineInstr *Merge = MRI.getVRegDef(Whole);
+  const LLT S16 = LLT::scalar(16);
+  if (!Merge || Merge->getOpcode() != TargetOpcode::G_MERGE_VALUES || Merge->getNumOperands() != 3 || MRI.getType(Merge->getOperand(1).getReg()) != S16)
+    return false;
+  Register Lo = Merge->getOperand(1).getReg(), Hi = Merge->getOperand(2).getReg();
+  for (Register Word : {Lo, Hi})
+    if (const MachineInstr *Def = MRI.getVRegDef(Word); !Def || !isCarryShift(*Def))
+      return false;
+  MatchInfo = [=, &Store](MachineIRBuilder &B) {
+    MachineFunction &MF = B.getMF();
+    Register Ptr = Store.getPointerReg();
+    B.buildStore(Hi, Ptr, *MF.getMachineMemOperand(&Store.getMMO(), 0, S16));
+    Register LoPtr = B.buildPtrAdd(MRI.getType(Ptr), Ptr, B.buildConstant(S16, 2)).getReg(0);
+    B.buildStore(Lo, LoPtr, *MF.getMachineMemOperand(&Store.getMMO(), 2, S16));
+  };
+  return true;
+}
+
 bool MC6809CombinerImpl::matchExtractLowBit(MachineInstr &MI, MachineInstr *&Shift) const {
   using namespace MIPatternMatch;
   Register Src;
@@ -629,7 +696,8 @@ bool MC6809CombinerImpl::matchFoldShift(MachineInstr &MI, BuildFnTy &MatchInfo) 
   auto Val = getIConstantVRegValWithLookThrough(MI.getOperand(2).getReg(), MRI);
   if (!Val)
     return false;
-  assert(Val->Value.getBitWidth() == 8);
+  // A byte, or one word of a long shifted by one bit.
+  const unsigned Bits = Val->Value.getBitWidth();
   auto CarryIn = getIConstantVRegValWithLookThrough(MI.getOperand(3).getReg(), MRI);
   if (!CarryIn)
     return false;
@@ -638,11 +706,11 @@ bool MC6809CombinerImpl::matchFoldShift(MachineInstr &MI, BuildFnTy &MatchInfo) 
   APInt Result;
 
   if (MI.getOpcode() == MC6809::G_LSHRE) {
-    CarryOut = (Val->Value & 1).getBoolValue();
-    Result = Val->Value.lshr(1) | CarryIn->Value.zext(8).shl(7);
+    CarryOut = Val->Value[0];
+    Result = Val->Value.lshr(1) | CarryIn->Value.zext(Bits).shl(Bits - 1);
   } else {
-    CarryOut = (Val->Value & 0x80).getBoolValue();
-    Result = Val->Value.shl(1) | CarryIn->Value.zext(8);
+    CarryOut = Val->Value.isSignBitSet();
+    Result = Val->Value.shl(1) | CarryIn->Value.zext(Bits);
   }
 
   Register Dst = MI.getOperand(0).getReg();
@@ -660,12 +728,11 @@ bool MC6809CombinerImpl::matchShiftUnusedCarryIn(MachineInstr &MI, BuildFnTy &Ma
     return false;
 
   APInt DemandedBits = getDemandedBits(MI.getOperand(0).getReg());
-  assert(DemandedBits.getBitWidth() == 8);
   if (MI.getOpcode() == MC6809::G_LSHRE) {
-    if ((DemandedBits & 0x80).getBoolValue())
+    if (DemandedBits.isSignBitSet())
       return false;
   } else {
-    if ((DemandedBits & 1).getBoolValue())
+    if (DemandedBits[0])
       return false;
   }
 

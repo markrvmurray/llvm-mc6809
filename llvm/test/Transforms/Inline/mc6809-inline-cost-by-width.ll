@@ -8,7 +8,11 @@
 ; and its shift and compare are library calls with every operand passed in
 ; memory. Counted a flat one each, a loop over the bits of a long long
 ; looked no dearer than the same loop over a short, and was copied into
-; every caller of a function built for size. The loop over a short is still
+; every caller of a function built for size. (The shift by one bit in this
+; loop is no longer a call, but it is still charged as one: charged by its
+; width, the loop came in under the threshold, and copied into three callers
+; it was 520 bytes on the 6809 at -Os against 242 left as a function.) The
+; loop over a short is still
 ; inlined, and so is a long shifted by a whole number of bytes, which is
 ; its bytes moved, a long long shifted by a whole number of words, and a
 ; long shifted right by 31, which is its sign. A long long shifted by an

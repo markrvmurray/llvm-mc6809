@@ -142,6 +142,22 @@ tag with no section here is not published.
   floating-point `printf` is 49 bytes smaller. The 6309 keeps the call: a
   `long` there is in Q, its bytes come out one at a time, and moving them
   is larger than the call.
+* **A `long` or a `long long` shifted by one bit is shifted through the
+  carry.** `x << 1` and `x >> 1` were calls to library routines
+  (`__ashlsi3`, `__lshrdi3` and the rest) that take the value in memory and
+  loop. Each is now a shift of one word and a rotate of each word after it,
+  a word loaded when its turn comes and stored as soon as it is shifted:
+  `ldd 4,s ; aslb ; rola ; std 2,x ; ldd 2,s ; rolb ; rola ; std ,x` for a
+  `long`, with `asld` and `rold` on the 6309. A function that returns its
+  `long` argument shifted is 13 bytes where it was 41 (32 on the 6309), and
+  for a `long long` 25 where it was 79 (58). The 6809 C library is 34 to
+  123 bytes smaller without floating point and 1.8 KB smaller with it, the
+  6309 library 0.7 KB smaller with it, and the `<stdbit.h>` tests run up to
+  22% faster. On the 6309 a chain in the middle of other arithmetic can be
+  larger than the call was: six functions of its floating-point library
+  grow, by 39 to 106 bytes. The inliner still counts such a shift as the
+  call it was, so that a loop over the bits of a `long long` is not copied
+  into every caller of a function built for size.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

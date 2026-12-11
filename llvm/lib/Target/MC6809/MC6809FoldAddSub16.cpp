@@ -319,6 +319,26 @@ static bool readsOnlyArguments(const MachineInstr &Load) {
   return AnySlot;
 }
 
+/// Whether A and B, each a load or a store of a word, are known to touch
+/// different words: the same base and offsets two or more apart.
+static bool differentWordsOfOneBase(const MachineInstr &A, const MachineInstr &B) {
+  auto IsWordAccess = [](const MachineInstr &MI) { return MI.getOpcode() == MC6809::Load_i16_Mem || MI.getOpcode() == MC6809::Store_i16_Mem; };
+  if (!IsWordAccess(A) || !IsWordAccess(B))
+    return false;
+  const MachineOperand &BaseA = A.getOperand(1), &BaseB = B.getOperand(1);
+  if (!BaseA.isIdenticalTo(BaseB) || !(BaseA.isFI() || (BaseA.isReg() && BaseA.getReg().isVirtual())))
+    return false;
+  auto Offset = [](const MachineOperand &MO) -> std::optional<int64_t> {
+    if (MO.isImm())
+      return MO.getImm();
+    if (MO.isCImm())
+      return MO.getCImm()->getSExtValue();
+    return std::nullopt;
+  };
+  auto OffA = Offset(A.getOperand(2)), OffB = Offset(B.getOperand(2));
+  return OffA && OffB && (*OffA - *OffB >= 2 || *OffB - *OffA >= 2);
+}
+
 /// Whether MI, an instruction that is neither a store nor a call, may read
 /// memory that Store writes.
 static bool mayReadWhatIsStored(const MachineInstr &MI, const MachineInstr &Store) {
@@ -338,7 +358,7 @@ static bool mayReadWhatIsStored(const MachineInstr &MI, const MachineInstr &Stor
   // A read of an incoming argument's slot is known by its frame index,
   // whether or not it has a memory operand to go by; a read with neither is
   // not known at all.
-  if (readsOnlyArguments(MI))
+  if (readsOnlyArguments(MI) || differentWordsOfOneBase(MI, Store))
     return false;
   if (!MI.memoperands_empty())
     return Store.mayAlias(static_cast<BatchAAResults *>(nullptr), MI, /*UseTBAA=*/false);
@@ -369,9 +389,11 @@ static void storePieceWhereItIsMade(MachineInstr &Piece, MachineInstr &First) {
     if (It->isDebugInstr())
       continue;
     // A load the store cannot reach may stay ahead of it (an operand
-    // read from an argument slot, say); another store, or a call, ends
-    // the search.
-    if (It->mayStore() || It->isCall() || It->isInlineAsm() || mayReadWhatIsStored(*It, Store))
+    // read from an argument slot, say), and so may the store of another
+    // word of the same value (a chain worked from the top down meets its
+    // stores in the other order); any other store, or a call, ends the
+    // search.
+    if (It->isCall() || It->isInlineAsm() || (It->mayStore() && !differentWordsOfOneBase(*It, Store)) || mayReadWhatIsStored(*It, Store))
       Movable = false;
     for (unsigned I = 1, E = Store.getNumExplicitOperands(); Movable && I != E; ++I) {
       const MachineOperand &MO = Store.getOperand(I);
@@ -412,7 +434,7 @@ static void storePieceWhereItIsMade(MachineInstr &Piece, MachineInstr &First) {
     for (auto It = std::next(Load->getIterator()); Clear && &*It != FirstUse; ++It) {
       if (It->isDebugInstr())
         continue;
-      if (It->isCall() || It->isInlineAsm() || (!FromArguments && It->mayStore() && Load->mayAlias(static_cast<BatchAAResults *>(nullptr), *It, /*UseTBAA=*/false)))
+      if (It->isCall() || It->isInlineAsm() || (!FromArguments && It->mayStore() && !differentWordsOfOneBase(*Load, *It) && Load->mayAlias(static_cast<BatchAAResults *>(nullptr), *It, /*UseTBAA=*/false)))
         Clear = false;
       for (unsigned I = 1, E = Load->getNumExplicitOperands(); Clear && I != E; ++I) {
         const MachineOperand &MO = Load->getOperand(I);
@@ -494,6 +516,51 @@ static bool hoistChainMerges(MachineFunction &MF) {
       Changed = true;
 
       storePieceWhereItIsMade(*Merge, *LoDef);
+    }
+  }
+  return Changed;
+}
+
+/// A long or a long long shifted by one bit is a chain of word shifts joined
+/// by the carry (LSL, LSR or ASR, then ROL or ROR for each word after it),
+/// and it comes with every word loaded before the first shift and stored
+/// after the last, as the add chains above do. With one 16-bit accumulator
+/// that is a word put aside in a direct-page register for each link. Store
+/// each word as it is shifted and load the next one then:
+///
+///     ldd 4,s ; aslb ; rola ; std 2,x
+///     ldd 2,s ; rolb ; rola ; std ,x
+///
+/// A store and a load leave C as it is, as above, and again the last word is
+/// left where it is.
+static bool storeShiftedWords(MachineFunction &MF) {
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  bool Changed = false;
+  auto IsRotate = [](unsigned Opc) { return Opc == MC6809::ROL_i16_Reg || Opc == MC6809::ROR_i16_Reg; };
+  for (MachineBasicBlock &MBB : MF) {
+    SmallVector<MachineInstr *, 8> Links;
+    for (MachineInstr &MI : MBB)
+      switch (MI.getOpcode()) {
+      case MC6809::LSL_i16_Reg:
+      case MC6809::LSR_i16_Reg:
+      case MC6809::ASR_i16_Reg:
+      case MC6809::ROL_i16_Reg:
+      case MC6809::ROR_i16_Reg:
+        Links.push_back(&MI);
+        break;
+      default:
+        break;
+      }
+    for (MachineInstr *Link : Links) {
+      Register CarryOut = implicitVReg(*Link, /*WantDef=*/true);
+      if (!CarryOut || !MRI.hasOneNonDBGUse(CarryOut))
+        continue;
+      MachineInstr &NextLink = *MRI.use_instr_nodbg_begin(CarryOut);
+      if (NextLink.getParent() != &MBB || !IsRotate(NextLink.getOpcode()))
+        continue;
+      MachineInstr *Before = Link->getNextNode();
+      storePieceWhereItIsMade(*Link, *Link);
+      Changed |= Link->getNextNode() != Before;
     }
   }
   return Changed;
@@ -760,6 +827,7 @@ bool MC6809FoldAddSub16::runOnMachineFunction(MachineFunction &MF) {
           MI.eraseFromParent();
 
   Changed |= hoistChainMerges(MF);
+  Changed |= storeShiftedWords(MF);
   return Changed;
 }
 

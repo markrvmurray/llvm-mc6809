@@ -388,6 +388,11 @@ static std::optional<MCPhysReg> getPhantomCarryFlag(Register SrcReg, const Machi
     case MC6809::ASR_i8_Reg:
     case MC6809::ROL_i8_Reg:
     case MC6809::ROR_i8_Reg:
+    case MC6809::LSL_i16_Reg:
+    case MC6809::LSR_i16_Reg:
+    case MC6809::ASR_i16_Reg:
+    case MC6809::ROL_i16_Reg:
+    case MC6809::ROR_i16_Reg:
       return MC6809::C;
     // Overflow producers.
     case TargetOpcode::G_SSUBO:
@@ -4763,9 +4768,15 @@ bool MC6809InstructionSelector::selectShiftExtend(MachineInstr &MI) {
   Register CarryIn = MI.getOperand(3).getReg();
   bool IsLeft = MI.getOpcode() == MC6809::G_SHLE;
 
+  // A byte, or a word: the words of a long or a long long shifted by one
+  // bit are shifted whole, `aslb ; rola` then `rolb ; rola` for each word
+  // above it (ASLD and ROLD on the 6309).
   LLT Ty = MRI->getType(Dst);
-  if (Ty != LLT::scalar(8))
-    return false; // Only handle s8 for now
+  const bool Word = Ty == LLT::scalar(16);
+  if (Ty != LLT::scalar(8) && !Word)
+    return false;
+  const int64_t TypeMask = Word ? 0xFFFF : 0xFF;
+  const int64_t SignBit = Word ? 0x8000 : 0x80;
 
   // Classify the carry-in.
   //   None:    constant 0 or undef — a plain shift, nothing rotates in.
@@ -4805,7 +4816,7 @@ bool MC6809InstructionSelector::selectShiftExtend(MachineInstr &MI) {
     auto Pred = static_cast<CmpInst::Predicate>(CarryDef->getOperand(1).getPredicate());
     Register X = CarryDef->getOperand(2).getReg();
     auto RHS = getIConstantVRegSExtVal(CarryDef->getOperand(3).getReg(), *MRI);
-    bool IsSignTest = RHS && ((Pred == CmpInst::ICMP_UGE && (*RHS & 0xFF) == 0x80) || (Pred == CmpInst::ICMP_SLT && *RHS == 0));
+    bool IsSignTest = RHS && ((Pred == CmpInst::ICMP_UGE && (*RHS & TypeMask) == SignBit) || (Pred == CmpInst::ICMP_SLT && *RHS == 0));
     Kind = (IsSignTest && X == Src) ? SignOfSelf : Byte;
   }
 
@@ -4818,7 +4829,7 @@ bool MC6809InstructionSelector::selectShiftExtend(MachineInstr &MI) {
   // multi-byte add chain. Only when the carry-out is unused: the ADC
   // redefines C (always to 0 here), so it cannot double as the producer of
   // a downstream chain's carry.
-  if (IsLeft && Kind == Byte && !CarryOutUsed && CarryDef && CarryDef->getOpcode() == TargetOpcode::G_ICMP) {
+  if (!Word && IsLeft && Kind == Byte && !CarryOutUsed && CarryDef && CarryDef->getOpcode() == TargetOpcode::G_ICMP) {
     auto Pred = static_cast<CmpInst::Predicate>(CarryDef->getOperand(1).getPredicate());
     Register X = CarryDef->getOperand(2).getReg();
     auto RHS = getIConstantVRegSExtVal(CarryDef->getOperand(3).getReg(), *MRI);
@@ -4839,14 +4850,20 @@ bool MC6809InstructionSelector::selectShiftExtend(MachineInstr &MI) {
   unsigned ShiftOpc = 0;
   switch (Kind) {
   case None:
-    ShiftOpc = IsLeft ? MC6809::LSL_i8_Reg : MC6809::LSR_i8_Reg;
+    if (Word)
+      ShiftOpc = IsLeft ? MC6809::LSL_i16_Reg : MC6809::LSR_i16_Reg;
+    else
+      ShiftOpc = IsLeft ? MC6809::LSL_i8_Reg : MC6809::LSR_i8_Reg;
     break;
   case SignOfSelf:
-    ShiftOpc = MC6809::ASR_i8_Reg;
+    ShiftOpc = Word ? MC6809::ASR_i16_Reg : MC6809::ASR_i8_Reg;
     break;
   case Phantom:
   case Byte:
-    ShiftOpc = IsLeft ? MC6809::ROL_i8_Reg : MC6809::ROR_i8_Reg;
+    if (Word)
+      ShiftOpc = IsLeft ? MC6809::ROL_i16_Reg : MC6809::ROR_i16_Reg;
+    else
+      ShiftOpc = IsLeft ? MC6809::ROL_i8_Reg : MC6809::ROR_i8_Reg;
     break;
   }
 

@@ -165,6 +165,23 @@ def load_part_of_value : GICombineRule<
           [{ return matchLoadPartOfValue(*${root}, ${matchinfo}); }]),
   (apply [{ Helper.applyBuildFn(*${root}, ${matchinfo}); }])>;
 
+// On the 6309 a long is one register, Q, and its two words are taken out of
+// it and put into it through D. A long read only to be shifted by one bit,
+// a word at a time through the carry, is read a word at a time, and the
+// result is written a word at a time: `ldd 4,s ; asld ; std 2,x` for the
+// low word, with nothing passing through Q.
+def load_words_of_long : GICombineRule<
+  (defs root:$root, build_fn_matchinfo:$matchinfo),
+  (match (wip_match_opcode G_UNMERGE_VALUES):$root,
+          [{ return matchLoadWordsOfLong(*${root}, ${matchinfo}); }]),
+  (apply [{ Helper.applyBuildFn(*${root}, ${matchinfo}); }])>;
+
+def store_words_of_long : GICombineRule<
+  (defs root:$root, build_fn_matchinfo:$matchinfo),
+  (match (wip_match_opcode G_STORE):$root,
+          [{ return matchStoreWordsOfLong(*${root}, ${matchinfo}); }]),
+  (apply [{ Helper.applyBuildFn(*${root}, ${matchinfo}); }])>;
+
 def MC6809Combiner : GICombiner<"MC6809CombinerImpl", [
     mc6809_all_combines,
     // Bug #333: narrow_i16_eq_ne_icmp removed. It rewrote `icmp eq/ne
@@ -178,6 +195,8 @@ def MC6809Combiner : GICombiner<"MC6809CombinerImpl", [
     fold_global_offset_int,
     load_address_into_accumulator,
     load_part_of_value,
+    load_words_of_long,
+    store_words_of_long,
     // extract_low_bit,
     // uaddo_1,
     // load_store_to_memcpy,

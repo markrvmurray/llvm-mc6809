@@ -1132,6 +1132,11 @@ multiclass MC6809Rotate<RegisterClass reg> {
 
 defm ROL_i8 : MC6809Rotate<ACC8_AB>;
 defm ROR_i8 : MC6809Rotate<ACC8_AB>;
+// A word rotated through the carry, for the words of a long or a long long
+// shifted by one bit: `rolb ; rola` and `rora ; rorb`, ROLD and RORD on the
+// 6309.
+defm ROL_i16 : MC6809Rotate<ADc>;
+defm ROR_i16 : MC6809Rotate<ADc>;
 
 // --- Concrete instructions (register-specific, assembler/disassembler) ---
 // Concrete shift instructions (ASLA, ASLB, ASRA, ASRB, LSLA, LSLB, LSRA, LSRB, etc.)

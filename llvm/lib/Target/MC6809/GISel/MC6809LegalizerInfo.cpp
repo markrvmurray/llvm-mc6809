@@ -2803,6 +2803,38 @@ bool MC6809LegalizerInfo::legalizeShiftRotate(LegalizerHelper &Helper, MachineRe
   // Variable i16 shifts and all i32/i64 shifts still go to the hand-written
   // assembly libcalls in compiler-rt/lib/builtins/mc6809/ (__ashlhi3,
   // __ashrhi3, __lshrhi3, __ashlsi3, ..., __ashldi3, __ashrdi3, __lshrdi3).
+  //
+  // A long or a long long shifted by one bit is a carry chain through its
+  // words: `aslb ; rola` on the lowest and `rolb ; rola` on each one above
+  // it (ASLD and ROLD on the 6309), or from the top down to the right.
+  // LD and ST leave the carry alone, so each word is loaded, shifted and
+  // stored in turn. The call passed the value in memory and took it back
+  // the same way, which cost more than the chain before the library's loop
+  // had run at all.
+  if (Ty.getSizeInBits() >= 32 && isPowerOf2_32(Ty.getSizeInBits()) && !IsRotate)
+    if (auto One = getIConstantVRegValWithLookThrough(AmtReg, MRI); One && One->Value == 1) {
+      LLT S16 = LLT::scalar(16);
+      const unsigned NumWords = Ty.getSizeInBits() / 16;
+      const bool Left = MI.getOpcode() == G_SHL;
+      auto Words = Builder.buildUnmerge(S16, Src); // least significant first
+      // What goes in at the open end: nothing, or to the right in a signed
+      // value its sign, which the selector makes ASR of the top word.
+      Register Carry;
+      if (MI.getOpcode() == G_ASHR)
+        Carry = Builder.buildICmp(ICmpInst::ICMP_UGE, S1, Words.getReg(NumWords - 1), Builder.buildConstant(S16, 0x8000)).getReg(0);
+      else
+        Carry = Builder.buildConstant(S1, 0).getReg(0);
+      SmallVector<Register, 4> Parts(NumWords);
+      for (unsigned K = 0; K < NumWords; ++K) {
+        const unsigned I = Left ? K : NumWords - 1 - K;
+        auto Step = Builder.buildInstr(Left ? MC6809::G_SHLE : MC6809::G_LSHRE, {S16, S1}, {Words.getReg(I), Carry});
+        Parts[I] = Step.getReg(0);
+        Carry = Step.getReg(1);
+      }
+      Builder.buildMergeLikeInstr(Dst, Parts);
+      MI.eraseFromParent();
+      return true;
+    }
   if (Ty.getSizeInBits() >= 16 && !IsRotate) {
     // A constant i16 shift by a whole byte or more is a move of the byte
     // that survives, then a shift of that one byte by what is left: `x << 8`
