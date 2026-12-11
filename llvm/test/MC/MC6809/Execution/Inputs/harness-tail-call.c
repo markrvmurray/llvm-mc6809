@@ -46,6 +46,7 @@ extern unsigned int (*hook)(unsigned int, unsigned char);
 extern unsigned int (*hook1)(unsigned int);
 extern unsigned int through_hook(unsigned int v, unsigned char k);
 extern unsigned int noted(unsigned int v);
+extern unsigned int by_index(unsigned int i);
 
 __attribute__((noinline)) unsigned int square(unsigned char k) {
     return (unsigned int)k * k;
@@ -58,6 +59,12 @@ __attribute__((noinline)) unsigned int negate(unsigned int v) {
 __attribute__((noinline)) unsigned int offset(struct object *o, unsigned int n) {
     return o->base + n;
 }
+
+__attribute__((noinline)) static unsigned int op0(void) { return 0x0A00; }
+__attribute__((noinline)) static unsigned int op1(void) { return 0x0B11; }
+__attribute__((noinline)) static unsigned int op2(void) { return 0x0C22; }
+
+unsigned int (*ops[3])(void) = { op0, op1, op2 };
 
 static struct object thing = { 0x4000, 0, offset };
 
@@ -90,4 +97,7 @@ void test_main(void) {
     hook1 = negate;
     h_putx(noted(0x0FFF)); h_putnl();                /* CHECK-NEXT: F001 */
     h_putx(steps); h_putnl();                        /* CHECK-NEXT: 0FFF */
+
+    h_putx(by_index(0)); h_putnl();                  /* CHECK-NEXT: 0A00 */
+    h_putx(by_index(2)); h_putnl();                  /* CHECK-NEXT: 0C22 */
 }

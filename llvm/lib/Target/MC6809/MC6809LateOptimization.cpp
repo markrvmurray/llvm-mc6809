@@ -71,6 +71,7 @@ STATISTIC(NumConstantStoresElided, "Direct-page clears, stores and loads of a co
 STATISTIC(NumConstantTransfersFolded, "ldd #k; tfr d,r folded to a load of r");
 STATISTIC(NumConstantTransfersElided, "Transfers to a register that already had the number removed");
 STATISTIC(NumTransfersThroughDFolded, "Number of transfers through D made direct");
+STATISTIC(NumTableJumps, "Table entries read into X for a call or jump read by the call or jump itself");
 STATISTIC(NumLaterTransfersReloaded, "Second and later transfers of a word loaded into D done without D");
 STATISTIC(NumDPLoadsFedByPredecessors, "Direct-page loads replaced by a transfer in a predecessor that stored the value");
 STATISTIC(NumFetchesThroughReader, "Words fetched into a direct-page register through the register that reads them next");
@@ -107,6 +108,7 @@ public:
   bool sinkStepToTest(MachineBasicBlock &MBB) const;
   bool elideCompareZero(MachineBasicBlock &MBB) const;
   bool shortenCompareZero(MachineBasicBlock &MBB) const;
+  bool jumpThroughTableEntry(MachineBasicBlock &MBB) const;
   bool shortenImmediateOps(MachineBasicBlock &MBB) const;
   bool carryAsValue(MachineFunction &MF) const;
   bool constantResultInPlace(MachineFunction &MF) const;
@@ -161,6 +163,7 @@ bool MC6809LateOptimization::runOnMachineFunction(MachineFunction &MF) {
   for (MachineBasicBlock &MBB : MF) {
     Changed |= shortenImmediateOps(MBB);
     Changed |= shortenCompareZero(MBB);
+    Changed |= jumpThroughTableEntry(MBB);
   }
   if (Changed)
     removeEmptyBlocks(MF);
@@ -3650,6 +3653,82 @@ static bool reloadLaterTransfers(MachineBasicBlock &MBB, MachineInstr &Load, Mac
     ++NumLaterTransfersReloaded;
   }
   return true;
+}
+
+// A call, or a jump in tail position, through an entry of a table chosen at
+// run time reads the entry itself:
+//     ldx d,x ; jsr ,x    ->   jsr [d,x]
+//     ldx d,x ; jmp ,x    ->   jmp [d,x]
+// (the 6809 has an indirect form of every accumulator offset). The entry
+// was read into X only to be the target, so X must be read by nothing else
+// before the call, and the base and the accumulator must reach the call as
+// the read found them: nothing between writes them (an epilogue that
+// restores the base stops it). The entry is now read later than it was, so
+// nothing between may store to memory either, but into the direct page,
+// which is the compiler's own and which no pointer leads to. The read set
+// N, Z and V, which the call does not; they must be dead.
+bool MC6809LateOptimization::jumpThroughTableEntry(MachineBasicBlock &MBB) const {
+  struct Form {
+    unsigned Load, Call, Jump;
+    Register Acc;
+  };
+  static const Form Forms[] = {
+      {MC6809::LDXi_oD, MC6809::JSRi_oDI, MC6809::JMPi_oDI, MC6809::AD}, {MC6809::LDXi_oA, MC6809::JSRi_oAI, MC6809::JMPi_oAI, MC6809::AA},
+      {MC6809::LDXi_oB, MC6809::JSRi_oBI, MC6809::JMPi_oBI, MC6809::AB}, {MC6809::LDXi_oW, MC6809::JSRi_oWI, MC6809::JMPi_oWI, MC6809::AW},
+      {MC6809::LDXi_oE, MC6809::JSRi_oEI, MC6809::JMPi_oEI, MC6809::AE}, {MC6809::LDXi_oF, MC6809::JSRi_oFI, MC6809::JMPi_oFI, MC6809::AF},
+  };
+  const TargetRegisterInfo &TRI = *MBB.getParent()->getSubtarget().getRegisterInfo();
+  const TargetInstrInfo &TII = *MBB.getParent()->getSubtarget().getInstrInfo();
+  bool Changed = false;
+  for (auto Next = MBB.begin(); Next != MBB.end();) {
+    MachineInstr &Load = *Next++;
+    const Form *F = find_if(Forms, [&](const Form &C) { return C.Load == Load.getOpcode(); });
+    if (F == std::end(Forms) || !Load.getOperand(0).isReg())
+      continue;
+    Register Base = Load.getOperand(0).getReg();
+    MachineInstr *Target = nullptr;
+    for (auto It = std::next(Load.getIterator()); It != MBB.end(); ++It) {
+      if (It->isDebugInstr())
+        continue;
+      if ((It->getOpcode() == MC6809::JSRi_o0 && It->getOperand(0).isReg() && It->getOperand(0).getReg() == MC6809::IX) || It->getOpcode() == MC6809::TailJumpX) {
+        Target = &*It;
+        break;
+      }
+      if (It->readsRegister(MC6809::IX, &TRI) || It->modifiesRegister(MC6809::IX, &TRI) || It->modifiesRegister(Base, &TRI) || It->modifiesRegister(F->Acc, &TRI) || It->isCall() || It->isInlineAsm())
+        break;
+      if (It->mayStore() && !MC6809InstrInfo::getDirLoadStore(It->getOpcode()))
+        break;
+    }
+    if (!Target || any_of(std::initializer_list<Register>{MC6809::N, MC6809::Z, MC6809::V}, [&](Register R) { return !flagDeadAfter(MBB, Load, R, TRI); }))
+      continue;
+    MachineInstrBuilder New;
+    if (Target->getOpcode() == MC6809::TailJumpX) {
+      New = BuildMI(MBB, *Target, Target->getDebugLoc(), TII.get(MC6809::TailJumpAtIndexed)).addImm(F->Jump).addReg(Base);
+      for (const MachineOperand &MO : Target->operands())
+        if (!(MO.isReg() && MO.isImplicit() && MO.isUse() && MO.getReg() == MC6809::IX))
+          New.add(MO);
+    } else {
+      New = BuildMI(MBB, *Target, Target->getDebugLoc(), TII.get(F->Call)).addReg(Base);
+      for (const MachineOperand &MO : drop_begin(Target->operands()))
+        if (!(MO.isReg() && MO.isImplicit() && MO.isUse() && MO.getReg() == MC6809::IX))
+          New.add(MO);
+    }
+    if (!New->hasRegisterImplicitUseOperand(F->Acc))
+      New.addReg(F->Acc, RegState::Implicit);
+    New->setFlags(Target->getFlags());
+    New.cloneMemRefs(Load);
+    // The read is now at the call: the base and the accumulator live to it.
+    for (auto It = Load.getIterator(), E = Target->getIterator(); It != E; ++It) {
+      It->clearRegisterKills(Base, &TRI);
+      It->clearRegisterKills(F->Acc, &TRI);
+    }
+    Target->eraseFromParent();
+    Load.eraseFromParent();
+    Next = std::next(New->getIterator());
+    ++NumTableJumps;
+    Changed = true;
+  }
+  return Changed;
 }
 
 bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {

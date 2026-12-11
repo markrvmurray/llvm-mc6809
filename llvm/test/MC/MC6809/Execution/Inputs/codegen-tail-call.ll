@@ -133,3 +133,14 @@ define i16 @noted(i16 %v) {
   %r = tail call i16 %f(i16 %v)
   ret i16 %r
 }
+
+; An entry of a table chosen at run time: the jump reads the entry, at the
+; table plus the index in D.
+@ops = external global [3 x ptr]
+
+define i16 @by_index(i16 %i) {
+  %slot = getelementptr inbounds [3 x ptr], ptr @ops, i16 0, i16 %i
+  %f = load ptr, ptr %slot
+  %r = tail call i16 %f()
+  ret i16 %r
+}

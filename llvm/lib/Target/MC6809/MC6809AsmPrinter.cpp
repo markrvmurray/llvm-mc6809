@@ -201,6 +201,13 @@ void MC6809AsmPrinter::emitInstruction(const MachineInstr *MI) {
     EmitToStreamer(*OutStreamer, JMP);
     return;
   }
+  if (MI->getOpcode() == MC6809::TailJumpAtIndexed) {
+    MCInst JMP;
+    JMP.setOpcode(MI->getOperand(0).getImm());
+    JMP.addOperand(MCOperand::createReg(MI->getOperand(1).getReg()));
+    EmitToStreamer(*OutStreamer, JMP);
+    return;
+  }
   if (MI->getOpcode() == MC6809::TailJumpAtGlobal) {
     MCInst JMP;
     JMP.setOpcode(TM.isPositionIndependent() ? MC6809::JMPi_o16PCI : MC6809::JMPi_eI);

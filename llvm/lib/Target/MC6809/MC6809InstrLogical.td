@@ -338,6 +338,14 @@ def TailJumpAtGlobal : MC6809TailJumpIndirect { // → JMPi_eI or JMPi_o16PCI
   let InOperandList = (ins label:$from);
   let Size = 4;
 }
+// The target read from a table at a base plus an accumulator (`jmp [d,x]`),
+// made after allocation out of `ldx d,x ; jmp ,x`. $jump is the concrete
+// indirect jump of that accumulator (JMPi_oDI, and JMPi_oAI, JMPi_oBI and on
+// the 6309 the E, F and W forms); the accumulator is an implicit use.
+def TailJumpAtIndexed : MC6809TailJumpIndirect {
+  let InOperandList = (ins i16imm:$jump, INDEX16:$base);
+  let mayLoad = true;
+}
 
 // Compare pseudos, concrete instructions, and patterns are in MC6809InstrFamilies.td
 

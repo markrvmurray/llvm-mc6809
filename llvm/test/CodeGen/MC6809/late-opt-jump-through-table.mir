@@ -1,0 +1,149 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# A table entry read into X only to be called or jumped to through X is read
+# by the call or the jump itself: `jsr [d,x]`, `jmp [d,x]`.
+
+# CHECK-LABEL: name: call
+# CHECK:      bb.0:
+# CHECK-NOT:    LDXi_oD
+# CHECK:        JSRi_oDI $ix, mc6809_csr, implicit $ad
+# CHECK-NEXT:   RTSr
+---
+name: call
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $ad
+    LDXi_oD killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit killed $ad
+    JSRi_o0 killed $ix, mc6809_csr
+    RTSr
+...
+
+# In tail position, with the base in U and an epilogue that does not touch
+# U, D or X between.
+# CHECK-LABEL: name: jump
+# CHECK:      bb.0:
+# CHECK-NOT:    LDXi_oD
+# CHECK:        LEASi_o5 2, $ss
+# CHECK-NEXT:   TailJumpAtIndexed {{[0-9]+}}, $su, mc6809_csr, implicit $ad
+---
+name: jump
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $su, $ad
+    LDXi_oD $su, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit killed $ad
+    LEASi_o5 2, $ss, implicit-def $ss
+    TailJumpX mc6809_csr, implicit killed $ix
+...
+
+# The byte form: `jmp [b,x]`.
+# CHECK-LABEL: name: byte_index
+# CHECK:        TailJumpAtIndexed {{[0-9]+}}, $ix, mc6809_csr, implicit $ab
+---
+name: byte_index
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $ab
+    LDXi_oB killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit killed $ab
+    TailJumpX mc6809_csr, implicit killed $ix
+...
+
+# The epilogue restores the base before the jump: the entry is read while
+# the base is still the table.
+# CHECK-LABEL: name: negative_base_restored
+# CHECK:        LDXi_oD $su
+# CHECK:        TailJumpX
+---
+name: negative_base_restored
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $su, $ad
+    LDXi_oD $su, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit killed $ad
+    $su = PULSs implicit-def $ss, implicit $ss
+    TailJumpX mc6809_csr, implicit killed $ix
+...
+
+# D is given an argument after the read.
+# CHECK-LABEL: name: negative_index_overwritten
+# CHECK:        LDXi_oD
+# CHECK:        JSRi_o0
+---
+name: negative_index_overwritten
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $ad
+    LDXi_oD killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit killed $ad
+    LDBi8 7, implicit-def $ab, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v
+    JSRi_o0 killed $ix, mc6809_csr, implicit $ab
+    RTSr
+...
+
+# X is read for something else as well.
+# CHECK-LABEL: name: negative_x_read
+# CHECK:        LDXi_oD
+# CHECK:        JSRi_o0
+---
+name: negative_x_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $ad
+    LDXi_oD killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit killed $ad
+    LEAYi_o0 $ix, implicit-def $iy, implicit-def $z
+    JSRi_o0 killed $ix, mc6809_csr, implicit $iy
+    RTSr
+...
+
+# The flags the read set are read before the call (`tfr cc,a`, with the
+# index in B).
+# CHECK-LABEL: name: negative_flags_read
+# CHECK:        LDXi_oB
+# CHECK:        JSRi_o0
+---
+name: negative_flags_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $ab
+    LDXi_oB killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit $ab
+    $aa = TFRp $cc
+    JSRi_o0 killed $ix, mc6809_csr, implicit $aa, implicit $ab
+    RTSr
+...
+
+# A store between may be to the entry: it is read where the source read it.
+# CHECK-LABEL: name: negative_stored_between
+# CHECK:        LDXi_oD
+# CHECK:        JSRi_o0
+---
+name: negative_stored_between
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $ad, $iy
+    LDXi_oD killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit $ad
+    STDi_o0 $iy, implicit $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def $n, implicit-def $z
+    JSRi_o0 killed $ix, mc6809_csr, implicit $ad
+    RTSr
+...
+
+# A store into the direct page does not reach a table.
+# CHECK-LABEL: name: stored_to_direct_page
+# CHECK-NOT:    LDXi_oD
+# CHECK:        STDd undef $rs0
+# CHECK-NEXT:   JSRi_oDI $ix
+---
+name: stored_to_direct_page
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ix, $ad
+    LDXi_oD killed $ix, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix, implicit $ad
+    STDd undef $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit $ad, implicit-def $rs0
+    JSRi_o0 killed $ix, mc6809_csr, implicit $rs0
+    RTSr
+...

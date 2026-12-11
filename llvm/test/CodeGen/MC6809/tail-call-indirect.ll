@@ -214,10 +214,14 @@ done:
   ret void
 }
 
-; A table entry chosen at run time: the read works out the address.
+; A table entry chosen at run time: the jump reads the entry, at the table
+; plus the index in D.
 ; CHECK-LABEL: dispatch:
-; CHECK:       ldx d,x
-; CHECK-NEXT:  jmp ,x
+; CHECK-NOT:   ldx d,x
+; CHECK:       jmp [d,x]
+; OS9-LABEL:   dispatch:
+; OS9:         leax mc6809_os9_data(table),u
+; OS9-NEXT:    jmp [d,x]
 define void @dispatch(i16 %i) {
   %slot = getelementptr inbounds [8 x ptr], ptr @table, i16 0, i16 %i
   %f = load ptr, ptr %slot
