@@ -224,6 +224,14 @@ tag with no section here is not published.
   direct-page register and whose start loads it again had the load moved out
   of the loop only when the load came first. It now moves from behind
   instructions that have nothing to do with it (`lda <__rs0lo ; ldx <__rs0`).
+* **Two index registers are compared through a slot one of them is already
+  in.** The 6809 compares two registers by pushing one and comparing the
+  other with the top of the stack (`pshs y ; cmpx ,s++`). Where the pushed
+  register has just been stored to a stack slot, or loaded from one, the
+  compare reads the slot (`cmpx 28,s`): seven cycles for sixteen and a byte
+  or two less. An index register stored to a slot is also now known to hold
+  it, so a reload of the slot into the same register goes. The qsort tests
+  are 0.2% to 0.9% faster on the 6809.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

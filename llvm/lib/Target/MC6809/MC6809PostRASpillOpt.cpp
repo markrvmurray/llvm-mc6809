@@ -56,6 +56,7 @@ STATISTIC(NumPostIncPull, "op ,s; leas W,s folded to op ,s+/,s++");
 STATISTIC(NumIndirectSelfLoad, "ldy n,b; ldy ,y folded to ldy [n,b]");
 STATISTIC(NumIndirectConsumer, "ldy n,b; op ,y folded to op [n,b]");
 STATISTIC(NumStoresBack, "Stores of a value back to where it was just loaded from removed");
+STATISTIC(NumPushCompares, "Compares with a pushed register made compares with the slot that holds its value");
 
 using namespace llvm;
 
@@ -91,14 +92,13 @@ struct SlotKey {
 /// opcode, or Register() otherwise. The tracked register may be an accumulator
 /// (AD/AA/AB, load+store) OR an index register (IX/IY, LOAD ONLY — Bug #363).
 ///
-/// Index STORES (STY/STX) are deliberately NOT tracked here (they go through
-/// the invalidate-only isIndexedNonAccStore path): the conservative #363 cut
-/// only eliminates redundant index RELOADS whose mirror was established by a
-/// prior index LOAD, never by a store. This keeps the high-value `ldy N,u`
-/// reload-elimination win while staying sound by construction (no index
-/// dead-store elimination, the source of subtle LTO-codegen interactions).
-/// Elimination fires only on an EXACT register match, so a slot reused across
-/// register classes by stack-slot colouring is never mis-elided.
+/// Index STORES (STX/STY/STU) are not reported here: they go through the
+/// isIndexedNonAccStore path, which drops what the store overwrites and then
+/// records the stored register as holding the slot, as a load does. No index
+/// store is ever deleted on the strength of that (dead stores are not this
+/// pass's). Elimination fires only on an EXACT register match, so a slot
+/// reused across register classes by stack-slot colouring is never
+/// mis-elided.
 static Register getAccRegForOpcode(unsigned Opc) {
   auto LS = MC6809InstrInfo::getIdxLoadStore(Opc);
   if (!LS)
@@ -135,6 +135,26 @@ static bool isIndexedStore(unsigned Opc) {
 static bool isIndexedNonAccStore(unsigned Opc) {
   auto LS = MC6809InstrInfo::getIdxLoadStore(Opc);
   return LS && LS->IsStore && (LS->Value == MC6809::IY || LS->Value == MC6809::IX || LS->Value == MC6809::SU || LS->Value == MC6809::AW || LS->Value == MC6809::AE || LS->Value == MC6809::AF || LS->Value == MC6809::AQ || LS->Value == MC6809::SS);
+}
+
+/// For a compare of a 16-bit register with the word on top of the stack that
+/// pops it (`cmpx ,s++`): the same compare with a word at an offset from an
+/// index register, in its 8-bit-offset form if Offset fits, else the 16-bit
+/// one. 0 for anything else.
+static unsigned slotCompareForPopCompare(unsigned Opc, int64_t Offset) {
+  bool Fits8 = isInt<8>(Offset);
+  switch (Opc) {
+  case MC6809::CMPDi_Inc2:
+    return Fits8 ? MC6809::CMPDi_o8 : MC6809::CMPDi_o16;
+  case MC6809::CMPXi_Inc2:
+    return Fits8 ? MC6809::CMPXi_o8 : MC6809::CMPXi_o16;
+  case MC6809::CMPYi_Inc2:
+    return Fits8 ? MC6809::CMPYi_o8 : MC6809::CMPYi_o16;
+  case MC6809::CMPUi_Inc2:
+    return Fits8 ? MC6809::CMPUi_o8 : MC6809::CMPUi_o16;
+  default:
+    return 0;
+  }
 }
 
 /// Returns true if the opcode is an indexed load (accumulator or index reg).
@@ -394,10 +414,63 @@ bool MC6809PostRASpillOpt::runOnMachineFunction(MachineFunction &MF) {
     auto SetSlot = [&](const SlotKey &Key, Register Reg, MachineInstr &Est, bool SourceKilled = false) { T.set({Key.BaseReg, Key.Offset}, Reg, Est, SourceKilled); };
     auto ClearReg = [&](Register Reg) { T.clearHolder(Reg); };
 
+    // A push whose only reader is the compare after it, and the slot that
+    // holds the pushed register's value (see below).
+    MachineInstr *PushToFold = nullptr;
+    SlotKey PushedSlot{};
+    const MachineInstr *PushedSlotSetBy = nullptr;
+
     for (MachineInstr &MI : make_early_inc_range(MBB)) {
       // An indexed access with a symbolic offset is no slot: the model sees
       // it only as a load or store of unknown memory.
       unsigned Opc = MI.getOpcode();
+
+      // Two registers are compared on the 6809 by pushing one and comparing
+      // the other with the top of the stack, popping it:
+      //   pshs y ; cmpx ,s++
+      // Where a slot holds what the pushed register holds, the compare reads
+      // the slot and nothing is pushed:
+      //   cmpx 28,s
+      // seven cycles for sixteen, three bytes for four. The flags are the
+      // same and S ends where it began either way. The push is left
+      // untouched (and unseen by the tracker, so that offsets from S still
+      // mean what they did) until the compare is reached.
+      if (Opc == MC6809::PSHSs && MI.getNumExplicitOperands() == 1 && MI.getOperand(0).isReg()) {
+        Register Pushed = MI.getOperand(0).getReg();
+        auto Next = next_nodbg(MachineBasicBlock::iterator(MI), MBB.end());
+        if (Next != MBB.end() && Next->getNumOperands() && Next->getOperand(0).isReg() && Next->getOperand(0).getReg() == MC6809::SS && slotCompareForPopCompare(Next->getOpcode(), 0)) {
+          for (auto &E : T.entries()) {
+            Register Base = E.first.Base;
+            if (E.second.Reg != Pushed || E.second.IsImaginary || (Base != MC6809::SS && Base != MC6809::SU && Base != MC6809::IX && Base != MC6809::IY))
+              continue;
+            PushToFold = &MI;
+            PushedSlot = SlotKey{Base, E.first.Offset};
+            PushedSlotSetBy = E.second.Est;
+            break;
+          }
+          if (PushToFold)
+            continue;
+        }
+      }
+      if (PushToFold) {
+        if (MI.isDebugInstr())
+          continue;
+        unsigned NewOpc = slotCompareForPopCompare(Opc, PushedSlot.Offset);
+        assert(NewOpc && "the push was kept for a compare that pops it");
+        LLVM_DEBUG(dbgs() << "  SpillOpt: compare with the slot the pushed register mirrors: " << *PushToFold << "    " << MI);
+        MachineInstrBuilder Cmp = BuildMI(MBB, MI, MI.getDebugLoc(), MF.getSubtarget().getInstrInfo()->get(NewOpc)).addImm(PushedSlot.Offset).addReg(PushedSlot.BaseReg);
+        if (PushedSlotSetBy)
+          for (const MachineMemOperand *MMO : PushedSlotSetBy->memoperands())
+            Cmp.addMemOperand(MF.getMachineMemOperand(MMO, (MMO->getFlags() & ~MachineMemOperand::MOStore) | MachineMemOperand::MOLoad));
+        // The push was a use of its register, possibly the last: whatever
+        // use is now the last is not marked so, which is always safe.
+        PushToFold->eraseFromParent();
+        MI.eraseFromParent();
+        PushToFold = nullptr;
+        ++NumPushCompares;
+        Changed = true;
+        continue;
+      }
       {
         Register KB;
         int64_t KO;
@@ -467,6 +540,24 @@ bool MC6809PostRASpillOpt::runOnMachineFunction(MachineFunction &MF) {
         Register Src = MC6809InstrInfo::getIdxLoadStore(Opc)->Value;
         int Width = MC6809InstrInfo::getValueRegBytes(Src);
         T.storeOverlap(Key.BaseReg, Key.Offset, Width, Src);
+        // An index register just stored holds what its slot holds, as one
+        // just loaded does. One stored through itself (`stx ,x`) is left
+        // out: the slot would be named by the register that mirrors it, and
+        // nothing has been seen to want that. Where the store is the
+        // register's last use the mirror is recorded as such, and the other
+        // slots the register mirrored lose it, as for an accumulator.
+        if ((Src == MC6809::IX || Src == MC6809::IY || Src == MC6809::SU) && !TRI.regsOverlap(Key.BaseReg, Src)) {
+          bool SourceKilled = MI.killsRegister(Src, &TRI);
+          SetSlot(Key, Src, MI, SourceKilled);
+          if (SourceKilled) {
+            for (auto &E : T.entries()) {
+              if (E.first == MC6809ValueTracker::Key{Key.BaseReg, Key.Offset})
+                continue;
+              if (E.second.Reg.isValid() && TRI.regsOverlap(E.second.Reg, Src))
+                E.second.Reg = Register();
+            }
+          }
+        }
         continue;
       }
 

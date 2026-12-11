@@ -1,0 +1,157 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-spill-opt -verify-machineinstrs -o - %s | FileCheck %s
+#
+# An index register that has just been stored to a slot holds what the slot
+# holds, as one just loaded from it does. Two things follow.
+#
+# A reload of the slot into the same register is deleted.
+#
+# Two registers are compared on the 6809 by pushing one and comparing the
+# other with the top of the stack, popping it (`pshs y ; cmpx ,s++`, sixteen
+# cycles and four bytes). Where a slot holds what the pushed register holds
+# the compare reads the slot (`cmpx 28,s`, seven cycles and three bytes).
+
+--- |
+  @g = external global i16
+  define void @compare_with_stored_register() { ret void }
+  define void @compare_with_loaded_register() { ret void }
+  define void @reload_of_stored_register() { ret void }
+  define void @register_changed_after_the_store() { ret void }
+  define void @slot_written_after_the_store() { ret void }
+  define void @store_is_the_last_use() { ret void }
+  define void @two_registers_pushed() { ret void }
+...
+---
+# The insertion sort in qsort: Y is put away for later and compared with X.
+# CHECK-LABEL: name: compare_with_stored_register
+# CHECK:       STYi_o8 28, $ss
+# CHECK-NEXT:  CMPXi_o8 28, $ss, {{.*}}implicit $ix :: (load (s16) from %stack.0)
+# CHECK-NOT:   PSHSs
+# CHECK-NOT:   CMPXi_Inc2
+# CHECK:       RTSr
+name: compare_with_stored_register
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: 0, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ix, $iy
+    STYi_o8 28, $ss, implicit $iy, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v :: (store (s16) into %stack.0)
+    PSHSs $iy, implicit-def $ss, implicit $ss
+    CMPXi_Inc2 $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    RTSr implicit $n, implicit $z, implicit $v, implicit $c, implicit $iy
+...
+---
+# The same with the register loaded from the slot, not stored to it.
+# CHECK-LABEL: name: compare_with_loaded_register
+# CHECK:       LDYi_o8 28, $ss
+# CHECK-NEXT:  CMPXi_o8 28, $ss, {{.*}}implicit $ix :: (load (s16) from %stack.0)
+# CHECK-NOT:   PSHSs
+# CHECK:       RTSr
+name: compare_with_loaded_register
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: 0, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ix
+    LDYi_o8 28, $ss, implicit-def $iy, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v :: (load (s16) from %stack.0)
+    PSHSs $iy, implicit-def $ss, implicit $ss
+    CMPXi_Inc2 $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    RTSr implicit $n, implicit $z, implicit $v, implicit $c, implicit $iy
+...
+---
+# X is stored and nothing changes it: the reload goes.
+# CHECK-LABEL: name: reload_of_stored_register
+# CHECK:       STXi_o8 4, $ss
+# CHECK-NEXT:  STDi_o0 $ix
+# CHECK-NEXT:  RTSr
+name: reload_of_stored_register
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: 0, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ix, $ad
+    STXi_o8 4, $ss, implicit $ix, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v :: (store (s16) into %stack.0)
+    STDi_o0 $ix, implicit $ad, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v :: (store (s16) into @g)
+    LDXi_o8 4, $ss, implicit-def $ix, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v :: (load (s16) from %stack.0)
+    RTSr implicit $ix
+...
+---
+# Y moves on after it is stored: the slot no longer holds what Y holds.
+# CHECK-LABEL: name: register_changed_after_the_store
+# CHECK:       STYi_o8 28, $ss
+# CHECK-NEXT:  LEAYi_o5 1, $iy
+# CHECK-NEXT:  PSHSs $iy
+# CHECK-NEXT:  CMPXi_Inc2 $ss
+name: register_changed_after_the_store
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: 0, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ix, $iy
+    STYi_o8 28, $ss, implicit $iy, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v :: (store (s16) into %stack.0)
+    LEAYi_o5 1, $iy, implicit-def $iy, implicit-def dead $z
+    PSHSs $iy, implicit-def $ss, implicit $ss
+    CMPXi_Inc2 $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    RTSr implicit $n, implicit $z, implicit $v, implicit $c, implicit $iy
+...
+---
+# The slot is written again after Y is stored to it.
+# CHECK-LABEL: name: slot_written_after_the_store
+# CHECK:       STYi_o8 28, $ss
+# CHECK-NEXT:  STDi_o8 28, $ss
+# CHECK-NEXT:  PSHSs $iy
+# CHECK-NEXT:  CMPXi_Inc2 $ss
+name: slot_written_after_the_store
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: 0, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ix, $iy, $ad
+    STYi_o8 28, $ss, implicit $iy, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v :: (store (s16) into %stack.0)
+    STDi_o8 28, $ss, implicit $ad, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v :: (store (s16) into %stack.0)
+    PSHSs $iy, implicit-def $ss, implicit $ss
+    CMPXi_Inc2 $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    RTSr implicit $n, implicit $z, implicit $v, implicit $c, implicit $iy
+...
+---
+# The store is X's last use: as for an accumulator, a reload after it is what
+# brings X back to life and it stays.
+# CHECK-LABEL: name: store_is_the_last_use
+# CHECK:       STXi_o8 4, $ss
+# CHECK-NEXT:  STDi_o8 6, $ss
+# CHECK-NEXT:  LDXi_o8 4, $ss
+name: store_is_the_last_use
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: 0, size: 2, alignment: 1 }
+  - { id: 1, type: spill-slot, offset: 0, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ix, $ad
+    STXi_o8 4, $ss, implicit killed $ix, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v :: (store (s16) into %stack.0)
+    STDi_o8 6, $ss, implicit $ad, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v :: (store (s16) into %stack.1)
+    LDXi_o8 4, $ss, implicit-def $ix, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v :: (load (s16) from %stack.0)
+    RTSr implicit $ix
+...
+---
+# A push of two registers is not the push of a compare.
+# CHECK-LABEL: name: two_registers_pushed
+# CHECK:       STYi_o8 28, $ss
+# CHECK-NEXT:  PSHSs $iy, $ix
+# CHECK-NEXT:  CMPXi_Inc2 $ss
+name: two_registers_pushed
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: 0, size: 2, alignment: 1 }
+body: |
+  bb.0:
+    liveins: $ix, $iy
+    STYi_o8 28, $ss, implicit $iy, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v :: (store (s16) into %stack.0)
+    PSHSs $iy, $ix, implicit-def $ss, implicit $ss
+    CMPXi_Inc2 $ss, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit $ix
+    RTSr implicit $n, implicit $z, implicit $v, implicit $c, implicit $iy
+...
