@@ -294,6 +294,13 @@ tag with no section here is not published.
   this, where every pointer lives in D or the direct page: picolibc for OS-9
   built with `-fno-omit-frame-pointer` is 326 bytes smaller at `-Os`.
   Elsewhere it is 8 bytes at `-O2` and 7 at `-Og`.
+* **A result set on each way to the return is put in X there.** A value
+  kept in a direct-page register across the ways into a block, and read
+  there once into another register, was stored on each way in and loaded
+  at the join: `std <__rs0` before each branch and `ldx <__rs0` ahead of
+  the return. Each way in now transfers it (`tfr d,x`), and the stores and
+  the load go. A transfer between two registers that hold the same number
+  is dropped.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

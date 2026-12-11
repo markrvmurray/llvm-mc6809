@@ -1,0 +1,215 @@
+# RUN: llc -mtriple=mc6809 -run-pass=mc6809-late-opt -verify-machineinstrs -o - %s | FileCheck %s
+
+# A value kept in a direct-page register across the ways into a block, and
+# read there once, into another register than the ones that stored it: a
+# function's result, set on each way to its return. Each predecessor
+# transfers the value where it stored it, and the load goes.
+
+# CHECK-LABEL: name: fed
+# CHECK:      bb.1:
+# CHECK:        LDDi_o5 4, $iy
+# CHECK-NEXT:   $ix = TFRp $ad
+# CHECK-NOT:    STDd
+# CHECK:      bb.2:
+# CHECK:        LDDi_o5 6, $iy
+# CHECK-NEXT:   $ix = TFRp $ad
+# CHECK-NOT:    STDd
+# CHECK:      bb.3:
+# CHECK-NEXT:   liveins: $ix
+# CHECK-NOT:    LDXd
+# CHECK:        RTSr implicit $ix
+---
+name: fed
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab, $iy
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ab
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+
+  bb.1:
+    successors: %bb.3
+    liveins: $iy
+    LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+    BRAb %bb.3
+
+  bb.2:
+    successors: %bb.3
+    liveins: $iy
+    LDDi_o5 6, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+
+  bb.3:
+    liveins: $rs0
+    LDXd killed $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# One way in already has the value in the register that reads it, and its
+# store has no reader left either; the other transfers it.
+# CHECK-LABEL: name: held_and_fed
+# CHECK:      bb.1:
+# CHECK:        LEAXi_o5 1, $ix
+# CHECK-NEXT:   BRAb
+# CHECK:      bb.2:
+# CHECK:        $ix = TFRp $ad
+# CHECK:      bb.3:
+# CHECK-NOT:    LDXd
+# CHECK:        RTSr implicit $ix
+---
+name: held_and_fed
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab, $ix, $iy
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ab
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+
+  bb.1:
+    successors: %bb.3
+    liveins: $ix
+    LEAXi_o5 1, $ix, implicit-def $ix, implicit-def dead $z
+    STXd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ix, implicit-def $rs0
+    BRAb %bb.3
+
+  bb.2:
+    successors: %bb.3
+    liveins: $iy
+    LDDi_o5 6, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+
+  bb.3:
+    liveins: $rs0
+    LDXd killed $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# The direct-page register is read again after the load, so the stores
+# stay, and a transfer beside each would be no gain.
+# CHECK-LABEL: name: read_again
+# CHECK:      bb.1:
+# CHECK:        STDd undef $rs0
+# CHECK-NOT:    TFRp
+# CHECK:      bb.3:
+# CHECK:        LDXd $rs0
+---
+name: read_again
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab, $iy
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ab
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+
+  bb.1:
+    successors: %bb.3
+    liveins: $iy
+    LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+    BRAb %bb.3
+
+  bb.2:
+    successors: %bb.3
+    liveins: $iy
+    LDDi_o5 6, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+
+  bb.3:
+    liveins: $rs0
+    LDXd $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    LDYd killed $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $iy
+    RTSr implicit $ix, implicit $iy
+...
+
+# The register that stored the value is written again before the block
+# ends: it no longer has the value to transfer, and that way in takes the
+# load itself, as it would with any other way in that has the value ready.
+# CHECK-LABEL: name: storer_rewritten
+# CHECK:      bb.1:
+# CHECK:        STDd undef $rs0
+# CHECK:        STDi_o5 10, $iy
+# CHECK-NEXT:   LDXd $rs0
+# CHECK-NEXT:   BRAb
+# CHECK:      bb.2:
+# CHECK:        $ix = TFRp $ad
+# CHECK:      bb.3:
+# CHECK-NOT:    LDXd
+# CHECK:        RTSr implicit $ix
+---
+name: storer_rewritten
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab, $iy
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ab
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+
+  bb.1:
+    successors: %bb.3
+    liveins: $iy
+    LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+    LDDi_o5 8, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDi_o5 10, $iy, implicit killed $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z
+    BRAb %bb.3
+
+  bb.2:
+    successors: %bb.3
+    liveins: $iy
+    LDDi_o5 6, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+
+  bb.3:
+    liveins: $rs0
+    LDXd killed $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit-def $ix
+    RTSr implicit $ix
+...
+
+# The load's flags are read, and a transfer sets none.
+# CHECK-LABEL: name: flags_read
+# CHECK:      bb.1:
+# CHECK:        STDd undef $rs0
+# CHECK:      bb.3:
+# CHECK:        LDXd killed $rs0
+---
+name: flags_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ab, $iy
+    TSTBa implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit killed $ab
+    Bbc_OnlyZ 7, %bb.2, implicit killed $z
+
+  bb.1:
+    successors: %bb.3
+    liveins: $iy
+    LDDi_o5 4, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+    BRAb %bb.3
+
+  bb.2:
+    successors: %bb.3
+    liveins: $iy
+    LDDi_o5 6, $iy, implicit-def $ad, implicit-def dead $nz, implicit-def dead $v, implicit-def dead $n, implicit-def dead $z, implicit-def $aa, implicit-def $ab
+    STDd undef $rs0, implicit-def dead $nz, implicit-def dead $n, implicit-def dead $z, implicit-def dead $v, implicit killed $ad, implicit-def $rs0
+
+  bb.3:
+    successors: %bb.4, %bb.5
+    liveins: $rs0
+    LDXd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def dead $v, implicit-def $ix
+    Bbc_OnlyZ 7, %bb.5, implicit killed $z
+
+  bb.4:
+    liveins: $ix
+    LEAXi_o5 1, $ix, implicit-def $ix, implicit-def dead $z
+
+  bb.5:
+    liveins: $ix
+    RTSr implicit $ix
+...

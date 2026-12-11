@@ -69,7 +69,9 @@ STATISTIC(NumConstantReloadsElided, "Loads of a constant the register already ho
 STATISTIC(NumDirectPageLoadsOfConstants, "Loads from a direct-page register of known bytes turned into loads of a number");
 STATISTIC(NumConstantStoresElided, "Direct-page clears, stores and loads of a constant already in place removed");
 STATISTIC(NumConstantTransfersFolded, "ldd #k; tfr d,r folded to a load of r");
+STATISTIC(NumConstantTransfersElided, "Transfers to a register that already had the number removed");
 STATISTIC(NumTransfersThroughDFolded, "Number of transfers through D made direct");
+STATISTIC(NumDPLoadsFedByPredecessors, "Direct-page loads replaced by a transfer in a predecessor that stored the value");
 STATISTIC(NumFetchesThroughReader, "Words fetched into a direct-page register through the register that reads them next");
 STATISTIC(NumConstantLoadsNarrowed, "16-bit constant loads narrowed to the byte that differs");
 
@@ -3285,6 +3287,44 @@ bool MC6809LateOptimization::elideLoadsHeldOnEntry(MachineFunction &MF) const {
 
   auto WritesFlags = [&](const MachineInstr &I) { return I.modifiesRegister(MC6809::N, &TRI) || I.modifiesRegister(MC6809::Z, &TRI) || I.modifiesRegister(MC6809::V, &TRI) || I.modifiesRegister(MC6809::NZ, &TRI); };
   bool OptForSize = MF.getFunction().hasOptSize();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  bool Is6309 = MF.getSubtarget<MC6809Subtarget>().has6309();
+  auto Transferable = [&](Register R) { return R == MC6809::AD || R == MC6809::IX || R == MC6809::IY || R == MC6809::SU || (Is6309 && R == MC6809::AW); };
+
+  // No part of Slot is live where MBB starts, were Load not in it.
+  auto SlotDeadWithout = [&](MachineBasicBlock &MBB, const MachineInstr &Load, Register Slot) {
+    LivePhysRegs Live(TRI);
+    Live.addLiveOuts(MBB);
+    for (const MachineInstr &I : reverse(MBB))
+      if (!I.isDebugInstr() && &I != &Load)
+        Live.stepBackward(I);
+    for (MCRegAliasIterator AI(Slot, &TRI, /*IncludeSelf=*/true); AI.isValid(); ++AI)
+      if (Live.contains(*AI))
+        return false;
+    return true;
+  };
+  // The register whose store is the last thing in P to touch Slot, if that
+  // register still has the value where P ends, the store's flags are read
+  // by nothing, and a transfer from it to To could stand ahead of what ends
+  // P; none otherwise.
+  auto FeedingRegister = [&](MachineBasicBlock &P, Register Slot, Register To) {
+    for (auto T = P.getFirstTerminator(); T != P.end(); ++T)
+      if (T->readsRegister(To, &TRI) || T->modifiesRegister(To, &TRI))
+        return Register();
+    for (MachineInstr &I : reverse(P)) {
+      if (I.isDebugInstr())
+        continue;
+      Register L, Stored, At;
+      directPageAccess(I, L, Stored, At);
+      if (Stored && At == Slot) {
+        bool FlagsDead = flagDeadAfter(P, I, MC6809::N, TRI) && flagDeadAfter(P, I, MC6809::Z, TRI) && flagDeadAfter(P, I, MC6809::V, TRI);
+        return FlagsDead && Stored != To && Transferable(Stored) && is_contained(Out.lookup(&P), HeldSlot{MCPhysReg(Slot.id()), MCPhysReg(Stored.id())}) ? Stored : Register();
+      }
+      if (I.isCall() || I.isInlineAsm() || I.readsRegister(Slot, &TRI) || I.modifiesRegister(Slot, &TRI))
+        break;
+    }
+    return Register();
+  };
 
   // A load in MBB, moved to the predecessors that lack its value: the load
   // MBB starts with, or one that might as well come first. Nothing ahead of
@@ -3318,13 +3358,33 @@ bool MC6809LateOptimization::elideLoadsHeldOnEntry(MachineFunction &MF) const {
         return false;
       (is_contained(It->second, Want) ? Holders : Lacking).push_back(P);
     }
+    // A predecessor that lacks the value in this register may have it in
+    // another, from a store into the direct-page register that nothing
+    // after it reads. If the direct-page register is wanted for nothing
+    // once the load is gone, a transfer between the two registers takes
+    // the store's place there, and that way in costs nothing:
+    //     P: ... std <__rs0                P: ... tfr d,x
+    //     B: ldx <__rs0 ; puls y,pc   ->   B: puls y,pc
+    // A transfer sets no flags, so the load's must be unread.
+    struct Feed {
+      MachineBasicBlock *P;
+      Register From;
+    };
+    SmallVector<Feed, 4> Feeds;
+    if (!FlagsRead && Transferable(LoadReg) && SlotDeadWithout(MBB, MI, Slot))
+      erase_if(Lacking, [&](MachineBasicBlock *P) {
+        Register From = P != &MBB && P->succ_size() == 1 ? FeedingRegister(*P, Slot, LoadReg) : Register();
+        if (From)
+          Feeds.push_back({P, From});
+        return From.isValid();
+      });
     // With every predecessor a holder and the flags unread, the load goes
     // with the others, below.
-    if (Holders.empty() || (Lacking.empty() && !FlagsRead))
+    if ((Holders.empty() && Feeds.empty()) || (Lacking.empty() && Feeds.empty() && !FlagsRead))
       return false;
     // One load in, one out, where space matters; otherwise no more put in
     // than there are ways round them.
-    if (Lacking.size() > 1 && (OptForSize || Lacking.size() > Holders.size()))
+    if (Lacking.size() > 1 && (OptForSize || Lacking.size() > Holders.size() + Feeds.size()))
       return false;
     for (MachineBasicBlock *P : Lacking) {
       if (P == &MBB || P->succ_size() != 1)
@@ -3374,10 +3434,27 @@ bool MC6809LateOptimization::elideLoadsHeldOnEntry(MachineFunction &MF) const {
       for (MCPhysReg F : {MC6809::N, MC6809::Z, MC6809::V})
         if (!MBB.isLiveIn(F) && !(F != MC6809::V && MBB.isLiveIn(MC6809::NZ)))
           MBB.addLiveIn(F);
+    for (const Feed &F : Feeds) {
+      MachineInstr *Transfer = BuildMI(*F.P, F.P->getFirstTerminator(), MI.getDebugLoc(), TII.get(MC6809::TFRp)).addDef(LoadReg).addUse(F.From);
+      MC6809ValueTracker::clearKillsToPriorDef(*Transfer, F.From, TRI);
+    }
     extendHolderLiveness(MI, LoadReg, TRI);
     MI.eraseFromParent();
+    if (!Feeds.empty()) {
+      // The direct-page register is dead into the block now, which is what
+      // makes the stores that fed it dead, and those of a predecessor that
+      // had the value in the load's own register as well.
+      for (MCRegAliasIterator AI(Slot, &TRI, /*IncludeSelf=*/true); AI.isValid(); ++AI)
+        MBB.removeLiveIn(*AI);
+      for (MachineBasicBlock *P : MBB.predecessors()) {
+        elideDeadDPStore(*P);
+        Out[P] = EndOf(*P);
+      }
+      Out[&MBB] = EndOf(MBB);
+    }
     NumDPLoadsMovedToPredecessors += Lacking.size();
-    if (Lacking.empty())
+    NumDPLoadsFedByPredecessors += Feeds.size();
+    if (Lacking.empty() && Feeds.empty())
       ++NumDPReloadsHeldOnEntry;
     return true;
   };
@@ -3657,6 +3734,24 @@ bool MC6809LateOptimization::elideKnownConstants(MachineFunction &MF) const {
                 Changed = true;
                 continue;
               }
+            }
+          }
+          // A transfer to a register that already has the number the other
+          // one has moves nothing, and a transfer sets no flags. (After the
+          // folds above: where D was loaded only to be moved, they take the
+          // load of D away with the transfer.)
+          if (MI.getOpcode() == MC6809::TFRp && MI.getOperand(0).isReg() && MI.getOperand(1).isReg()) {
+            Register Dst = MI.getOperand(0).getReg(), Src = MI.getOperand(1).getReg();
+            std::optional<uint32_t> Has = knownValueOf(Dst, K);
+            if (Has && knownRegBits(Dst) == knownRegBits(Src) && Has == knownValueOf(Src, K)) {
+              SmallVector<KnownPiece, 4> Kept;
+              knownPiecesOf(Dst, *Has, Kept);
+              for (const KnownPiece &Piece : Kept)
+                extendKnownRegLiveness(MI, Piece.first, TRI);
+              MI.eraseFromParent();
+              ++NumConstantTransfersElided;
+              Changed = true;
+              continue;
             }
           }
           // `ldd 2,y ; tfr d,x` with D wanted for nothing else is `ldx 2,y`,

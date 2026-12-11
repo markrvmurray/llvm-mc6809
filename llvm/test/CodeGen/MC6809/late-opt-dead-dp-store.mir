@@ -44,7 +44,8 @@ body: |
     RTSr implicit $ad
 ...
 
-# Negative: live out to a successor that reads it.
+# Negative: live out to a successor that reads it. (Twice: a store read
+# once, into another register, is a transfer to that register.)
 # CHECK-LABEL: name: live_out
 # CHECK:      STDd undef $rs0
 ---
@@ -58,8 +59,9 @@ body: |
 
   bb.1:
     liveins: $rs0
-    LDXd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
-    RTSr implicit $ix
+    LDXd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    LDYd killed $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $iy
+    RTSr implicit $ix, implicit $iy
 ...
 
 # Negative: one byte of it is read before the next whole store.

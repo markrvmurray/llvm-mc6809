@@ -644,7 +644,8 @@ body: |
 ...
 
 # A store of a number the register already holds. (The register is read in
-# another block, so that the stores are not simply dead.)
+# another block, twice, so that the stores are neither dead nor a transfer
+# to the one register that reads it.)
 # CHECK-LABEL: name: direct_page_stored_twice
 # CHECK:      STDd undef $rs0
 # CHECK-NEXT: STDi_o0 $ix
@@ -665,7 +666,8 @@ body: |
   bb.1:
     liveins: $rs0
     LDXd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
-    RTSr implicit $ix
+    LDYd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $iy
+    RTSr implicit $ix, implicit $iy
 ...
 
 # X is 5, so the high byte stored is zero and the clear of it does nothing.
@@ -770,7 +772,8 @@ body: |
   bb.1:
     liveins: $rs0
     LDXd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
-    RTSr implicit $ix
+    LDYd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $iy
+    RTSr implicit $ix, implicit $iy
 ...
 
 # Negative: a pull of W writes it, though no operand of the pull says so.
@@ -807,4 +810,40 @@ body: |
     CLRd undef $rs0lo, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $c, implicit-def $rs0lo
     LDXd $rs0, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
     RTSr implicit $ix
+...
+
+# A transfer to a register that already has the number the other one has
+# moves nothing.
+# CHECK-LABEL: name: transfer_of_the_same_number
+# CHECK:      LDXi16 1
+# CHECK-NEXT: $su = TFRp $ad
+# CHECK-NEXT: RTSr
+---
+name: transfer_of_the_same_number
+tracksRegLiveness: true
+body: |
+  bb.0:
+    LDDi16 1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    LDXi16 1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    $su = TFRp $ad
+    $ad = TFRp killed $ix
+    RTSr implicit $ad, implicit $su
+...
+
+# Negative: the numbers differ.
+# CHECK-LABEL: name: negative_transfer_of_another_number
+# CHECK:      LDXi16 2
+# CHECK-NEXT: $su = TFRp $ad
+# CHECK-NEXT: $ad = TFRp
+# CHECK-NEXT: RTSr
+---
+name: negative_transfer_of_another_number
+tracksRegLiveness: true
+body: |
+  bb.0:
+    LDDi16 1, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad
+    LDXi16 2, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $ix
+    $su = TFRp $ad
+    $ad = TFRp killed $ix
+    RTSr implicit $ad, implicit $su
 ...
