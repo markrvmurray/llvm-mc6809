@@ -3110,6 +3110,8 @@ bool RAGreedy::pieceNotWorthCostlyReg(const LiveInterval &VirtReg,
 
   int Slot = VRM->getStackSlot(Original);
   uint64_t Edges = 0, Uses = 0;
+  // Whether any edge brings the value into the piece.
+  bool Fetched = false;
   for (const MachineInstr &MI : MRI->reg_nodbg_instructions(Reg)) {
     uint64_t Freq = MBFI->getBlockFreq(MI.getParent()).getFrequency();
     int FI = 0;
@@ -3121,15 +3123,29 @@ bool RAGreedy::pieceNotWorthCostlyReg(const LiveInterval &VirtReg,
         if (VRM->hasPhys(Other) && VRM->getPhys(Other) == PhysReg)
           continue;
         IsEdge = true;
+        Fetched |= Dst == Reg;
       }
     } else if (Slot != VirtRegMap::NO_STACK_SLOT) {
-      IsEdge = (TII->isLoadFromStackSlot(MI, FI) == Reg && FI == Slot) ||
-               (TII->isStoreToStackSlot(MI, FI) == Reg && FI == Slot);
+      if (TII->isLoadFromStackSlot(MI, FI) == Reg && FI == Slot)
+        IsEdge = Fetched = true;
+      else
+        IsEdge = TII->isStoreToStackSlot(MI, FI) == Reg && FI == Slot;
     }
     uint64_t &Sum = IsEdge ? Edges : Uses;
     Sum = SaturatingAdd(Sum, Freq);
   }
-  return SaturatingMultiply(Edges, uint64_t(EdgeWeight)) > Uses;
+  // The edges of a piece that is made and then put away, each of them taking
+  // the value out of it to the slot or to another piece, count half as much
+  // again. An edge that fetches the value shares its load with the first use
+  // after it and costs the store into the register. One that puts the value
+  // away is a load and a store both, and without the register what makes the
+  // value stores it in the slot and neither is needed. (A long count carried
+  // round a loop, passed to a call there and kept across it.) Half as much
+  // again is what measured best over the C library's tests. At double, more
+  // of the tests are faster, but the library is larger at -Os and -O2 and the
+  // loop this was written for is slower under link-time optimisation.
+  uint64_t EdgeCost = SaturatingMultiply(Edges, uint64_t(EdgeWeight) * (Fetched ? 2 : 3) / 2);
+  return EdgeCost > Uses;
 }
 
 MCRegister RAGreedy::spillVirtReg(const LiveInterval &VirtReg,

@@ -187,6 +187,13 @@ tag with no section here is not published.
   stored to its stack slot and one of its bytes is then loaded from the slot
   into the half of D that already is that byte (`std 47,s ; ldb 48,s`), the
   load is removed. Six library functions are 2 to 6 bytes smaller.
+* **A value made in a loop and kept across a call is made in its stack
+  slot.** A `long` count stepped in a loop, passed to a call there and kept
+  across it was stepped into direct-page registers and copied from those to
+  its slot on every pass. It is now stepped in the slot. picolibc's
+  `test-iconv` is 7.4% faster at `-O2` and `-Os` and 2.1% faster with
+  link-time optimisation; `getopt` is 50 bytes smaller at `-O2` and 71 at
+  `-Os`.
 * **A word kept in the direct page is compared with memory in a free index
   register.** A 16-bit value the allocator kept in a direct-page register
   was loaded into D to be compared with memory, and D was pushed and pulled

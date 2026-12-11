@@ -19,19 +19,27 @@
 ; than given a register with a per-use cost. The latch only steps the
 ; character code.
 ;
+; The low word of the stepped code was itself such a piece: made in the
+; latch in __rs0 and, at the top of the loop, stored from there to its slot.
+; The edges of a piece that is only ever put away count half as much again.
+; The low word is stepped in its slot and the short path reads it there; the
+; high word, which the top of the loop uses more, stays in __rs1. Nothing on
+; the short path is stored to the stack.
+;
 ; CHECK-LABEL: main:
 ; CHECK:       ; %if.then35.i
 ; CHECK-NEXT:  ; in Loop:
 ; CHECK-NEXT:  ldd #138
 ; CHECK-NEXT:  std errno
+; CHECK-NEXT:  ldd [[LO:[0-9]+]],s
 ; CHECK-NOT:   st{{[dx]}} {{[0-9]+}},s
 ; CHECK-NOT:   ld{{[dx]}} {{[0-9]+}},s
 ; CHECK:       subd #0
 ; CHECK:       ; %for.inc207.i
 ; CHECK-NEXT:  ; in Loop:
-; CHECK-NEXT:  ldd [[LO:[0-9]+]],s
+; CHECK-NEXT:  ldd [[LO]],s
 ; CHECK-NEXT:  addd #1
-; CHECK-NEXT:  std <__rs0
+; CHECK-NEXT:  std [[LO]],s
 ; CHECK-NEXT:  ldd [[HI:[0-9]+]],s
 ; CHECK-NEXT:  adcb #0
 ; CHECK-NEXT:  adca #0

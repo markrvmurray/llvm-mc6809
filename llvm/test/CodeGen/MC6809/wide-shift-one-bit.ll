@@ -435,41 +435,35 @@ define i64 @half_and_quarter(i64 %x) {
 ; H6309-NEXT:    ldd 16,s
 ; H6309-NEXT:    std <__rs3
 ; H6309-NEXT:    ldd 18,s
-; H6309-NEXT:    std <__rs0
+; H6309-NEXT:    std 6,s ; 2-byte Folded Spill
 ; H6309-NEXT:    ldd 12,s
-; H6309-NEXT:    pshs d
-; H6309-NEXT:    ldd 16,s
+; H6309-NEXT:    std <__rs0
+; H6309-NEXT:    ldd 14,s
 ; H6309-NEXT:    std <__rs1
-; H6309-NEXT:    puls d
-; H6309-NEXT:    lsrd
-; H6309-NEXT:    std 4,s ; 2-byte Folded Spill
-; H6309-NEXT:    ror <__rs1hi
-; H6309-NEXT:    ror <__rs1lo
-; H6309-NEXT:    pshs d
-; H6309-NEXT:    ldd <__rs1
-; H6309-NEXT:    std 8,s ; 2-byte Folded Spill
-; H6309-NEXT:    puls d
-; H6309-NEXT:    ror <__rs3hi
-; H6309-NEXT:    ror <__rs3lo
-; H6309-NEXT:    pshs d
-; H6309-NEXT:    ldd <__rs3
-; H6309-NEXT:    std 4,s ; 2-byte Folded Spill
-; H6309-NEXT:    puls d
-; H6309-NEXT:    ror <__rs0hi
-; H6309-NEXT:    ror <__rs0lo
-; H6309-NEXT:    pshs d
 ; H6309-NEXT:    ldd <__rs0
-; H6309-NEXT:    std 2,s ; 2-byte Folded Spill
-; H6309-NEXT:    puls d
 ; H6309-NEXT:    lsrd
 ; H6309-NEXT:    std <__rs0
+; H6309-NEXT:    std 2,s ; 2-byte Folded Spill
+; H6309-NEXT:    ldd <__rs1
+; H6309-NEXT:    rord
+; H6309-NEXT:    std 4,s ; 2-byte Folded Spill
+; H6309-NEXT:    ldd <__rs3
+; H6309-NEXT:    rord
+; H6309-NEXT:    std <__rs3
+; H6309-NEXT:    std ,s ; 2-byte Folded Spill
 ; H6309-NEXT:    ldd 6,s ; 2-byte Folded Reload
+; H6309-NEXT:    rord
+; H6309-NEXT:    std 6,s ; 2-byte Folded Spill
+; H6309-NEXT:    ldd <__rs0
+; H6309-NEXT:    lsrd
+; H6309-NEXT:    std <__rs0
+; H6309-NEXT:    ldd 4,s ; 2-byte Folded Reload
 ; H6309-NEXT:    rord
 ; H6309-NEXT:    std <__rs2
 ; H6309-NEXT:    ldd <__rs3
 ; H6309-NEXT:    rord
 ; H6309-NEXT:    std <__rs1
-; H6309-NEXT:    ldd ,s ; 2-byte Folded Reload
+; H6309-NEXT:    ldd 6,s ; 2-byte Folded Reload
 ; H6309-NEXT:    std <__rs3
 ; H6309-NEXT:    ror <__rs3hi
 ; H6309-NEXT:    ror <__rs3lo
@@ -480,13 +474,13 @@ define i64 @half_and_quarter(i64 %x) {
 ; H6309-NEXT:    leas 2,s
 ; H6309-NEXT:    std <__rs3
 ; H6309-NEXT:    ldd <__rs1
-; H6309-NEXT:    eord 2,s
+; H6309-NEXT:    eord ,s
 ; H6309-NEXT:    std <__rs1
 ; H6309-NEXT:    ldd <__rs2
-; H6309-NEXT:    eord 6,s
+; H6309-NEXT:    eord 4,s
 ; H6309-NEXT:    std <__rs2
 ; H6309-NEXT:    ldd <__rs0
-; H6309-NEXT:    eord 4,s
+; H6309-NEXT:    eord 2,s
 ; H6309-NEXT:    std <__rs0
 ; H6309-NEXT:    ldd <__rs1
 ; H6309-NEXT:    ldw <__rs3
