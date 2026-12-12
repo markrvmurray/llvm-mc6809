@@ -148,7 +148,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-              ninja-build clang lld meson xz-utils libxml2-dev
+              ninja-build clang lld xz-utils libxml2-dev python3-pip
+          # meson from pip, as on Windows: Ubuntu 22.04's is 0.61, and the
+          # -Os libraries need 0.64 (roll-toolchain.sh says why).
+          sudo python3 -m pip install --upgrade meson
+          meson --version
 
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
@@ -280,10 +284,16 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: logs-${{ matrix.host }}
+          # The picolibc builds' logs and meson's own live in dot
+          # directories under the prefix, which upload-artifact skips unless
+          # told otherwise.
           path: |
             ${{ runner.temp }}/lit.log
             ${{ runner.temp }}/lldb-lit.log
             ${{ runner.temp }}/dist/check.log
+            ${{ runner.temp }}/mc6809/.build-*.log
+            ${{ runner.temp }}/mc6809/.build-*/meson-logs/meson-log.txt
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 30
 

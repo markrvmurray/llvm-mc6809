@@ -108,6 +108,17 @@ winpath() { if [ -n "$HOST_WINDOWS" ]; then cygpath -m "$1"; else printf '%s\n' 
 PREFIX=$(winpath "$PREFIX")
 [ -x "$LLVM_BUILD/bin/clang" ] || { echo "$0: no clang in $LLVM_BUILD/bin" >&2; exit 2; }
 [ -f "$PICOLIBC/meson.build" ] || { echo "$0: no picolibc at $PICOLIBC" >&2; exit 2; }
+# The -Os libraries are configured with -Doptimization=plain, so that meson
+# adds no -O of its own after theirs, and meson has that level only from
+# 0.64.  picolibc itself accepts 0.61, the meson of Ubuntu 22.04, so without
+# this the roll gets most of the way and then stops at the first -Os library.
+meson_version=$(meson --version 2>/dev/null) ||
+  { echo "$0: meson is not on the PATH" >&2; exit 2; }
+case "$meson_version" in
+  0.[0-9].*|0.[0-5][0-9].*|0.6[0-3].*)
+    echo "$0: meson $meson_version is too old: the -Os libraries need 0.64 or later" >&2
+    exit 2 ;;
+esac
 
 say() { echo "==[ $(date '+%H:%M:%S') $* ]=="; }
 
@@ -430,7 +441,8 @@ build_variant() {
       -Dprefix="$prefix" --libdir="$libdir" --includedir=include \
       -Dc_args="$cargs" -Dcpp_args="$cargs" \
       $COMMON "$@" >"$build.log" 2>&1 \
-    || { echo "$0: meson setup failed for $triple; see $build.log" >&2; exit 1; }
+    || { echo "$0: meson setup failed for $triple; the end of $build.log:" >&2
+         tail -20 "$build.log" >&2; exit 1; }
   meson install -C "$build" --quiet ${destdir:+--destdir "$destdir"} >>"$build.log" 2>&1 \
     || { echo "$0: install failed for $triple; see $build.log" >&2; exit 1; }
   # A variant keeps its headers only when they differ.  The 6309 library is
