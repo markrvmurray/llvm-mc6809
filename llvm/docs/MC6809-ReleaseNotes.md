@@ -822,6 +822,13 @@ now checks that a file is open for writing.
   that a caller's frame never shows the callee's value instead. With
   `-gdwarf-4` a location that changes within a function still cannot name
   them.
+* **lldb can show values in the 6309's own registers.** A variable the
+  compiler keeps in W, E, F or Q (a `long` in Q, say) was unreadable: the
+  emulators sent only the 6809's registers and lldb had no numbers for
+  the 6309's. USim with `--hd6309` and MAME's 6309 now send E, F, W, Q,
+  V and MD, and lldb knows them. CI and the release now use that USim.
+  gdb needs a longer register description for a 6309 (see
+  `MC6809-Toolchain-Usage.md`).
 * **lldb's unwinder takes its rules from the compiler.** Where a frame has
   no unwind information of its own, lldb now builds its rule for it from
   the compiler's description of a function's entry, instead of a copy of

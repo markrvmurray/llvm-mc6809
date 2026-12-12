@@ -1,0 +1,38 @@
+# Read variables the compiler keeps in the 6309's own registers, with lldb
+# over usim's gdb-remote server.
+#
+# With --hd6309 usim describes E, F, W, Q, V and MD after the 6809's
+# registers, and lldb gives them the compiler's DWARF numbers by name: Q is
+# 16 and W is 6.  total keeps its long sum in Q, wsum its loop counter in W.
+# Each breakpoint is the first address where the debug information puts
+# the variable in that register, read from the program itself so that the
+# test does not depend on the layout of the code.
+#
+# REQUIRES: lldb, usim-gdb
+# RUN: %clang6809 -mcpu=hd6309 -O1 -g -c -o %t-regs.o %S/Inputs/lldb-hd6309-registers.c
+# RUN: echo '.include "runtime.inc"' > %t-rt.s
+# RUN: echo '.include "mc6809rt.s"' >> %t-rt.s
+# RUN: llvm-mc -triple=mc6809 -I %S/../../MC/MC6809/Execution/Inputs \
+# RUN:   --filetype=obj -o %t-rt.o %t-rt.s
+# RUN: ld.lld -T %S/../../MC/MC6809/Execution/Inputs/link.ld %t-rt.o \
+# RUN:   %t-regs.o -o %t.elf
+# RUN: llvm-dwarfdump --debug-info %t.elf > %t.dwarf
+# RUN: sed -n 's/.*\[\(0x[0-9a-f]*\), 0x[0-9a-f]*): DW_OP_reg16 AQ.*/breakpoint set -a \1/p' %t.dwarf | head -1 > %t.cmds
+# RUN: sed -n 's/.*\[\(0x[0-9a-f]*\), 0x[0-9a-f]*): DW_OP_reg6 AW.*/breakpoint set -a \1/p' %t.dwarf | head -1 >> %t.cmds
+# RUN: cat %S/Inputs/lldb-hd6309-registers.cmds >> %t.cmds
+# RUN: sh %S/Inputs/lldb-usim.sh %lldb_bin %usim09batch %t.elf %t.cmds \
+# RUN:   --hd6309 | FileCheck %s
+
+# CHECK:      (lldb) frame variable s
+# CHECK-NEXT: (long) s = 1
+# CHECK:      (lldb) register read q
+# CHECK-NEXT: q = 0x00000001
+# CHECK:      (lldb) frame variable s
+# CHECK-NEXT: (long) s = 300001
+# CHECK:      (lldb) frame variable i
+# CHECK-NEXT: (unsigned int) i = 0
+# CHECK:      (lldb) register read w
+# CHECK-NEXT: w = 0x0000
+# CHECK:      (lldb) frame variable i
+# CHECK-NEXT: (unsigned int) i = 1
+# CHECK:      lldb-usim: usim exit 0

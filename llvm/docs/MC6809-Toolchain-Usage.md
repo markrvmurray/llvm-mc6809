@@ -591,6 +591,25 @@ about it go to that project).  It is built as its README says, as
   (gdb) target remote localhost:2159
   ```
 
+  For a 6309 (`usim09batch --hd6309`, or MAME's 6309), the emulator sends
+  the 6309's own registers too, as a second feature after the 6809's, and
+  gdb stops with "Remote 'g' packet reply is too long" unless the
+  description has them.  Add this after the first feature:
+
+  ```xml
+    <feature name="mame.hd6309">
+      <reg name="e" bitsize="8" type="uint8"/>
+      <reg name="f" bitsize="8" type="uint8"/>
+      <reg name="w" bitsize="16" type="uint16"/>
+      <reg name="q" bitsize="32" type="uint32"/>
+      <reg name="v" bitsize="16" type="uint16"/>
+      <reg name="md" bitsize="8" type="uint8"/>
+    </feature>
+  ```
+
+  gdb then shows these registers, but not yet a variable kept in one:
+  the fork does not know their DWARF numbers.
+
 Tried that way on USim (fork revision 03460bc3), not on MAME: at `-O0`,
 breakpoints by function and line, `next`, `step`, `finish` with the value
 returned, the backtrace with arguments, locals in the current frame and the
@@ -608,9 +627,10 @@ gdb needs, a variable whose location changes as the function runs cannot
 name the symbol (a DWARF 4 location list holds no relocations), so gdb
 shows it as not available while it is in one of these registers.
 
-On the 6309, no debugger can yet show a variable kept in W, E, F or Q:
-USim and MAME send only the 6809's registers, and lldb does not yet know
-the 6309's.
+On the 6309 the compiler also keeps values in W, E, F and Q.  USim (with
+`--hd6309`) and MAME's 6309 send those registers after the 6809's, as the
+feature `mame.hd6309` (e, f, w, q, v, md), and lldb shows a variable kept
+in any of them.
 
 ### DWARF register numbers
 

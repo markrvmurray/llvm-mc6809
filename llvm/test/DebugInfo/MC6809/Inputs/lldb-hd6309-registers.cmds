@@ -1,0 +1,15 @@
+settings set interpreter.stop-command-source-on-error false
+process continue
+frame variable s
+register read q
+process continue
+frame variable s
+breakpoint delete 1
+process continue
+frame variable i
+register read w
+process continue
+frame variable i
+breakpoint delete 2
+process continue
+process continue

@@ -82,10 +82,16 @@ enum dwarf_regnums {
   dwarf_u   =  3,  // U (frame pointer)
   dwarf_s   =  4,  // S (stack pointer)
   dwarf_pc  =  5,  // PC
+  dwarf_w   =  6,  // W (6309, E:F)
+  dwarf_v   =  7,  // V (6309)
   dwarf_a   =  8,  // A (high byte of D)
   dwarf_b   =  9,  // B (low  byte of D)
   dwarf_cc  = 10,  // CC
   dwarf_dp  = 11,  // DP
+  dwarf_e   = 14,  // E (6309, high byte of W)
+  dwarf_f   = 15,  // F (6309, low  byte of W)
+  dwarf_q   = 16,  // Q (6309, D:W)
+  dwarf_md  = 17,  // MD (6309)
 };
 
 static const RegisterInfo g_register_infos[] = {
@@ -108,25 +114,37 @@ static const RegisterInfo g_register_infos[] = {
     {"pc",  "pc",  2, 10, eEncodingUint, eFormatHex,
      {dwarf_pc, dwarf_pc, LLDB_REGNUM_GENERIC_PC,  LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
      nullptr, nullptr, nullptr},
-    // Padding to maintain byte_offset alignment with DWARF register numbers.
-    // Slots 6 and 7 have no DWARF-defined registers.
-    {"__pad6", "", 1, 12, eEncodingUint, eFormatHex,
-     {LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
+    // The 6309's own registers. A stub sends them only for a 6309, and lldb
+    // gives a stub's register these numbers by its name.
+    {"w",   "w",   2, 12, eEncodingUint, eFormatHex,
+     {dwarf_w,  dwarf_w,  LLDB_INVALID_REGNUM,     LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
      nullptr, nullptr, nullptr},
-    {"__pad7", "", 1, 13, eEncodingUint, eFormatHex,
-     {LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
+    {"v",   "v",   2, 14, eEncodingUint, eFormatHex,
+     {dwarf_v,  dwarf_v,  LLDB_INVALID_REGNUM,     LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
      nullptr, nullptr, nullptr},
-    {"a",   "a",   1, 14, eEncodingUint, eFormatHex,
+    {"a",   "a",   1, 16, eEncodingUint, eFormatHex,
      {dwarf_a,  dwarf_a,  LLDB_REGNUM_GENERIC_ARG1, LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
      nullptr, nullptr, nullptr},
-    {"b",   "b",   1, 15, eEncodingUint, eFormatHex,
+    {"b",   "b",   1, 17, eEncodingUint, eFormatHex,
      {dwarf_b,  dwarf_b,  LLDB_INVALID_REGNUM,     LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
      nullptr, nullptr, nullptr},
-    {"cc",  "cc",  1, 16, eEncodingUint, eFormatHex,
+    {"cc",  "cc",  1, 18, eEncodingUint, eFormatHex,
      {dwarf_cc, dwarf_cc, LLDB_REGNUM_GENERIC_FLAGS, LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
      nullptr, nullptr, nullptr},
-    {"dp",  "dp",  1, 17, eEncodingUint, eFormatHex,
+    {"dp",  "dp",  1, 19, eEncodingUint, eFormatHex,
      {dwarf_dp, dwarf_dp, LLDB_INVALID_REGNUM,     LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
+     nullptr, nullptr, nullptr},
+    {"e",   "e",   1, 20, eEncodingUint, eFormatHex,
+     {dwarf_e,  dwarf_e,  LLDB_INVALID_REGNUM,     LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
+     nullptr, nullptr, nullptr},
+    {"f",   "f",   1, 21, eEncodingUint, eFormatHex,
+     {dwarf_f,  dwarf_f,  LLDB_INVALID_REGNUM,     LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
+     nullptr, nullptr, nullptr},
+    {"q",   "q",   4, 22, eEncodingUint, eFormatHex,
+     {dwarf_q,  dwarf_q,  LLDB_INVALID_REGNUM,     LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
+     nullptr, nullptr, nullptr},
+    {"md",  "md",  1, 26, eEncodingUint, eFormatHex,
+     {dwarf_md, dwarf_md, LLDB_INVALID_REGNUM,     LLDB_INVALID_REGNUM, LLDB_INVALID_REGNUM},
      nullptr, nullptr, nullptr},
 };
 

@@ -1,7 +1,8 @@
 #!/bin/sh
-# lldb-usim.sh LLDB USIM ELF COMMANDS
+# lldb-usim.sh LLDB USIM ELF COMMANDS [USIM OPTIONS...]
 #
 # Run ELF under usim09batch's gdb-remote server and drive it with lldb.
+# Any further arguments go to usim09batch (--hd6309, say).
 # usim picks a free port and writes it to a file before it waits for the
 # debugger; once that file appears, lldb connects, sources COMMANDS, and
 # exits when they run out (stdin is /dev/null).  lldb's own output goes to
@@ -12,10 +13,11 @@
 # SIGTRAP in _exit before its exit is reported.
 set -u
 lldb=$1 usim=$2 elf=$3 cmds=$4
+shift 4
 dir=$(mktemp -d "${TMPDIR:-/tmp}/lldb-usim.XXXXXX") || exit 1
 trap 'kill "$usim_pid" 2>/dev/null; rm -rf "$dir"' EXIT
 
-"$usim" --timeout=10000000 --gdb-port-file="$dir/port" "$elf" \
+"$usim" --timeout=10000000 "$@" --gdb-port-file="$dir/port" "$elf" \
   > "$dir/usim.out" 2>&1 &
 usim_pid=$!
 
