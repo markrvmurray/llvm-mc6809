@@ -1,6 +1,7 @@
 add_lldb_unittest(ABIMC6809Tests
   ABIMC6809Test.cpp
   LINK_COMPONENTS
+    MC
     Support
     MC6809
   LINK_LIBS

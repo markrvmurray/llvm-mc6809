@@ -9,6 +9,11 @@
 #include "Plugins/ABI/MC6809/ABIMC6809.h"
 #include "lldb/Symbol/UnwindPlan.h"
 #include "lldb/Utility/ArchSpec.h"
+#include "llvm/MC/MCAsmInfo.h"
+#include "llvm/MC/MCDwarf.h"
+#include "llvm/MC/MCRegisterInfo.h"
+#include "llvm/MC/MCTargetOptions.h"
+#include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/TargetSelect.h"
 #include "gtest/gtest.h"
@@ -82,6 +87,49 @@ TEST_F(ABIMC6809Test, UnwindPlansFindTheReturnAddress) {
     ASSERT_TRUE(row->GetRegisterInfo(DwarfS, s));
     EXPECT_TRUE(s.IsCFAPlusOffset());
     EXPECT_EQ(s.GetOffset(), 0);
+  }
+}
+
+// The plans are the compiler's own CIE, not a copy of it: every rule the
+// backend registers on its MCAsmInfo is in both plans' first row, as the
+// same rule.  A CIE changed in the compiler changes the plans with it.
+TEST_F(ABIMC6809Test, UnwindPlansAreTheCompilersCIE) {
+  ABISP abi_sp = abi();
+  ASSERT_TRUE(abi_sp);
+  llvm::Triple triple("mc6809");
+  std::string error;
+  const llvm::Target *target = llvm::TargetRegistry::lookupTarget(triple, error);
+  ASSERT_TRUE(target) << error;
+  std::unique_ptr<llvm::MCRegisterInfo> mri(target->createMCRegInfo(triple));
+  ASSERT_TRUE(mri);
+  std::unique_ptr<llvm::MCAsmInfo> mai(
+      target->createMCAsmInfo(*mri, triple, llvm::MCTargetOptions()));
+  ASSERT_TRUE(mai);
+  ASSERT_FALSE(mai->getInitialFrameState().empty());
+
+  for (UnwindPlanSP plan : {abi_sp->CreateDefaultUnwindPlan(),
+                            abi_sp->CreateFunctionEntryUnwindPlan()}) {
+    ASSERT_TRUE(plan);
+    const UnwindPlan::Row *row = plan->GetRowAtIndex(0);
+    ASSERT_TRUE(row);
+    for (const llvm::MCCFIInstruction &inst : mai->getInitialFrameState()) {
+      switch (inst.getOperation()) {
+      case llvm::MCCFIInstruction::OpDefCfa:
+        EXPECT_TRUE(row->GetCFAValue().IsRegisterPlusOffset());
+        EXPECT_EQ(row->GetCFAValue().GetRegisterNumber(), inst.getRegister());
+        EXPECT_EQ(row->GetCFAValue().GetOffset(), inst.getOffset());
+        break;
+      case llvm::MCCFIInstruction::OpOffset: {
+        UnwindPlan::Row::AbstractRegisterLocation loc;
+        ASSERT_TRUE(row->GetRegisterInfo(inst.getRegister(), loc));
+        EXPECT_TRUE(loc.IsAtCFAPlusOffset());
+        EXPECT_EQ(loc.GetOffset(), inst.getOffset());
+        break;
+      }
+      default:
+        ADD_FAILURE() << "a CIE rule the plans do not take";
+      }
+    }
   }
 }
 

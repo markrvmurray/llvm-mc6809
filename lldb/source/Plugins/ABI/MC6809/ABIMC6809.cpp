@@ -51,6 +51,7 @@
 #include "lldb/Target/Thread.h"
 #include "lldb/Utility/ConstString.h"
 #include "lldb/Utility/DataExtractor.h"
+#include "lldb/Utility/LLDBLog.h"
 #include "lldb/Utility/Log.h"
 #include "lldb/Utility/RegisterValue.h"
 #include "lldb/ValueObject/ValueObjectConstResult.h"
@@ -58,7 +59,15 @@
 #include "lldb/ValueObject/ValueObjectRegister.h"
 
 #include "llvm/IR/DerivedTypes.h"
+#include "llvm/MC/MCAsmInfo.h"
+#include "llvm/MC/MCDwarf.h"
+#include "llvm/MC/MCRegisterInfo.h"
+#include "llvm/MC/MCTargetOptions.h"
+#include "llvm/MC/TargetRegistry.h"
 #include "llvm/TargetParser/Triple.h"
+#include <optional>
+#include <utility>
+#include <vector>
 
 using namespace lldb;
 using namespace lldb_private;
@@ -154,39 +163,118 @@ ValueObjectSP ABIMC6809::GetReturnValueObjectImpl(Thread &,
   return ValueObjectSP();
 }
 
-// At function entry the stack pointer (S) points at the 2-byte return
-// address pushed by JSR/BSR.  CFA = S + 2; return address = mem[S].
-UnwindPlanSP ABIMC6809::CreateFunctionEntryUnwindPlan() {
+namespace {
+/// The frame state at function entry, as the compiler states it: the CFA is
+/// a register plus an offset, and each saved register is at an offset from
+/// the CFA.
+struct EntryFrame {
+  uint32_t cfa_reg = LLDB_INVALID_REGNUM;
+  int32_t cfa_offset = 0;
+  std::vector<std::pair<uint32_t, int32_t>> at_cfa;
+};
+} // namespace
+
+/// Decode the CIE initial instructions the MC6809 backend registers on its
+/// MCAsmInfo (createMC6809MCAsmInfo in MC6809MCTargetDesc.cpp): a def_cfa and
+/// offset rules, nothing else.  The rules are written down once, in the
+/// compiler, and both plans below are built from them.  std::nullopt on
+/// anything else.
+static std::optional<EntryFrame> DecodeEntryFrame(const llvm::MCAsmInfo &mai) {
+  EntryFrame frame;
+  bool have_cfa = false;
+  for (const llvm::MCCFIInstruction &inst : mai.getInitialFrameState()) {
+    switch (inst.getOperation()) {
+    case llvm::MCCFIInstruction::OpDefCfa:
+      frame.cfa_reg = inst.getRegister();
+      frame.cfa_offset = static_cast<int32_t>(inst.getOffset());
+      have_cfa = true;
+      break;
+    case llvm::MCCFIInstruction::OpOffset:
+      frame.at_cfa.emplace_back(inst.getRegister(),
+                                static_cast<int32_t>(inst.getOffset()));
+      break;
+    default:
+      return std::nullopt;
+    }
+  }
+  if (!have_cfa)
+    return std::nullopt;
+  return frame;
+}
+
+UnwindPlanSP ABIMC6809::CreateEntryFrameUnwindPlan(bool default_plan) {
+  if (!m_mc_register_info_up)
+    return nullptr;
+  const llvm::MCRegisterInfo &mri = *m_mc_register_info_up;
+  Log *log = GetLog(LLDBLog::Unwind);
+
+  // A property of the target, not of a process: decode it once.
+  static const std::optional<EntryFrame> entry =
+      [&]() -> std::optional<EntryFrame> {
+    llvm::Triple triple("mc6809");
+    std::string error;
+    const llvm::Target *target =
+        llvm::TargetRegistry::lookupTarget(triple, error);
+    if (!target) {
+      LLDB_LOG(log, "ABIMC6809: no LLVM target for {0}: {1}", triple.str(),
+               error);
+      return std::nullopt;
+    }
+    std::unique_ptr<llvm::MCAsmInfo> mai(
+        target->createMCAsmInfo(mri, triple, llvm::MCTargetOptions()));
+    if (!mai)
+      return std::nullopt;
+    std::optional<EntryFrame> decoded = DecodeEntryFrame(*mai);
+    if (!decoded)
+      LLDB_LOG(log, "ABIMC6809: could not decode the MC6809 CIE initial "
+                    "instructions; no unwind plan");
+    return decoded;
+  }();
+  if (!entry)
+    return nullptr;
+
+  uint32_t ra = mri.getDwarfRegNum(mri.getRARegister(), false);
+  bool have_ra = false;
   UnwindPlan::Row row;
-  row.GetCFAValue().SetIsRegisterPlusOffset(dwarf_s, 2);
-  row.SetRegisterLocationToAtCFAPlusOffset(dwarf_pc, -2, true);
-  row.SetRegisterLocationToIsCFAPlusOffset(dwarf_s, 0, true);
+  row.GetCFAValue().SetIsRegisterPlusOffset(entry->cfa_reg, entry->cfa_offset);
+  for (const auto &[reg, offset] : entry->at_cfa) {
+    row.SetRegisterLocationToAtCFAPlusOffset(reg, offset, true);
+    have_ra |= reg == ra;
+  }
+  if (!have_ra) {
+    LLDB_LOG(log, "ABIMC6809: the MC6809 CIE has no rule for the PC");
+    return nullptr;
+  }
+  // The CFA is the caller's value of the register it is defined by: S, as
+  // it was before the call pushed the return address.
+  row.SetRegisterLocationToIsCFAPlusOffset(entry->cfa_reg, 0, true);
 
   auto plan_sp = std::make_shared<UnwindPlan>(eRegisterKindDWARF);
-  plan_sp->AppendRow(std::move(row));
-  plan_sp->SetSourceName("mc6809 at-func-entry default");
+  if (default_plan) {
+    // A frame lldb knows nothing else about, anywhere in its function: U
+    // may hold the function's own value by now, and a register this plan
+    // does not describe cannot be recovered in the caller's frame, so it
+    // must read as undefined there rather than as the callee's value.  lldb
+    // requires this of a default plan and asserts on it.
+    row.SetRegisterLocationToUnspecified(dwarf_u, true);
+    row.SetUnspecifiedRegistersAreUndefined(true);
+    plan_sp->SetSourceName("mc6809 default unwind plan");
+    plan_sp->SetUnwindPlanValidAtAllInstructions(eLazyBoolNo);
+  } else {
+    plan_sp->SetSourceName("mc6809 at-func-entry default");
+  }
   plan_sp->SetSourcedFromCompiler(eLazyBoolNo);
+  plan_sp->AppendRow(std::move(row));
+  plan_sp->SetReturnAddressRegister(ra);
   return plan_sp;
 }
 
-// Default unwind: same as function-entry — CFA = S + 2.
-UnwindPlanSP ABIMC6809::CreateDefaultUnwindPlan() {
-  UnwindPlan::Row row;
-  row.GetCFAValue().SetIsRegisterPlusOffset(dwarf_s, 2);
-  row.SetRegisterLocationToAtCFAPlusOffset(dwarf_pc, -2, true);
-  row.SetRegisterLocationToIsCFAPlusOffset(dwarf_s, 0, true);
-  row.SetRegisterLocationToUnspecified(dwarf_u, true);
-  // A register this plan does not describe cannot be recovered in the
-  // caller's frame, so it must read as undefined there rather than as the
-  // callee's value.  lldb requires this of a default plan and asserts on it.
-  row.SetUnspecifiedRegistersAreUndefined(true);
+UnwindPlanSP ABIMC6809::CreateFunctionEntryUnwindPlan() {
+  return CreateEntryFrameUnwindPlan(/*default_plan=*/false);
+}
 
-  auto plan_sp = std::make_shared<UnwindPlan>(eRegisterKindDWARF);
-  plan_sp->AppendRow(std::move(row));
-  plan_sp->SetSourceName("mc6809 default unwind plan");
-  plan_sp->SetSourcedFromCompiler(eLazyBoolNo);
-  plan_sp->SetUnwindPlanValidAtAllInstructions(eLazyBoolNo);
-  return plan_sp;
+UnwindPlanSP ABIMC6809::CreateDefaultUnwindPlan() {
+  return CreateEntryFrameUnwindPlan(/*default_plan=*/true);
 }
 
 // The calling convention (MC6809_CSR in llvm/lib/Target/MC6809/

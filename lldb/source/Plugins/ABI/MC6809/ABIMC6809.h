@@ -62,6 +62,11 @@ public:
 
 private:
   using lldb_private::RegInfoBasedABI::RegInfoBasedABI;
+
+  /// The plan for a frame at its function's entry, from the compiler's CIE
+  /// rules; with default_plan, the same rules as the fallback for a frame
+  /// with no other unwind information.
+  lldb::UnwindPlanSP CreateEntryFrameUnwindPlan(bool default_plan);
 };
 
 #endif // LLDB_SOURCE_PLUGINS_ABI_MC6809_ABIMC6809_H
