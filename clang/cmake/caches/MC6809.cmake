@@ -6,6 +6,12 @@
 set(LLVM_TARGETS_TO_BUILD "" CACHE STRING "")
 set(LLVM_EXPERIMENTAL_TARGETS_TO_BUILD "MC6809;MOS" CACHE STRING "")
 set(LLVM_ENABLE_PROJECTS clang;lld;lldb CACHE STRING "")
+# ClangIR is on by default upstream, and it brings MLIR in as a dependency:
+# 80 libraries and their TableGen tools, built on every host and linked into
+# clang, for a front end used only under -fclangir, which no target here
+# needs.  MSVC on Windows/arm64 also stops with an internal error compiling
+# mlir-tblgen.
+set(CLANG_ENABLE_CIR OFF CACHE BOOL "")
 # set(LLVM_ENABLE_LIBEDIT OFF CACHE BOOL "")
 set(LLVM_ENABLE_LIBXML2 "OFF" CACHE STRING "")
 set(LLVM_ENABLE_ZLIB "OFF" CACHE STRING "")
