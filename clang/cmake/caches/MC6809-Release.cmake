@@ -62,3 +62,29 @@ set(CLANG_REPOSITORY_STRING "llvm-mc6809 ${MC6809_RELEASE}" CACHE STRING "" FORC
 # revision they were built from.  It comes back by itself in any development
 # build, which uses MC6809.cmake and never reads this file.
 set(LLVM_VERSION_SUFFIX "" CACHE STRING "" FORCE)
+
+# lldb, for a build that includes it (the release's Linux and macOS hosts).
+# It is in the bundle to debug a program running on a simulator or a board
+# over gdb-remote, and it is shaped for that and for being unpacked anywhere:
+#
+#   * libxml2 is required, not left to chance: the register layout of an
+#     MC6809 arrives from the gdb server as target.xml, and an lldb built
+#     without libxml2 cannot read it -- it would connect and then know no
+#     registers.  The library is part of every macOS and of nearly every
+#     Linux installation.
+#   * no scripting: a Python or Lua lldb is tied to the exact interpreter
+#     version it was built against, which the machine it is unpacked on
+#     need not have.
+#   * line editing and the curses UI only where the libraries come with the
+#     operating system, macOS.  On Linux they are not certain to be there,
+#     and a missing shared library stops lldb before it can say anything.
+set(LLDB_ENABLE_LIBXML2 ON CACHE STRING "" FORCE)
+set(LLDB_ENABLE_PYTHON OFF CACHE STRING "" FORCE)
+set(LLDB_ENABLE_LUA OFF CACHE STRING "" FORCE)
+if(CMAKE_HOST_APPLE)
+  set(LLDB_ENABLE_LIBEDIT ON CACHE STRING "" FORCE)
+  set(LLDB_ENABLE_CURSES ON CACHE STRING "" FORCE)
+else()
+  set(LLDB_ENABLE_LIBEDIT OFF CACHE STRING "" FORCE)
+  set(LLDB_ENABLE_CURSES OFF CACHE STRING "" FORCE)
+endif()

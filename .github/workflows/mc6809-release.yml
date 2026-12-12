@@ -74,6 +74,8 @@ jobs:
       # Every case that needs a machine -- a NitrOS-9 image, a CoCo's ROMs --
       # is named and counted, and cannot be run here.  See the bundle guide.
       MC6809_CHECK_ALLOW_UNRUNNABLE: 1
+      # These hosts build lldb, so a bundle without it is a broken one.
+      MC6809_CHECK_EXPECT_LLDB: 1
       # Every case a runner can run: 48 at 1.1.0, with 9 not run.
       # 60 since picolibc's merge of upstream (4 December) put twelve more of
       # its test programs in the corpus.
@@ -146,7 +148,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-              ninja-build clang lld meson xz-utils
+              ninja-build clang lld meson xz-utils libxml2-dev
 
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
@@ -176,13 +178,14 @@ jobs:
         run: |
           # The release cache: Release, no assertions, no `git` on the
           # version, and the release number where a build system will not
-          # read it as the compiler's own.  No lldb -- a fifth of the build
-          # and none of the bundle.
+          # read it as the compiler's own.  With lldb, which the bundle
+          # carries; the cache shapes it for a bundle (no scripting, libxml2
+          # for the gdb server's register layout).
           cmake -C clang/cmake/caches/MC6809-Release.cmake \
-              -DLLVM_ENABLE_PROJECTS="clang;lld" \
+              -DLLVM_ENABLE_PROJECTS="clang;lld;lldb" \
               -DLLVM_PARALLEL_LINK_JOBS=2 \
               -G Ninja -S llvm -B build-release
-          grep -E '^(CMAKE_BUILD_TYPE|LLVM_ENABLE_ASSERTIONS|CLANG_REPOSITORY_STRING):' \
+          grep -E '^(CMAKE_BUILD_TYPE|LLVM_ENABLE_ASSERTIONS|CLANG_REPOSITORY_STRING|LLDB_ENABLE_[A-Z0-9]*):' \
               build-release/CMakeCache.txt
 
       - name: Build
@@ -194,6 +197,20 @@ jobs:
       - name: MC6809 lit tests
         shell: bash
         run: LIT_LOG="$RUNNER_TEMP/lit.log" scripts/check-mc6809-lit.sh build-release
+
+      # The build's own lldb against a program running on usim's gdb-remote
+      # server: breakpoint, backtrace, a caller's frame, step out, exit.  Run
+      # by itself, with the simulator asked for, and it must pass -- an lldb
+      # test that reports UNSUPPORTED here means lldb or the server is
+      # missing, which is a broken release, not a skipped test.
+      - name: lldb on a running program
+        shell: bash
+        run: |
+          set -o pipefail
+          USIM09BATCH="$GITHUB_WORKSPACE/_deps/usim/usim09batch" \
+            build-release/bin/llvm-lit -v \
+              llvm/test/DebugInfo/MC6809/lldb-gdb-remote.test | tee "$RUNNER_TEMP/lldb-lit.log"
+          grep -q '^PASS: .*lldb-gdb-remote.test' "$RUNNER_TEMP/lldb-lit.log"
 
       - name: Roll and check a bundle
         shell: bash
@@ -261,6 +278,7 @@ jobs:
           name: logs-${{ matrix.host }}
           path: |
             ${{ runner.temp }}/lit.log
+            ${{ runner.temp }}/lldb-lit.log
             ${{ runner.temp }}/dist/check.log
           if-no-files-found: ignore
           retention-days: 30
@@ -345,7 +363,8 @@ jobs:
               echo
               echo "There is no simulator for Windows, so on Windows every case"
               echo "that runs a program is not run: that bundle was checked to"
-              echo "compile and link every program, not to run them."
+              echo "compile and link every program, not to run them. It has no"
+              echo "lldb yet."
               echo "Unpack it with the tar that comes with Windows 10 and later,"
               echo "\`tar -xf mc6809-toolchain-$version-windows-x86_64.tar.gz\`."
               echo "Its tools' other names are hardlinks, which tar keeps;"

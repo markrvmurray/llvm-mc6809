@@ -802,6 +802,22 @@ now checks that a file is open for writing.
   5% faster in total (`test-casin` and `test-catan` 9%), and
   `test-malloc-stress` 4% to 8% faster at every level.
 
+### A debugger
+
+* **lldb is in the Linux and macOS bundles**, as `lldb` and `mc6809-lldb`.
+  It attaches over gdb-remote to a program running on USim
+  (`usim09batch --gdb`) or any other 6809 gdb server: breakpoints,
+  stepping, backtraces, and registers and variables in every frame. Each
+  host's build runs it against a program on USim, and each bundle is
+  checked the same way after it is unpacked. It needs libxml2, which macOS
+  and nearly every Linux system have, and has no Python or Lua scripting.
+  How to use it is in `MC6809-Toolchain-Usage.md`. The Windows bundles do
+  not have it yet.
+* **lldb's unwinder takes its rules from the compiler.** Where a frame has
+  no unwind information of its own, lldb now builds its rule for it from
+  the compiler's description of a function's entry, instead of a copy of
+  that rule written into lldb.
+
 ### Calls in tail position
 
 A call that is the last thing a function does is now a jump. `return g(x +

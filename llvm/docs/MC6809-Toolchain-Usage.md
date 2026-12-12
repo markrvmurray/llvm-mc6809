@@ -505,11 +505,33 @@ call a call.  `[[clang::musttail]]` on a `return` asks for the jump at any
 level, and is an error if the call cannot be made as one: an argument on the
 stack has to be the function's own, passed on unchanged.
 
-**There is no debugger in the bundle yet.**  The system lldb on a Mac does
-not accept an MC6809 file, and lldb built from this tree has nothing a user
-can attach it to until USim's gdb-remote server is released.  Both are being
-worked on.  Until then `mc6809-objdump -d -S` and `mc6809-readelf` are the
-tools to look with.
+### Debugging with lldb
+
+The Linux and macOS bundles carry lldb, as `lldb` and `mc6809-lldb` (the
+system lldb on a Mac does not accept an MC6809 file).  It debugs a program
+running elsewhere over gdb-remote: on USim, whose `usim09batch --gdb` waits
+for a debugger before it runs anything, or on any other gdb server for the
+6809.  Build with `-g`, then start the program under the server and attach:
+
+```sh
+mc6809-clang -mcrt0=semihost -O0 -g prog.c -o prog.elf
+usim09batch --gdb=2159 prog.elf &        # waits for the debugger
+mc6809-lldb prog.elf
+(lldb) gdb-remote localhost:2159
+(lldb) breakpoint set --name leaf
+(lldb) continue
+(lldb) bt
+```
+
+Breakpoints, stepping, backtraces, registers and variables in any frame
+work; the backtrace follows the call-frame information described above.
+lldb reads the 6809's registers from the server's description of them, which
+is why it needs libxml2 (part of macOS and of nearly every Linux system).
+It has no Python or Lua scripting.  USim is not in the bundle: build it from
+its repository, `make usim09batch`.
+
+The Windows bundle has no lldb yet.  There, and for a quick look anywhere,
+`mc6809-objdump -d -S` and `mc6809-readelf` are the tools to look with.
 
 ## Windows
 

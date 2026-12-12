@@ -6,7 +6,9 @@
 #
 # Produces:
 #
-#   <prefix>/bin/                                  clang, lld, the llvm tools
+#   <prefix>/bin/                                  clang, lld, the llvm tools,
+#                                                  lldb where the build has it
+#   <prefix>/lib/liblldb.*                         the library lldb runs on
 #   <prefix>/lib/clang/<ver>/                      compiler-rt + the OS-9 CRT,
 #                                                  linker script and FP module
 #   <prefix>/lib/clang-runtimes/<triple>/include   picolibc headers
@@ -129,7 +131,7 @@ for f in "$LLVM_BUILD"/bin/clang$EXE "$LLVM_BUILD"/bin/clang-[0-9]* \
          "$LLVM_BUILD"/bin/llvm-objcopy$EXE "$LLVM_BUILD"/bin/llvm-objdump$EXE \
          "$LLVM_BUILD"/bin/llvm-ranlib$EXE "$LLVM_BUILD"/bin/llvm-readelf$EXE \
          "$LLVM_BUILD"/bin/llvm-readobj$EXE "$LLVM_BUILD"/bin/llvm-size$EXE \
-         "$LLVM_BUILD"/bin/llvm-strip$EXE; do
+         "$LLVM_BUILD"/bin/llvm-strip$EXE "$LLVM_BUILD"/bin/lldb$EXE; do
   [ -e "$f" ] || continue
   base=$(basename "$f")
   # Where the build has no symlinks -- Windows -- those links arrive as
@@ -159,6 +161,21 @@ for f in "$LLVM_BUILD"/bin/clang$EXE "$LLVM_BUILD"/bin/clang-[0-9]* \
     staged_bins="$staged_bins $base"
   fi
 done
+# lldb is a small program around a large library, found beside the bundle's
+# bin/ through the run path the build gave it (@loader_path/../lib,
+# $ORIGIN/../lib).  The library comes with the names the build gave it: the
+# real file and the links the loader looks for.  Only where the build made
+# lldb at all -- the Windows build does not, yet.
+if [ -e "$PREFIX/bin/lldb$EXE" ]; then
+  found=
+  for f in "$LLVM_BUILD"/lib/liblldb.dylib "$LLVM_BUILD"/lib/liblldb.*.dylib \
+           "$LLVM_BUILD"/lib/liblldb.so "$LLVM_BUILD"/lib/liblldb.so.*; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    cp -P "$f" "$PREFIX/lib/"
+    found=1
+  done
+  [ -n "$found" ] || { echo "$0: lldb without liblldb in $LLVM_BUILD/lib" >&2; exit 1; }
+fi
 # Second pass, now that every real binary is in place.
 while read -r base linked; do
   [ -n "${base:-}" ] || continue
@@ -178,7 +195,7 @@ rm -f "$deferred"
 say "naming the tools for the target"
 ( cd "$PREFIX/bin"
   for t in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump \
-           llvm-ranlib llvm-readelf llvm-size llvm-strip; do
+           llvm-ranlib llvm-readelf llvm-size llvm-strip lldb; do
     [ -e "$t$EXE" ] || continue
     short=${t#llvm-}
     short=${short%.lld}
@@ -602,6 +619,7 @@ for lic in "$REPO/llvm/LICENSE.TXT:LICENSE-llvm.TXT" \
            "$REPO/clang/LICENSE.TXT:LICENSE-clang.TXT" \
            "$REPO/lld/LICENSE.TXT:LICENSE-lld.TXT" \
            "$REPO/compiler-rt/LICENSE.TXT:LICENSE-compiler-rt.TXT" \
+           "$REPO/lldb/LICENSE.TXT:LICENSE-lldb.TXT" \
            "$PICOLIBC/COPYING.picolibc:COPYING.picolibc"; do
   from=${lic%:*}; to=${lic##*:}
   cp "$from" "$PREFIX/share/doc/mc6809/licenses/$to" ||
@@ -621,6 +639,16 @@ version=$(echo "$banner" | sed -n 's/.*(llvm-mc6809 \([^ )]*\).*/\1/p')
   version=$(echo "$banner" | sed -n 's/.*clang version \([^ ]*\).*/\1/p')
 [ -n "$version" ] || version=unknown
 
+# A paragraph on the debugger, where the build made one.
+lldb_note=
+if [ -e "$PREFIX/bin/lldb$EXE" ]; then
+  lldb_note="
+\`bin/mc6809-lldb\` debugs a running program over gdb-remote: start it
+under \`usim09batch --gdb=2159 PROGRAM\`, then \`mc6809-lldb PROGRAM\` and
+\`gdb-remote localhost:2159\`.  Build with \`-g\`.  See
+\`MC6809-Toolchain-Usage.md\`.
+"
+fi
 cat > "$PREFIX/README.md" <<README
 # MC6809 toolchain $version
 
@@ -647,7 +675,7 @@ picolibc's \`scripts/\`, and a NitrOS-9 disk image to boot.  On Windows
 nothing here runs a program: \`mc6809-run\` is a shell script and there is
 no Windows simulator, so run what you build on another host or on the
 machine itself.
-
+$lldb_note
 Full documentation is in \`share/doc/mc6809/\`:
 
   * \`MC6809-ReleaseNotes.md\` -- what changed in each release, and the
@@ -661,7 +689,7 @@ Full documentation is in \`share/doc/mc6809/\`:
   * \`MC6809-Third-Party.md\` -- the one piece of this toolchain that was not
     written for it: Motorola's MC6839 floating-point ROM, which does all the
     floating-point arithmetic, where it came from and on what footing.
-  * \`licenses/\` -- the licences of LLVM, clang, lld and compiler-rt
+  * \`licenses/\` -- the licences of LLVM, clang, lld, lldb and compiler-rt
     (Apache 2.0 with LLVM exceptions), picolibc, and the scoped nitros9-c-libs
     notice (including unresolved inherited units). These describe what is
     here.
