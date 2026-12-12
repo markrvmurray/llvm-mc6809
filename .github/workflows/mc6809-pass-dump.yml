@@ -12,14 +12,11 @@
 # builds it, and by clang, as a control.  Release with assertions, so
 # -debug-only works; assertions do not change the code this backend makes.
 #
-# Not run by CI or a release.  It starts on a push to a pass-dump/* branch
-# (workflow_dispatch alone needs the file on the default branch), or by hand
-# once it is there.
+# Not run by CI or a release: started by hand,
+#   gh workflow run mc6809-pass-dump.yml --ref MC6809
 name: MC6809 pass dump
 
 on:
-  push:
-    branches: ['pass-dump/**']
   workflow_dispatch:
 
 permissions:
