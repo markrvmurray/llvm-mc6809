@@ -841,6 +841,15 @@ now checks that a file is open for writing.
   refused if any library still names the build's directories.  To list a
   library's source in lldb, map those names to a checkout (see
   `MC6809-Toolchain-Usage.md`).
+* **Every host's compiler makes the same code.** In SNAPSHOT-20261212 the
+  linux-x86_64 bundle's libraries differed from the arm64 bundles' in 15
+  of 1,838 files (registers chosen differently, a function 2 bytes longer).
+  Its compiler was built by GCC, which on x86-64 evaluates a call's
+  arguments right to left, and in seven places the legalizer built two
+  instructions as the arguments of one call, so their order, and the
+  register allocation after it, depended on what had compiled the
+  compiler. Each is now built in a statement of its own, in the order the
+  arm64 hosts already used; their libraries are unchanged.
 * **Windows on arm64 has a bundle of its own**,
   `mc6809-toolchain-<version>-windows-aarch64.tar.gz`, built natively on
   an arm64 runner and checked as the x86-64 one is. Like that one, it is

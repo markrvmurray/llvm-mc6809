@@ -773,7 +773,9 @@ bool MC6809LegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &
         }
         return B.buildPtrToInt(S16, R).getReg(0);
       };
-      B.buildICmp(Pred, Dst, ToS16(Lhs), ToS16(Rhs));
+      Register L = ToS16(Lhs);
+      Register R = ToS16(Rhs);
+      B.buildICmp(Pred, Dst, L, R);
       MI.eraseFromParent();
       return true;
     }
@@ -1657,7 +1659,9 @@ bool MC6809LegalizerInfo::legalizeUMulH16(LegalizerHelper &Helper, MachineRegist
   Register S1v;
   if (!BLoZero) {
     Register HiOfP0 = B.buildUnmerge(S8, Mul(0, 0)).getReg(1);
-    S1v = B.buildAdd(S16, Mul(1, 0), B.buildMergeLikeInstr(S16, {HiOfP0, Zero8})).getReg(0);
+    Register P10 = Mul(1, 0);
+    auto HiWide = B.buildMergeLikeInstr(S16, {HiOfP0, Zero8});
+    S1v = B.buildAdd(S16, P10, HiWide).getReg(0);
   } else {
     S1v = B.buildConstant(S16, 0).getReg(0);
   }
@@ -1733,7 +1737,8 @@ bool MC6809LegalizerInfo::divRemByReciprocal(MachineIRBuilder &B, MachineRegiste
         Q = B.buildLShr(S16, Q, Cst(M.PreShift)).getReg(0);
       Q = B.buildInstr(G_UMULH, {S16}, {Q, Cst(M.Magic.getZExtValue())}).getReg(0);
       if (M.IsAdd) {
-        Register NPQ = B.buildLShr(S16, B.buildSub(S16, X, Q), Cst(1)).getReg(0);
+        auto Diff = B.buildSub(S16, X, Q);
+        Register NPQ = B.buildLShr(S16, Diff, Cst(1)).getReg(0);
         Q = B.buildAdd(S16, NPQ, Q).getReg(0);
       }
       // (For the add case the tables have taken the NPQ shift off already.)
@@ -2081,9 +2086,11 @@ bool MC6809LegalizerInfo::legalizeFixedMultiply(LegalizerHelper &Helper, Machine
   if (Shift >= WideSize)
     return LegalizerHelper::UnableToLegalize;
 
+  auto WideLHS = MIRBuilder.buildInstr(Signed ? G_SEXT : G_ZEXT, {WideTy}, {LHSReg});
+  auto WideRHS = MIRBuilder.buildInstr(Signed ? G_SEXT : G_ZEXT, {WideTy}, {RHSReg});
   Register WideDstReg = MIRBuilder
                             .buildInstr(Signed ? G_ASHR : G_LSHR, {WideTy},
-                                        {MIRBuilder.buildMul(WideTy, MIRBuilder.buildInstr(Signed ? G_SEXT : G_ZEXT, {WideTy}, {LHSReg}), MIRBuilder.buildInstr(Signed ? G_SEXT : G_ZEXT, {WideTy}, {RHSReg})), MIRBuilder.buildConstant(WideTy, Shift)})
+                                        {MIRBuilder.buildMul(WideTy, WideLHS, WideRHS), MIRBuilder.buildConstant(WideTy, Shift)})
                             .getReg(0);
   if (Sat) {
     unsigned MinOpc;
@@ -2127,18 +2134,22 @@ bool MC6809LegalizerInfo::legalizeFixedDivide(LegalizerHelper &Helper, MachineRe
     Register PosReg = DivRemI.getReg(1);
     if (Signed)
       PosReg = MIRBuilder.buildXor(OpTy, PosReg, MIRBuilder.buildAShr(OpTy, PosReg, MIRBuilder.buildConstant(OpTy, OpSize - 1))).getReg(0);
-    Register ScaleReg = MIRBuilder
-                            .buildSelect(OpTy, MIRBuilder.buildICmp(CmpInst::ICMP_ULT, LLT::scalar(1), PosReg, MIRBuilder.buildConstant(OpTy, APInt::getOneBitSet(OpSize, Shift - Signed))), MIRBuilder.buildConstant(OpTy, Shift - Signed),
-                                         MIRBuilder.buildAdd(OpTy, MIRBuilder.buildInstr(G_CTLZ_ZERO_POISON, {OpTy}, {PosReg}), MIRBuilder.buildConstant(OpTy, -Signed)))
-                            .getReg(0);
+    auto Limit = MIRBuilder.buildConstant(OpTy, APInt::getOneBitSet(OpSize, Shift - Signed));
+    auto Small = MIRBuilder.buildICmp(CmpInst::ICMP_ULT, LLT::scalar(1), PosReg, Limit);
+    auto MaxScale = MIRBuilder.buildConstant(OpTy, Shift - Signed);
+    auto Ctlz = MIRBuilder.buildInstr(G_CTLZ_ZERO_POISON, {OpTy}, {PosReg});
+    auto Scale = MIRBuilder.buildAdd(OpTy, Ctlz, MIRBuilder.buildConstant(OpTy, -Signed));
+    Register ScaleReg = MIRBuilder.buildSelect(OpTy, Small, MaxScale, Scale).getReg(0);
     Register ShiftReg = MIRBuilder.buildConstant(OpTy, Shift).getReg(0);
     Register InvScaleReg = MIRBuilder.buildSub(OpTy, ShiftReg, ScaleReg).getReg(0);
     Register OneReg = MIRBuilder.buildConstant(OpTy, 1).getReg(0);
-    MIRBuilder.buildAdd(DstReg, MIRBuilder.buildShl(OpTy, DivRemI.getReg(0), ShiftReg),
-                        MIRBuilder.buildInstr(Signed ? G_ASHR : G_LSHR, {OpTy},
-                                              {MIRBuilder.buildInstr(Signed ? G_SDIV : G_UDIV, {OpTy},
-                                                                     {MIRBuilder.buildShl(OpTy, DivRemI.getReg(1), ScaleReg), MIRBuilder.buildAdd(OpTy, RHSReg, MIRBuilder.buildLShr(OpTy, MIRBuilder.buildShl(OpTy, OneReg, InvScaleReg), OneReg))}),
-                                               InvScaleReg}));
+    auto QuotShifted = MIRBuilder.buildShl(OpTy, DivRemI.getReg(0), ShiftReg);
+    auto RemScaled = MIRBuilder.buildShl(OpTy, DivRemI.getReg(1), ScaleReg);
+    auto Half = MIRBuilder.buildLShr(OpTy, MIRBuilder.buildShl(OpTy, OneReg, InvScaleReg), OneReg);
+    auto Rounded = MIRBuilder.buildAdd(OpTy, RHSReg, Half);
+    auto RemQuot = MIRBuilder.buildInstr(Signed ? G_SDIV : G_UDIV, {OpTy}, {RemScaled, Rounded});
+    auto RemPart = MIRBuilder.buildInstr(Signed ? G_ASHR : G_LSHR, {OpTy}, {RemQuot, InvScaleReg});
+    MIRBuilder.buildAdd(DstReg, QuotShifted, RemPart);
     MI.eraseFromParent();
     return LegalizerHelper::Legalized;
   }
@@ -2146,9 +2157,12 @@ bool MC6809LegalizerInfo::legalizeFixedDivide(LegalizerHelper &Helper, MachineRe
   if (Shift >= WideSize)
     return LegalizerHelper::UnableToLegalize;
 
+  auto WideLHS = MIRBuilder.buildInstr(Signed ? G_SEXT : G_ZEXT, {WideTy}, {LHSReg});
+  auto ShiftAmt = MIRBuilder.buildConstant(WideTy, Shift);
+  auto Scaled = MIRBuilder.buildShl(WideTy, WideLHS, ShiftAmt);
   Register WideDstReg = MIRBuilder
                             .buildInstr(Signed ? G_SDIV : G_UDIV, {WideTy},
-                                        {MIRBuilder.buildShl(WideTy, MIRBuilder.buildInstr(Signed ? G_SEXT : G_ZEXT, {WideTy}, {LHSReg}), MIRBuilder.buildConstant(WideTy, Shift)), MIRBuilder.buildInstr(Signed ? G_SEXT : G_ZEXT, {WideTy}, {RHSReg})})
+                                        {Scaled, MIRBuilder.buildInstr(Signed ? G_SEXT : G_ZEXT, {WideTy}, {RHSReg})})
                             .getReg(0);
   if (Sat) {
     unsigned MinOpc;
