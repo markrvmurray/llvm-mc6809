@@ -254,6 +254,15 @@ def number(text):
     return -v if neg else v
 
 
+def jumps_by_register(m, ops):
+    """`tfr r,pc` or `exg r,pc`: a jump to the address in a register, as a
+    call through a pointer is made in tail position.  Nothing follows it on
+    this path."""
+    if m == 'tfr':
+        return (regs_of(ops) + ['', ''])[1] == 'pc'
+    return m == 'exg' and 'pc' in regs_of(ops)
+
+
 def regs_of(ops):
     return [r.strip().lower() for r in ops.split(',') if r.strip()]
 
@@ -434,6 +443,11 @@ def check_object(tools, obj, label, require):
             if m == 'puls' and 'pc' in regs_of(ops):
                 leave(addr, ks, 'return', sum(regbytes(r) for r in regs_of(ops)))
                 continue
+            if jumps_by_register(m, ops):
+                # Out of the routine, leaving the stack as the call that
+                # reached it found it.
+                leave(addr, ks, 'tail jump', 2)
+                continue
             ks2, ku2 = step(insn, ks, ku)
             if m in CALLS and addr not in relocated:
                 # A call into the same FDE (a local subroutine) is a frame of
@@ -556,7 +570,7 @@ def plan(tools, obj, source, label):
             ks, saved = st
             m, ops = insn.mnem, insn.ops.lower()
             regs = regs_of(ops) if m in ('pshs', 'puls') else []
-            if m in ('rts', 'rti') or (m == 'puls' and 'pc' in regs):
+            if m in ('rts', 'rti') or (m == 'puls' and 'pc' in regs) or jumps_by_register(m, ops):
                 continue
             ks2, _ = step(insn, ks, None)
             saved2 = dict(saved)
@@ -661,7 +675,7 @@ def plan(tools, obj, source, label):
             insn = got[(sec, addr)]
             m, ops = insn.mnem, insn.ops.lower()
             regs = regs_of(ops) if m in ('pshs', 'puls') else []
-            if m in ('rts', 'rti') or (m == 'puls' and 'pc' in regs):
+            if m in ('rts', 'rti') or (m == 'puls' and 'pc' in regs) or jumps_by_register(m, ops):
                 continue
             # What the next instruction on the straight path sees.
             nxt = successor(tools, obj, sec, code[sec], insn)
