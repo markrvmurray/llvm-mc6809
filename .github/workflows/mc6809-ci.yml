@@ -61,7 +61,11 @@ jobs:
       # 60 since picolibc's merge of upstream (4 December) put twelve more of
       # its test programs in the corpus.
       CHECK_MIN_PASS: 60
-      CHECK_EXPECT_NOTRUN: 9
+      # Which cases may go unrun, by what they are rather than how many:
+      # a runner has no NitrOS-9 image (every OS-9 case) and no MAME with
+      # Tandy's ROMs (the DECB runs).  A count went stale each time the
+      # bundle gained a library variant, each with an OS-9 case of its own.
+      CHECK_NOTRUN_ALLOWED: '\(mc6809-unknown-os9\): not checked -- |^decb run \('
       # Says, in advance and in the log, that this is the reduced check.
       MC6809_CHECK_ALLOW_UNRUNNABLE: 1
 
@@ -230,12 +234,10 @@ jobs:
             echo "::error::only $p checks passed, expected at least $CHECK_MIN_PASS -- cases are disappearing rather than failing"
             exit 1
           fi
-          # More skipped than expected means something stopped being
-          # attempted; the count is the only thing that would show it.
-          if [ "$n" -gt "$CHECK_EXPECT_NOTRUN" ]; then
-            echo "::error::$n cases were not run, expected $CHECK_EXPECT_NOTRUN"
-            exit 1
-          fi
+          # A case skipped for a reason this runner is not known to have is
+          # one that stopped being attempted.
+          "$GITHUB_WORKSPACE/scripts/check-notrun.sh" "$log" "$CHECK_NOTRUN_ALLOWED" ||
+            { echo "::error::cases were not run for an unexpected reason (listed above)"; exit 1; }
           echo "$p passed, $f failed, $n not run"
 
       - name: Publish the bundle

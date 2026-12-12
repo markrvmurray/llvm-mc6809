@@ -60,9 +60,11 @@ jobs:
       # passes, and every case that would run a program is not run.  Held
       # like the other hosts' numbers, so cases cannot quietly disappear.
       CHECK_MIN_PASS: 33
-      # 53 since picolibc's merge of upstream (4 December): twelve more of its
-      # test programs are in the corpus, and on Windows each is not run.
-      CHECK_EXPECT_NOTRUN: 53
+      # Which cases may go unrun: every one that runs a program, for want
+      # of a simulator, and the DECB runs, for want of MAME and Tandy's ROMs.
+      # By what they are rather than how many: a count went stale each time
+      # the bundle gained a library variant or the corpus a program.
+      CHECK_NOTRUN_ALLOWED: ': not checked -- no usim09(batch|pt)$|^corpus: [0-9]+ program\(s\) built and linked but not run -- no usim09batch$|^decb run \('
       # Short and on C:, away from the workspace on D:.  LLVM's deepest
       # build paths come close to MAX_PATH from a long prefix, and D: is the
       # smaller of the two disks.
@@ -254,9 +256,8 @@ jobs:
           if [ "$p" -lt "$CHECK_MIN_PASS" ]; then
             echo "::error::only $p passed, expected at least $CHECK_MIN_PASS -- cases are disappearing rather than failing"; exit 1
           fi
-          if [ "$n" -gt "$CHECK_EXPECT_NOTRUN" ]; then
-            echo "::error::$n cases were not run, expected $CHECK_EXPECT_NOTRUN"; exit 1
-          fi
+          "$GITHUB_WORKSPACE/scripts/check-notrun.sh" "$log" "$CHECK_NOTRUN_ALLOWED" ||
+            { echo "::error::cases were not run for an unexpected reason (listed above)"; exit 1; }
           printf '%s|%s|%s|%s\n' "$MC6809_BUNDLE_HOST" "$p" "$f" "$n" \
               > "$RUNNER_TEMP/dist/verified-$MC6809_BUNDLE_HOST.txt"
           echo "$MC6809_BUNDLE_HOST: $p passed, $f failed, $n not run"

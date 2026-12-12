@@ -506,10 +506,15 @@ are tested together.  The tarball is uploaded as an artifact.
 **What CI still cannot do** is the part that needs machines: the OS-9 cases
 and the C++ OS-9 case want a NitrOS-9 image, and the two DECB cases want
 MAME with Tandy's ROMs, which cannot go in a public repository.  So the run
-sets `MC6809_CHECK_ALLOW_UNRUNNABLE` and expects **48 passed, 9 not run**
-(at 1.1.0).  Both numbers are enforced: fewer passes than
-`CHECK_MIN_PASS` means cases are disappearing rather than failing, and more
-skips than `CHECK_EXPECT_NOTRUN` means something stopped being attempted.
+sets `MC6809_CHECK_ALLOW_UNRUNNABLE`, and on 12 December 2026 gave 61
+passed, 13 not run.  Two things are enforced: fewer passes than
+`CHECK_MIN_PASS` means cases are disappearing rather than failing, and
+every case not run must be one the runner cannot run, an OS-9 case or a
+DECB run, matched by `CHECK_NOTRUN_ALLOWED` (`scripts/check-notrun.sh`).
+A case skipped for any other reason means something stopped being
+attempted.  The skips are held by what they are rather than counted: each
+library variant brings an OS-9 case of its own, and a count went stale
+when the `-Os` libraries arrived.
 A green tick means "it builds elsewhere, and a bundle rolled there works as
 far as a machineless runner can tell" — not "releasable".  The full check
 stays a local gate.
@@ -564,7 +569,8 @@ if picolibc has no tag of the same name rather than building against
 whatever happens to be on the branch.
 
 Each host holds the same numbers CI does — no failures, at least
-`CHECK_MIN_PASS` passes, no more than `CHECK_EXPECT_NOTRUN` skips — and
+`CHECK_MIN_PASS` passes, no skip but those `CHECK_NOTRUN_ALLOWED` names
+(on Windows, every case that runs a program) — and
 records its tally.  The release notes are then written **from the tallies
 that actually arrived**, so a host whose job failed is absent from the table
 rather than silently implied.
