@@ -546,6 +546,90 @@ give both pairs in one command:
 The Windows bundle has no lldb yet.  There, and for a quick look anywhere,
 `mc6809-objdump -d -S` and `mc6809-readelf` are the tools to look with.
 
+### Debugging with gdb
+
+gdb is not in the bundle, but someone else's project makes it read this
+compiler's output: [m6809-gdb-llvm](https://github.com/shiranui-deco/m6809-gdb-llvm),
+a fork of Ciaran Anscomb's m6809-gdb by shiranui-deco (GPL v3; questions
+about it go to that project).  It is built as its README says, as
+`m6809-gdb`.  Two things to know when using it with this toolchain:
+
+* **Build with `-gdwarf-4`.** With the default, DWARF 5, that gdb reads
+  every function's address from the wrong entry of `.debug_addr` and finds
+  no line numbers.  DWARF 4 writes the addresses where it can read them.
+* **It expects XRoar's register layout.**  A stub that describes its
+  registers another way, as USim does, is refused with "Architecture
+  rejected target-supplied description".  For USim, give gdb a description
+  in USim's order under the name the fork looks for, before connecting:
+
+  ```xml
+  <?xml version="1.0"?>
+  <!DOCTYPE target SYSTEM "gdb-target.dtd">
+  <target version="1.0">
+    <architecture>m6809</architecture>
+    <feature name="org.gnu.gdb.m6809.core">
+      <reg name="a" bitsize="8" type="uint8"/>
+      <reg name="b" bitsize="8" type="uint8"/>
+      <reg name="usim_d" bitsize="16" type="uint16"/>
+      <reg name="x" bitsize="16" type="uint16"/>
+      <reg name="y" bitsize="16" type="uint16"/>
+      <reg name="u" bitsize="16" type="uint16"/>
+      <reg name="pc" bitsize="16" type="code_ptr"/>
+      <reg name="s" bitsize="16" type="uint16"/>
+      <reg name="cc" bitsize="8" type="uint8"/>
+      <reg name="dp" bitsize="8" type="uint8"/>
+    </feature>
+  </target>
+  ```
+
+  ```sh
+  mc6809-clang -mcrt0=semihost -O0 -gdwarf-4 prog.c -o prog.elf
+  usim09batch --gdb=2159 prog.elf &
+  m6809-gdb prog.elf
+  (gdb) set tdesc filename usim-m6809.xml
+  (gdb) target remote localhost:2159
+  ```
+
+Tried that way on USim (fork revision 03460bc3): at `-O0`, breakpoints by
+function and line, `next`, `step`, `finish` with the value returned, the
+backtrace with arguments, locals in the current frame and the caller's, and
+the registers.  At `-O1` a `char` argument in B is read correctly.
+
+At `-O1` and above, lldb and gdb alike cannot show a variable the compiler
+keeps in one of its direct-page registers (`__rs0`, `__rc0`, ...): its debug
+information names a register number no debugger knows.  That is a defect
+here, not in the debuggers.
+
+### DWARF register numbers
+
+What `-g` output means by each register number, for anyone writing or
+adapting a debugger.  These numbers will not change.
+
+| DWARF number | Register |
+|---|---|
+| 0 | D |
+| 1 | X |
+| 2 | Y |
+| 3 | U |
+| 4 | S |
+| 5 | PC |
+| 6 | W (6309) |
+| 7 | V (6309) |
+| 8 | A |
+| 9 | B |
+| 10 | CC |
+| 11 | DP |
+| 12 | 0, the 6309's zero register |
+| 14 | E (6309) |
+| 15 | F (6309) |
+| 16 | Q (6309) |
+| 17 | MD (6309) |
+
+A byte variable in A or B is described as 8 or 9, not as part of D.  The
+call-frame information gives the return address as PC (5), saved at the
+canonical frame address minus 2; the CFA is S (4) plus 2 at a function's
+entry.
+
 ## Windows
 
 The Windows bundle has had much less testing than the others; treat it as

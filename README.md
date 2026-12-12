@@ -88,6 +88,9 @@ comparing unsigned rejects everything below `'a'` and above `'z'` at once.
 * **Bare-bones C++** — no standard library, but the C library under its C++
   names, so `<cstdio>`, `new` and `delete` work. Exceptions and RTTI are
   off, and say so at compile time rather than failing at link.
+* **lldb** in the Linux and macOS bundles, to debug a program running on a
+  simulator or a board over gdb-remote. gdb works too, through someone
+  else's fork; see [Debugging](llvm/docs/MC6809-Toolchain-Usage.md#debugging).
 * `mc6809-run`, which picks a simulator by looking at what you built. The
   simulator itself, [USim](https://github.com/markrvmurray/usim), is a
   separate program.
@@ -116,7 +119,8 @@ point. Neither is a bug.
 * [Release notes](llvm/docs/MC6809-ReleaseNotes.md) — what each release
   changed, and the known issues.
 * [Using a toolchain](llvm/docs/MC6809-Toolchain-Usage.md) — the targets,
-  the library variants, running what you built.
+  the library variants, running what you built, and debugging it with lldb
+  or gdb (and the DWARF register numbers, for debugger authors).
 * [Rolling and installing one](llvm/docs/MC6809-Toolchain-Build.md) — how a
   release is built, packaged and checked, and what CI does.
 * [OS-9 and NitrOS-9](llvm/docs/MC6809-OS9.md) and the
