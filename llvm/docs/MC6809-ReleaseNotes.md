@@ -849,7 +849,8 @@ now checks that a file is open for writing.
   instructions as the arguments of one call, so their order, and the
   register allocation after it, depended on what had compiled the
   compiler. Each is now built in a statement of its own, in the order the
-  arm64 hosts already used; their libraries are unchanged.
+  arm64 hosts already used; their libraries are unchanged. A release is
+  now refused if two bundles' libraries or start-up objects differ.
 * **Windows on arm64 has a bundle of its own**,
   `mc6809-toolchain-<version>-windows-aarch64.tar.gz`, built natively on
   an arm64 runner and checked as the x86-64 one is. Like that one, it is

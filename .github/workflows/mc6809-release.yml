@@ -407,6 +407,27 @@ jobs:
           [ "$count" -gt 0 ] || { echo "::error::no host produced a bundle"; exit 1; }
           echo "count=$count" >> "$GITHUB_OUTPUT"
 
+      # Every host compiles the same 6809 sources with the same compiler
+      # revision, so the libraries and start-up objects must be the same
+      # bytes in every bundle.  When they are not, the compiler decides
+      # differently according to the machine it was built on, and a program
+      # built on one host is not the one built on another; that is not
+      # released.  The script comes from the tag, as the notes do.
+      - name: Hold every bundle to the same 6809 code
+        shell: bash
+        run: |
+          cd assets
+          gh api -H 'Accept: application/vnd.github.raw' \
+              "repos/$GITHUB_REPOSITORY/contents/scripts/compare-bundle-runtimes.sh?ref=$RELEASE_TAG" \
+              > "$RUNNER_TEMP/compare-bundle-runtimes.sh"
+          mapfile -t bundles < <(find . -name '*.tar.xz' -o -name '*.tar.gz' | sort)
+          if [ "${#bundles[@]}" -lt 2 ]; then
+            echo "only ${#bundles[@]} bundle arrived: nothing to compare it with"
+            exit 0
+          fi
+          sh "$RUNNER_TEMP/compare-bundle-runtimes.sh" "${bundles[@]}" ||
+            { echo "::error::the bundles' 6809 code differs between hosts (listed above)"; exit 1; }
+
       - name: Create or update the release
         shell: bash
         run: |
