@@ -1,0 +1,96 @@
+# Builds the compiler on a Linux x86-64 runner and records what every pass
+# does to one source file, so the dump can be compared, pass by pass, with
+# the same compile on another host.
+#
+# For when the compiler gives different code depending on the machine it was
+# built on or runs on.  The release's linux-x86_64 bundle, built by GCC, had
+# libraries that differ from the arm64 bundles' (and from an x86-64 compiler
+# built by clang); the cause is somewhere in how the compiler itself was
+# compiled, and the way to find it is the first pass whose output differs.
+#
+# Two legs on the same runner: the compiler built by GCC, as the release
+# builds it, and by clang, as a control.  Release with assertions, so
+# -debug-only works; assertions do not change the code this backend makes.
+#
+# Not run by CI or a release.  It starts on a push to a pass-dump/* branch
+# (workflow_dispatch alone needs the file on the default branch), or by hand
+# once it is there.
+name: MC6809 pass dump
+
+on:
+  push:
+    branches: ['pass-dump/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The file and the flags the build compiles it with
+  # (compiler-rt/lib/builtins/mc6809-decb/CMakeLists.txt), less the path maps.
+  SOURCE: compiler-rt/lib/builtins/mc6809-decb/crt0.c
+  FLAGS: --target=mc6809-unknown-decb -Os -nostdlib -nostdinc -fno-builtin -gline-tables-only
+
+jobs:
+  dump:
+    name: x86_64 built by ${{ matrix.cc }}
+    if: github.repository == 'markrvmurray/llvm-mc6809'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cc: gcc,   cxx: g++ }
+          - { cc: clang, cxx: clang++ }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ninja-build clang lld
+          ${{ matrix.cc }} --version | head -1
+
+      - name: Configure
+        run: |
+          cmake -C clang/cmake/caches/MC6809.cmake \
+              -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_ASSERTIONS=ON \
+              -DLLVM_ENABLE_PROJECTS=clang \
+              -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
+              -DLLVM_PARALLEL_LINK_JOBS=2 \
+              -G Ninja -S llvm -B build
+
+      - name: Build
+        run: cmake --build build --target clang llvm-objcopy llvm-objdump
+
+      - name: Compile and dump
+        run: |
+          out=$RUNNER_TEMP/dump-${{ matrix.cc }}
+          mkdir -p "$out"
+          # shellcheck disable=SC2086 # FLAGS is a list
+          build/bin/clang $FLAGS -c "$SOURCE" -o "$out/crt0.o"
+          # shellcheck disable=SC2086
+          build/bin/clang $FLAGS -S "$SOURCE" -o "$out/crt0.s"
+          # shellcheck disable=SC2086
+          build/bin/clang $FLAGS -c "$SOURCE" -o /dev/null \
+              -mllvm -print-after-all 2> "$out/print-after-all.txt"
+          # shellcheck disable=SC2086
+          build/bin/clang $FLAGS -c "$SOURCE" -o /dev/null \
+              -mllvm -debug-only=regalloc 2> "$out/regalloc.txt"
+          build/bin/llvm-objcopy -O binary --only-section=.text.startup \
+              "$out/crt0.o" "$out/text.bin"
+          # The release's linux-x86_64 crt0 is d6dd696d4af0 (102 bytes), the
+          # arm64 bundles' be2ac33c7ded (100 bytes): sha1 of these bytes.
+          echo "text.startup: $(sha1sum < "$out/text.bin" | cut -c1-12)" \
+               "$(wc -c < "$out/text.bin") bytes"
+          build/bin/llvm-objdump -d --no-show-raw-insn "$out/crt0.o" > "$out/crt0.dis"
+          ls -l "$out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pass-dump-${{ matrix.cc }}
+          path: ${{ runner.temp }}/dump-${{ matrix.cc }}
+          retention-days: 14
