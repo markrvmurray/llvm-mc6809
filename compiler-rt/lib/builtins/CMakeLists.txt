@@ -59,6 +59,32 @@ if (COMPILER_RT_STANDALONE_BUILD)
     ON)
 endif()
 
+# LLVM_USE_RELATIVE_PATHS_IN_FILES names LLVM's own sources by where they sit
+# in the tree, not where the building machine keeps the tree.  The builtins
+# are built as a project of their own, which never reads LLVM's options, so
+# the switch reached them only as a variable nobody looked at -- and a
+# shipped library said where somebody's checkout was in every __FILE__ and
+# every debug line.  The source tree is mapped as LLVM maps it.  The build
+# directory becomes `.`, not LLVM's path from it back to the source: that
+# path names the machine's directories as soon as the build is outside the
+# checkout (`../../../Users/...`), and is the absolute path itself when they
+# are on different drives, as on the Windows runners.  The build directory
+# goes last, because it may sit inside the source tree, and in that order
+# clang's two rules (the last map wins for debug info, the longest for
+# __FILE__) agree.  COMPILER_RT_PATH_MAP_FLAGS is for the commands that
+# compile without CMAKE_<LANG>_FLAGS.
+set(COMPILER_RT_PATH_MAP_FLAGS "")
+if (LLVM_USE_RELATIVE_PATHS_IN_FILES AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+  get_filename_component(_crt_source_root "${COMPILER_RT_SOURCE_DIR}/.." ABSOLUTE)
+  set(COMPILER_RT_PATH_MAP_FLAGS
+    "-ffile-prefix-map=${_crt_source_root}/=${LLVM_SOURCE_PREFIX}"
+    "-ffile-prefix-map=${CMAKE_BINARY_DIR}=.")
+  list(JOIN COMPILER_RT_PATH_MAP_FLAGS " " _crt_path_map)
+  foreach (lang C CXX ASM)
+    string(APPEND CMAKE_${lang}_FLAGS " ${_crt_path_map}")
+  endforeach ()
+endif ()
+
 function(set_special_properties source_file)
   cmake_parse_arguments(ARG "" "" "SUPERSEDES;PROVIDES" ${ARGN})
   if(ARG_SUPERSEDES)

@@ -347,11 +347,53 @@ COMMON="-Dformat-default=integer -Dprintf-aliases=false -Dstdio-float=false
         -Dmb-capable=false -Dio-long-long=false -Dio-percent-b=true -Dtests=false
         -Dmalloc-clear-allocated=false -Doptimization=s"
 
-# build_variant TRIPLE SUBDIR CROSS [meson options...]
+# path_maps BUILD -- the -ffile-prefix-map flags for a picolibc build in
+# BUILD, one per line.  Without them every library names this machine's
+# directories: the picolibc checkout in each __FILE__ and debug line, the
+# build directory as each unit's compilation directory, and the prefix, where
+# clang's own headers are.  clang matches a map against a path as written,
+# and meson writes a source path relative to the build directory, so the
+# checkout needs that spelling too, and each path both as given and as the
+# file system resolves it (/tmp is /private/tmp on a Mac).  Most specific
+# last: the last map wins for debug info, the longest for __FILE__, and in
+# this order the two agree.
+path_maps() {
+  "$metadata_python" - "$PREFIX" "$PICOLIBC" "$1" <<'PYMAPS'
+import os, sys
+prefix, picolibc, build = sys.argv[1:4]
+def relative(path, start):
+    try:
+        return [os.path.relpath(path, start)]
+    except ValueError:  # another drive, on Windows: meson keeps it absolute
+        return []
+def spellings(path):
+    out = [path, os.path.realpath(path)]
+    return out + [r for p in out for b in (build, os.path.realpath(build))
+                  for r in relative(p, b)]
+seen = []
+for paths, to in ((spellings(prefix)[:2], 'mc6809-toolchain'),
+                  (spellings(picolibc), 'picolibc'),
+                  ([build, os.path.realpath(build)], '.')):
+    for p in paths:
+        p = p.replace(os.sep, '/')
+        if p not in seen:
+            seen.append(p)
+            print('-ffile-prefix-map=%s=%s' % (p, to))
+PYMAPS
+}
+
+# meson_array FLAG... -- the flags as a meson array, for -Dc_args.
+meson_array() {
+  "$metadata_python" -c 'import sys; print("[" + ",".join(repr(a) for a in sys.argv[1:]) + "]")' "$@"
+}
+
+# build_variant TRIPLE SUBDIR CROSS CFLAGS [meson options...]
 #   SUBDIR is "" for a triple's default library, or the multilib directory
 #   under it -- `hd6309`, say -- for one a rule in multilib.yaml selects.
+#   CFLAGS are the variant's own compiler flags, space-separated; the path
+#   maps are added to them, so nothing else may pass -Dc_args.
 build_variant() {
-  triple=$1; subdir=$2; cross=$3; shift 3
+  triple=$1; subdir=$2; cross=$3; cflags=$4; shift 4
   sysroot=$PREFIX/lib/clang-runtimes/$triple${subdir:+/$subdir}
   # A variant lives in its own directory under the sysroot, holding the
   # libraries directly and its headers in include/ beside them -- the shape
@@ -373,9 +415,13 @@ build_variant() {
   # exempts that one argument; the cross file's path still needs converting.
   prefix=$sysroot destdir=
   [ -n "$HOST_WINDOWS" ] && { prefix=/; destdir=$sysroot; }
+  mkdir -p "$build"
+  # shellcheck disable=SC2046 # the maps and flags hold no spaces
+  cargs=$(meson_array $cflags $(path_maps "$build"))
   MSYS2_ARG_CONV_EXCL=-Dprefix= \
   meson setup "$build" "$PICOLIBC" --cross-file "$PICOLIBC/scripts/$cross" \
       -Dprefix="$prefix" --libdir="$libdir" --includedir=include \
+      -Dc_args="$cargs" -Dcpp_args="$cargs" \
       $COMMON "$@" >"$build.log" 2>&1 \
     || { echo "$0: meson setup failed for $triple; see $build.log" >&2; exit 1; }
   meson install -C "$build" --quiet ${destdir:+--destdir "$destdir"} >>"$build.log" 2>&1 \
@@ -406,16 +452,16 @@ OS9_OPTS="-Dpicocrt=false -Dsemihost=false -Dos-os9=true -Dposix-console=true"
 HD6309_LINK_OPTS="-Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309"
 
 # shellcheck disable=SC2086
-build_variant mc6809-unknown-unknown "" cross-clang-mc6809-unknown-elf.txt
+build_variant mc6809-unknown-unknown "" cross-clang-mc6809-unknown-elf.txt ""
 # shellcheck disable=SC2086
-build_variant mc6809-unknown-os9 "" cross-clang-mc6809-unknown-os9.txt $OS9_OPTS
+build_variant mc6809-unknown-os9 "" cross-clang-mc6809-unknown-os9.txt "" $OS9_OPTS
 
 # DECB: a program EXECed from Disk Extended Color BASIC.  Its console is the
 # ROM's, so the check below builds these and looks at the envelope; running
 # one needs a CoCo, which is a separate MAME build with Tandy's ROMs.
 DECB_OPTS="-Dpicocrt=false -Dsemihost=false -Dos-decb=true -Dposix-console=true"
 # shellcheck disable=SC2086
-build_variant mc6809-unknown-decb "" cross-clang-mc6809-unknown-decb.txt \
+build_variant mc6809-unknown-decb "" cross-clang-mc6809-unknown-decb.txt "" \
     $DECB_OPTS
 
 # NitrOS-9 runs on a 6309 as readily as bare metal does -- a CoCo 3 with the
@@ -452,17 +498,15 @@ for _cpu in "" hd6309; do
       case "$_lean:$_cpu" in
         :hd6309)   _cargs="-mcpu=hd6309" ;;
         Os:)       _cargs="-Os" ;;
-        Os:hd6309) _cargs="['-Os','-mcpu=hd6309']" ;;
+        Os:hd6309) _cargs="-Os -mcpu=hd6309" ;;
         *)         _cargs= ;;
       esac
       # shellcheck disable=SC2086
       build_variant mc6809-unknown-unknown "$_dir" \
-          cross-clang-mc6809-unknown-elf.txt $_opts \
-          ${_cargs:+"-Dc_args=$_cargs" "-Dcpp_args=$_cargs"}
+          cross-clang-mc6809-unknown-elf.txt "$_cargs" $_opts
       # shellcheck disable=SC2086
       build_variant mc6809-unknown-os9 "$_dir" \
-          cross-clang-mc6809-unknown-os9.txt $OS9_OPTS $_opts \
-          ${_cargs:+"-Dc_args=$_cargs" "-Dcpp_args=$_cargs"}
+          cross-clang-mc6809-unknown-os9.txt "$_cargs" $OS9_OPTS $_opts
       # DECB gets the processor variant but not the floating-point one: the
       # MC6839 ROM is linked into the program there, and 8K of ROM in a
       # program that has to fit under BASIC is a decision to take
@@ -470,8 +514,7 @@ for _cpu in "" hd6309; do
       if [ -z "$_fp" ]; then
         # shellcheck disable=SC2086
         build_variant mc6809-unknown-decb "$_dir" \
-            cross-clang-mc6809-unknown-decb.txt $DECB_OPTS $_opts \
-            ${_cargs:+"-Dc_args=$_cargs" "-Dcpp_args=$_cargs"}
+            cross-clang-mc6809-unknown-decb.txt "$_cargs" $DECB_OPTS $_opts
       fi
     done
   done
@@ -574,6 +617,44 @@ if ! "$cfi_python" "$REPO/scripts/mc6809-cfi" check --bindir "$LLVM_BUILD/bin" -
 fi
 tail -1 "$PREFIX/.cfi-check.log"
 rm -f "$PREFIX/.cfi-objects" "$PREFIX/.cfi-check.log"
+
+# No library may name the directories it was built in: the checkouts, the
+# build trees, this prefix.  Those are this machine's business, they make two
+# hosts' libraries differ for no reason, and a debugger shown them looks for
+# sources that are not there.  picolibc is mapped above; compiler-rt maps
+# itself when the LLVM build has LLVM_USE_RELATIVE_PATHS_IN_FILES on, as a
+# release build does.  A development build usually has it off, so there only
+# picolibc's libraries are held to it, and the roll says so.  liblldb is a
+# program's library, not one a 6809 program links.  On Windows a path may be
+# written with either slash.
+say "checking for this machine's paths"
+paths_scope=$PREFIX/lib
+grep -q '^LLVM_USE_RELATIVE_PATHS_IN_FILES:BOOL=ON$' "$LLVM_BUILD/CMakeCache.txt" ||
+  { paths_scope=$PREFIX/lib/clang-runtimes
+    echo "  $LLVM_BUILD has LLVM_USE_RELATIVE_PATHS_IN_FILES off:" \
+         "only picolibc's libraries are checked"; }
+"$metadata_python" - "$REPO" "$PICOLIBC" "$LLVM_BUILD" "$PREFIX" \
+    > "$PREFIX/.machine-paths" <<'PYPATHS'
+import os, sys
+seen = set()
+for p in sys.argv[1:]:
+    for q in (p, os.path.realpath(p)):
+        q = q.replace('\\', '/')
+        for r in (q, q.replace('/', '\\')):
+            if r not in seen:
+                seen.add(r)
+                print(r)
+PYPATHS
+leaky=$(find "$paths_scope" -type f ! -name 'liblldb*' -exec \
+          grep -l -a -F -f "$PREFIX/.machine-paths" {} + | sort || true)
+if [ -n "$leaky" ]; then
+  echo "$0: these name the directories they were built in:" >&2
+  echo "$leaky" | sed "s|^$PREFIX/|  |" >&2
+  echo "  first: $(grep -a -o -F -f "$PREFIX/.machine-paths" \
+                   "$(echo "$leaky" | head -1)" | head -1)" >&2
+  exit 1
+fi
+rm -f "$PREFIX/.machine-paths"
 
 # `mc6809-clang` computes the triple `mc6809`, not `mc6809-unknown-unknown`,
 # and the sysroot is named after the triple -- so without these the friendly

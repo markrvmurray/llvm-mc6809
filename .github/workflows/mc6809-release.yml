@@ -187,6 +187,10 @@ jobs:
               -G Ninja -S llvm -B build-release
           grep -E '^(CMAKE_BUILD_TYPE|LLVM_ENABLE_ASSERTIONS|CLANG_REPOSITORY_STRING|LLDB_ENABLE_[A-Z0-9]*):' \
               build-release/CMakeCache.txt
+          # Without it the roll checks only picolibc for this runner's paths
+          # and says so in a log nobody reads; a release checks everything.
+          grep -q '^LLVM_USE_RELATIVE_PATHS_IN_FILES:BOOL=ON$' build-release/CMakeCache.txt ||
+            { echo "::error::the release cache no longer sets LLVM_USE_RELATIVE_PATHS_IN_FILES"; exit 1; }
 
       - name: Build
         shell: bash

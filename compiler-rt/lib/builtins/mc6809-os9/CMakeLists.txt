@@ -81,7 +81,7 @@ set(_OS9_FP_OUT  "${_OS9_BUILD_LIB_DIR}/FPO9")
 add_custom_command(
     OUTPUT  "${_OS9_CRT0_OUT}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_OS9_BUILD_LIB_DIR}"
-    COMMAND ${CMAKE_C_COMPILER} ${_OS9_FLAGS}
+    COMMAND ${CMAKE_C_COMPILER} ${_OS9_FLAGS} ${COMPILER_RT_PATH_MAP_FLAGS}
             -c "${CMAKE_CURRENT_SOURCE_DIR}/crt0.S"
             -o "${_OS9_CRT0_OUT}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/crt0.S" "${CMAKE_C_COMPILER}"
@@ -94,7 +94,7 @@ add_custom_command(
 add_custom_command(
     OUTPUT  "${_OS9_SYSCALLS_OUT}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_OS9_BUILD_LIB_DIR}"
-    COMMAND ${CMAKE_C_COMPILER} ${_OS9_FLAGS} -Os
+    COMMAND ${CMAKE_C_COMPILER} ${_OS9_FLAGS} ${COMPILER_RT_PATH_MAP_FLAGS} -Os
             -c "${CMAKE_CURRENT_SOURCE_DIR}/syscalls.c"
             -o "${_OS9_SYSCALLS_OUT}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/syscalls.c" "${CMAKE_C_COMPILER}"
@@ -108,7 +108,7 @@ add_custom_command(
 add_custom_command(
     OUTPUT  "${_OS9_CRT1_OUT}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_OS9_BUILD_LIB_DIR}"
-    COMMAND ${CMAKE_C_COMPILER} ${_OS9_FLAGS} -Os
+    COMMAND ${CMAKE_C_COMPILER} ${_OS9_FLAGS} ${COMPILER_RT_PATH_MAP_FLAGS} -Os
             -c "${CMAKE_CURRENT_SOURCE_DIR}/crt1.c"
             -o "${_OS9_CRT1_OUT}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/crt1.c" "${CMAKE_C_COMPILER}"

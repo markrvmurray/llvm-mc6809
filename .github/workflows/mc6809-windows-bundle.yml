@@ -163,6 +163,13 @@ jobs:
               -G Ninja -S llvm -B $env:BUILD_DIR
           Select-String -Path "$env:BUILD_DIR/CMakeCache.txt" `
               -Pattern '^(CMAKE_BUILD_TYPE|LLVM_ENABLE_ASSERTIONS|CLANG_REPOSITORY_STRING|CMAKE_CXX_COMPILER(_LAUNCHER)?):'
+          # Without it the roll checks only picolibc for this runner's paths
+          # and says so in a log nobody reads; a release checks everything.
+          if (-not (Select-String -Quiet -Path "$env:BUILD_DIR/CMakeCache.txt" `
+                    -Pattern '^LLVM_USE_RELATIVE_PATHS_IN_FILES:BOOL=ON$')) {
+            Write-Output "::error::the release cache no longer sets LLVM_USE_RELATIVE_PATHS_IN_FILES"
+            exit 1
+          }
 
       - name: Build
         shell: pwsh

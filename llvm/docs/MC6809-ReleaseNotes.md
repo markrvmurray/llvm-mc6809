@@ -817,6 +817,14 @@ now checks that a file is open for writing.
   no unwind information of its own, lldb now builds its rule for it from
   the compiler's description of a function's entry, instead of a copy of
   that rule written into lldb.
+* **The libraries no longer say where they were built.** picolibc and the
+  compiler-rt builtins and start-up objects named the building machine's
+  directories in every `__FILE__` and debug line.  They now name their
+  sources by where they sit in their own trees (`picolibc/libc/...`,
+  `compiler-rt/lib/...`), with the same code as before, and the bundle is
+  refused if any library still names the build's directories.  To list a
+  library's source in lldb, map those names to a checkout (see
+  `MC6809-Toolchain-Usage.md`).
 * **Windows on arm64 has a bundle of its own**,
   `mc6809-toolchain-<version>-windows-aarch64.tar.gz`, built natively on
   an arm64 runner and checked as the x86-64 one is. Like that one, it is

@@ -28,7 +28,7 @@ set(_CXX_LIB "${_CXX_BUILD_LIB_DIR}/libclang_rt.cxx.a")
 add_custom_command(
     OUTPUT  "${_CXX_OBJ}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_CXX_BUILD_LIB_DIR}"
-    COMMAND ${CMAKE_CXX_COMPILER} --target=${_CXX_TRIPLE}
+    COMMAND ${CMAKE_CXX_COMPILER} --target=${_CXX_TRIPLE} ${COMPILER_RT_PATH_MAP_FLAGS}
             -nostdinc -nostdinc++ -fno-exceptions -fno-rtti -Os
             -c "${CMAKE_CURRENT_SOURCE_DIR}/cxx_runtime.cpp"
             -o "${_CXX_OBJ}"

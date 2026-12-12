@@ -24,7 +24,7 @@ set(_DECB_LDS_OUT  "${_DECB_BUILD_LIB_DIR}/mc6809-decb.lds")
 add_custom_command(
     OUTPUT  "${_DECB_CRT0_OUT}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_DECB_BUILD_LIB_DIR}"
-    COMMAND ${CMAKE_C_COMPILER}
+    COMMAND ${CMAKE_C_COMPILER} ${COMPILER_RT_PATH_MAP_FLAGS}
             --target=${_DECB_TRIPLE} -Os -nostdlib -nostdinc -fno-builtin
             -gline-tables-only
             -c "${CMAKE_CURRENT_SOURCE_DIR}/crt0.c"

@@ -63,6 +63,15 @@ set(CLANG_REPOSITORY_STRING "llvm-mc6809 ${MC6809_RELEASE}" CACHE STRING "" FORC
 # build, which uses MC6809.cmake and never reads this file.
 set(LLVM_VERSION_SUFFIX "" CACHE STRING "" FORCE)
 
+# What ships names its sources by where they sit in the tree --
+# `compiler-rt/lib/builtins/udivsi3.c` -- not by where the building machine
+# kept the tree, in every __FILE__ and debug line.  That covers the
+# compiler-rt builtins and start-up objects as well as the tools: the builtins
+# read the switch themselves (they are a project of their own).  The roll
+# script refuses a bundle in which any library still names the building
+# machine's directories.
+set(LLVM_USE_RELATIVE_PATHS_IN_FILES ON CACHE BOOL "" FORCE)
+
 # lldb, for a build that includes it (the release's Linux and macOS hosts).
 # It is in the bundle to debug a program running on a simulator or a board
 # over gdb-remote, and it is shaped for that and for being unpacked anywhere:

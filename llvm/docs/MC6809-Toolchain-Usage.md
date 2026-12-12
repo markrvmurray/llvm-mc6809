@@ -530,6 +530,17 @@ is why it needs libxml2 (part of macOS and of nearly every Linux system).
 It has no Python or Lua scripting.  USim is not in the bundle: build it from
 its repository, `make usim09batch`.
 
+The libraries name their sources by where those sit in their own trees,
+`picolibc/libc/stdlib/atoi.c` or `compiler-rt/lib/builtins/udivsi3.c`, and
+not by where the bundle was built.  So lldb shows the file and line when it
+stops in a library function, but can list the source only once it is told
+where those trees are.  `settings set` replaces the whole list, so give both
+pairs in one command:
+
+```sh
+(lldb) settings set target.source-map picolibc /path/to/picolibc compiler-rt /path/to/llvm-mc6809/compiler-rt
+```
+
 The Windows bundle has no lldb yet.  There, and for a quick look anywhere,
 `mc6809-objdump -d -S` and `mc6809-readelf` are the tools to look with.
 
