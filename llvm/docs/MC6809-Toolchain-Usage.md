@@ -557,10 +557,11 @@ about it go to that project).  It is built as its README says, as
 * **Build with `-gdwarf-4`.** With the default, DWARF 5, that gdb reads
   every function's address from the wrong entry of `.debug_addr` and finds
   no line numbers.  DWARF 4 writes the addresses where it can read them.
-* **It expects XRoar's register layout.**  A stub that describes its
-  registers another way, as USim does, is refused with "Architecture
-  rejected target-supplied description".  For USim, give gdb a description
-  in USim's order under the name the fork looks for, before connecting:
+* **It expects XRoar's register layout.**  USim and MAME describe theirs
+  another way (a, b, d, x, y, u, pc, s, cc, dp, as the feature
+  `mame.m6809`), and the fork refuses it with "Architecture rejected
+  target-supplied description".  Give gdb a description in that order
+  under the name the fork looks for, before connecting:
 
   ```xml
   <?xml version="1.0"?>
@@ -590,15 +591,17 @@ about it go to that project).  It is built as its README says, as
   (gdb) target remote localhost:2159
   ```
 
-Tried that way on USim (fork revision 03460bc3): at `-O0`, breakpoints by
-function and line, `next`, `step`, `finish` with the value returned, the
-backtrace with arguments, locals in the current frame and the caller's, and
-the registers.  At `-O1` a `char` argument in B is read correctly.
+Tried that way on USim (fork revision 03460bc3), not on MAME: at `-O0`,
+breakpoints by function and line, `next`, `step`, `finish` with the value
+returned, the backtrace with arguments, locals in the current frame and the
+caller's, and the registers.  At `-O1` a `char` argument in B is read correctly.
 
 At `-O1` and above, lldb and gdb alike cannot show a variable the compiler
 keeps in one of its direct-page registers (`__rs0`, `__rc0`, ...): its debug
 information names a register number no debugger knows.  That is a defect
-here, not in the debuggers.
+here, not in the debuggers.  On the 6309, neither can they show one kept in
+W, E, F or Q: USim and MAME send only the 6809's registers, and lldb does
+not yet know the 6309's.
 
 ### DWARF register numbers
 
