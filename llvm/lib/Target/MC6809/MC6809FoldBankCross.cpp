@@ -562,9 +562,11 @@ static bool promoteToIndexBank(MachineFunction &MF, const MachineLoopInfo &MLI, 
     }
   for (auto &[Blocks, Budget, InLoop, Loop] : Regions) {
     DenseSet<Register> IndexRoots, CandRoots, InRegion;
+    // C++17 lets no lambda capture a structured binding: a copy for them.
+    const MachineLoop *L = Loop;
     if (Loop && Budget > IndexRegs)
       for (Register R : IndexVals)
-        if (none_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return Loop->contains(U.getParent()); }) && any_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return InSiblingLoop(U, Loop); }) &&
+        if (none_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return L->contains(U.getParent()); }) && any_of(MRI.use_nodbg_instructions(R), [&](const MachineInstr &U) { return InSiblingLoop(U, L); }) &&
             LiveInto(R, Loop->getHeader())) {
           if (Cand.count(R)) {
             InRegion.insert(R);
