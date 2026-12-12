@@ -72,7 +72,10 @@ set(_OS9_FP_OUT  "${_OS9_BUILD_LIB_DIR}/FPO9")
 # already-built clang and ${CMAKE_AR} is llvm-ar (both passed in via
 # -D from the outer LLVM cmake invocation).  We can't use
 # $<TARGET_FILE:clang> here because those LLVM targets don't exist in
-# the runtimes sub-project's namespace.
+# the runtimes sub-project's namespace.  So each command that compiles names
+# the compiler among its DEPENDS by path: without it nothing here is rebuilt
+# when the compiler is, and every OS-9 program goes on linking start-up code
+# from whichever compiler first built this tree.
 
 # crt0.o
 add_custom_command(
@@ -81,7 +84,7 @@ add_custom_command(
     COMMAND ${CMAKE_C_COMPILER} ${_OS9_FLAGS}
             -c "${CMAKE_CURRENT_SOURCE_DIR}/crt0.S"
             -o "${_OS9_CRT0_OUT}"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/crt0.S"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/crt0.S" "${CMAKE_C_COMPILER}"
     COMMENT "[OS-9] Building crt0.o"
     VERBATIM
 )
@@ -94,7 +97,7 @@ add_custom_command(
     COMMAND ${CMAKE_C_COMPILER} ${_OS9_FLAGS} -Os
             -c "${CMAKE_CURRENT_SOURCE_DIR}/syscalls.c"
             -o "${_OS9_SYSCALLS_OUT}"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/syscalls.c"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/syscalls.c" "${CMAKE_C_COMPILER}"
             "${_OS9_N9}/os9/include/os9.h"
             "${_OS9_N9}/include/os9raw.h"
     COMMENT "[OS-9] Building syscalls.o"
@@ -108,7 +111,7 @@ add_custom_command(
     COMMAND ${CMAKE_C_COMPILER} ${_OS9_FLAGS} -Os
             -c "${CMAKE_CURRENT_SOURCE_DIR}/crt1.c"
             -o "${_OS9_CRT1_OUT}"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/crt1.c"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/crt1.c" "${CMAKE_C_COMPILER}"
             "${_OS9_N9}/os9/include/os9.h"
             "${_OS9_N9}/include/os9raw.h"
     COMMENT "[OS-9] Building crt1.o"
@@ -129,7 +132,7 @@ add_custom_command(
       --extra-object "${_OS9_SYSCALLS_OUT}"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "${_OS9_BUILD_LIB_DIR}/shared-os9/sources.json" "${_OS9_SOURCE_MANIFEST}"
-    DEPENDS "${_OS9_CRT0_OUT}" "${_OS9_CRT1_OUT}" "${_OS9_SYSCALLS_OUT}"
+    DEPENDS "${_OS9_CRT0_OUT}" "${_OS9_CRT1_OUT}" "${_OS9_SYSCALLS_OUT}" "${CMAKE_C_COMPILER}"
       ${_OS9_N9_DEPS} "${_OS9_N9}/os9/NOTICE"
     COMMENT "[OS-9] Building canonical native OS calls"
     VERBATIM

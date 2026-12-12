@@ -32,7 +32,7 @@ add_custom_command(
             -nostdinc -nostdinc++ -fno-exceptions -fno-rtti -Os
             -c "${CMAKE_CURRENT_SOURCE_DIR}/cxx_runtime.cpp"
             -o "${_CXX_OBJ}"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cxx_runtime.cpp"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cxx_runtime.cpp" "${CMAKE_CXX_COMPILER}"
     COMMENT "[C++] Building cxx_runtime.o for ${_CXX_TRIPLE}"
     VERBATIM
 )

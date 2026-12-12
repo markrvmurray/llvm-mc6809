@@ -29,7 +29,7 @@ add_custom_command(
             -gline-tables-only
             -c "${CMAKE_CURRENT_SOURCE_DIR}/crt0.c"
             -o "${_DECB_CRT0_OUT}"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/crt0.c"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/crt0.c" "${CMAKE_C_COMPILER}"
     COMMENT "[DECB] Building crt0.o"
     VERBATIM
 )
