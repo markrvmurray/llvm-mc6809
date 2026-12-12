@@ -335,6 +335,7 @@ metadata_python=$(command -v python3 || command -v python) || {
   echo "$0: Python 3 is required to record OS-call provenance" >&2; exit 1; }
 "$metadata_python" - "$os9_runtime/nitros9-os-calls.json" >> "$PREFIX/VERSION" <<'PYMETA'
 import hashlib, json, pathlib, sys
+sys.stdout.reconfigure(newline='\n')  # LF on Windows too: the shell keeps a CR
 path = pathlib.Path(sys.argv[1])
 print('nitros9-c-libs-requested=' + json.loads(path.read_bytes())['revision'])
 print('nitros9-os-calls-manifest-sha256=' + hashlib.sha256(path.read_bytes()).hexdigest())
@@ -378,6 +379,7 @@ COMMON="-Dformat-default=integer -Dprintf-aliases=false -Dstdio-float=false
 path_maps() {
   "$metadata_python" - "$PREFIX" "$PICOLIBC" "$1" <<'PYMAPS'
 import os, sys
+sys.stdout.reconfigure(newline='\n')  # LF on Windows too: the shell keeps a CR
 prefix, picolibc, build = sys.argv[1:4]
 def relative(path, start):
     try:
@@ -402,7 +404,7 @@ PYMAPS
 
 # meson_array FLAG... -- the flags as a meson array, for -Dc_args.
 meson_array() {
-  "$metadata_python" -c 'import sys; print("[" + ",".join(repr(a) for a in sys.argv[1:]) + "]")' "$@"
+  "$metadata_python" -c 'import sys; sys.stdout.reconfigure(newline="\n"); print("[" + ",".join(repr(a) for a in sys.argv[1:]) + "]")' "$@"
 }
 
 # build_variant TRIPLE SUBDIR CROSS CFLAGS [meson options...]
@@ -655,6 +657,7 @@ grep -q '^LLVM_USE_RELATIVE_PATHS_IN_FILES:BOOL=ON$' "$LLVM_BUILD/CMakeCache.txt
 "$metadata_python" - "$REPO" "$PICOLIBC" "$LLVM_BUILD" "$PREFIX" \
     > "$PREFIX/.machine-paths" <<'PYPATHS'
 import os, sys
+sys.stdout.reconfigure(newline='\n')  # LF on Windows too: the shell keeps a CR
 seen = set()
 for p in sys.argv[1:]:
     for q in (p, os.path.realpath(p)):
