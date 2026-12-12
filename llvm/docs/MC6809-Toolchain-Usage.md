@@ -543,6 +543,9 @@ Windows 10 and later:
 tar -xf mc6809-toolchain-<version>-windows-x86_64.tar.gz
 ```
 
+or `windows-aarch64` on an arm64 machine, which has a bundle of its own
+built natively for it.
+
 Its tools' other names are hard links, which that `tar` keeps.  It compiles
 and links for every target, but **it cannot run what it builds**: there is no
 Windows simulator, and `mc6809-run` is a shell script.  Run programs on

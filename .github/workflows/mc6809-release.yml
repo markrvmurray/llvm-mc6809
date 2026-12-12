@@ -359,15 +359,23 @@ jobs:
             echo "\"Not run\" are the cases needing a machine no runner has:"
             echo "the OS-9 cases want a NitrOS-9 image and the DECB ones want"
             echo "MAME with Tandy's ROMs. They are counted, never dropped."
-            if [ -f bundle-windows-x86_64/verified-windows-x86_64.txt ]; then
+            # Whichever Windows bundles arrived: x86_64, aarch64 or both.
+            win=
+            for v in bundle-windows-*/verified-windows-*.txt; do
+              [ -f "$v" ] || continue
+              win="$win ${v##*/verified-}"
+            done
+            if [ -n "$win" ]; then
               echo
               echo "There is no simulator for Windows, so on Windows every case"
-              echo "that runs a program is not run: that bundle was checked to"
-              echo "compile and link every program, not to run them. It has no"
-              echo "lldb yet."
-              echo "Unpack it with the tar that comes with Windows 10 and later,"
-              echo "\`tar -xf mc6809-toolchain-$version-windows-x86_64.tar.gz\`."
-              echo "Its tools' other names are hardlinks, which tar keeps;"
+              echo "that runs a program is not run: those bundles were checked to"
+              echo "compile and link every program, not to run them. They have"
+              echo "no lldb yet. Unpack one with the tar that comes with Windows"
+              echo "10 and later:"
+              for w in $win; do
+                echo "\`tar -xf mc6809-toolchain-$version-${w%.txt}.tar.gz\`."
+              done
+              echo "Their tools' other names are hardlinks, which tar keeps;"
               echo "an unpacker that makes them copies needs about a gigabyte."
             fi
             echo

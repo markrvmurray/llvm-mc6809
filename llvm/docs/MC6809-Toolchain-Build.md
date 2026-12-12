@@ -528,9 +528,9 @@ else can reproduce and which exists for exactly one host.
 Three hosts always: **ubuntu-22.04** (not latest — built against the oldest
 glibc we support, so the binaries do not exclude older distributions),
 **ubuntu-22.04-arm** for a Linux bundle that runs on a Pi or an arm server,
-and **macos-15** for arm64, each with lldb.  **Windows x86_64** is built
-too, without lldb, by the reusable `mc6809-windows-bundle.yml`, but a
-release does not wait on it:
+and **macos-15** for arm64, each with lldb.  **Windows**, x86_64 on
+windows-2022 and aarch64 on windows-11-arm, is built too, without lldb, by
+the reusable `mc6809-windows-bundle.yml`, but a release does not wait on it:
 publishing goes ahead with whichever bundles passed, and the notes list only
 those.  It is checked to build and link every case, not to run them — there
 is no simulator for Windows.  To try it outside a release, run

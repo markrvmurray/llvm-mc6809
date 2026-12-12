@@ -732,10 +732,17 @@ fi
 if [ -n "$TARBALL" ]; then
   parent=$(cd "$(dirname "$PREFIX")" && pwd)
   base=$(basename "$PREFIX")
-  case $(uname -s) in
-    MINGW*|MSYS*|CYGWIN*) host=windows-$(uname -m) ;;
-    *) host=$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m) ;;
-  esac
+  # MC6809_BUNDLE_HOST names the host outright.  The Windows builds set it:
+  # git-bash's `uname -m` describes the shell, and an x86_64 git-bash runs
+  # on an arm64 Windows as readily as on its own.
+  if [ -n "${MC6809_BUNDLE_HOST:-}" ]; then
+    host=$MC6809_BUNDLE_HOST
+  else
+    case $(uname -s) in
+      MINGW*|MSYS*|CYGWIN*) host=windows-$(uname -m) ;;
+      *) host=$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m) ;;
+    esac
+  fi
   name=mc6809-toolchain-$version-$host
   : "${TARDIR:=$parent}"
   mkdir -p "$TARDIR"

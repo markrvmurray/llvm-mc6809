@@ -13,7 +13,7 @@ released by CI.
 
 The [latest release](https://github.com/markrvmurray/llvm-mc6809/releases)
 carries a self-contained toolchain for Linux (x86-64 and arm64), macOS
-(Apple silicon) and, experimentally, Windows (x86-64). Unpack it anywhere —
+(Apple silicon) and, experimentally, Windows (x86-64 and arm64). Unpack it anywhere —
 nothing is baked in, so the directory can be moved or renamed — and compile:
 
 ```sh

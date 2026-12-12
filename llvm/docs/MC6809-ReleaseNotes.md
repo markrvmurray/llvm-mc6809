@@ -802,7 +802,7 @@ now checks that a file is open for writing.
   5% faster in total (`test-casin` and `test-catan` 9%), and
   `test-malloc-stress` 4% to 8% faster at every level.
 
-### A debugger
+### A debugger, and a bundle for Windows on arm64
 
 * **lldb is in the Linux and macOS bundles**, as `lldb` and `mc6809-lldb`.
   It attaches over gdb-remote to a program running on USim
@@ -817,6 +817,10 @@ now checks that a file is open for writing.
   no unwind information of its own, lldb now builds its rule for it from
   the compiler's description of a function's entry, instead of a copy of
   that rule written into lldb.
+* **Windows on arm64 has a bundle of its own**,
+  `mc6809-toolchain-<version>-windows-aarch64.tar.gz`, built natively on
+  an arm64 runner and checked as the x86-64 one is. Like that one, it is
+  experimental and cannot run what it builds.
 
 ### Calls in tail position
 

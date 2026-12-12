@@ -31,15 +31,30 @@ on:
 
 jobs:
   build:
-    name: windows-x86_64
-    # windows-2022: what llvm-mos builds its Windows packages on.
-    runs-on: windows-2022
+    name: windows-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     permissions:
       contents: read
+    strategy:
+      # One host failing must not cancel the other: each bundle stands on
+      # its own, and a release attaches whichever passed.
+      fail-fast: false
+      matrix:
+        include:
+          # windows-2022: what llvm-mos builds its Windows packages on.
+          - { runner: windows-2022,   arch: x86_64,  msvc: amd64 }
+          # Native arm64: the compiler, the linker and every tool the build
+          # and the check use run natively on this image (probed
+          # 2026-12-05: Python 3.11, meson, ninja, CMake, sccache, MSVC with
+          # arch arm64, lwasm).
+          - { runner: windows-11-arm, arch: aarch64, msvc: arm64 }
 
     env:
       PYTHONUTF8: 1
+      # The bundle's name.  Said outright, not read from git-bash's
+      # `uname -m`, which describes the shell rather than the machine.
+      MC6809_BUNDLE_HOST: windows-${{ matrix.arch }}
       MC6809_CHECK_ALLOW_UNRUNNABLE: 1
       # What the check gives on Windows: every case that compiles and links
       # passes, and every case that would run a program is not run.  Held
@@ -117,15 +132,15 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.SCCACHE_DIR }}
-          key: sccache-windows-${{ env.SCCACHE_VERSION }}-${{ github.sha }}
-          restore-keys: sccache-windows-${{ env.SCCACHE_VERSION }}-
+          key: sccache-windows-${{ matrix.arch }}-${{ env.SCCACHE_VERSION }}-${{ github.sha }}
+          restore-keys: sccache-windows-${{ matrix.arch }}-${{ env.SCCACHE_VERSION }}-
 
       # LLVM's own action: puts the MSVC compiler and linker on the PATH
       # for every later step.
       - name: Set up MSVC
         uses: llvm/actions/setup-windows@main
         with:
-          arch: amd64
+          arch: ${{ matrix.msvc }}
 
       - name: Install pinned lwasm
         uses: ./.github/actions/setup-lwasm
@@ -166,7 +181,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.SCCACHE_DIR }}
-          key: sccache-windows-${{ env.SCCACHE_VERSION }}-${{ github.sha }}
+          key: sccache-windows-${{ matrix.arch }}-${{ env.SCCACHE_VERSION }}-${{ github.sha }}
 
       # Every MC6809 lit test that needs no simulator, as on the other
       # hosts.  bash, for the script; the build has llvm-lit.py, run with
@@ -235,9 +250,9 @@ jobs:
           if [ "$n" -gt "$CHECK_EXPECT_NOTRUN" ]; then
             echo "::error::$n cases were not run, expected $CHECK_EXPECT_NOTRUN"; exit 1
           fi
-          printf '%s|%s|%s|%s\n' windows-x86_64 "$p" "$f" "$n" \
-              > "$RUNNER_TEMP/dist/verified-windows-x86_64.txt"
-          echo "windows-x86_64: $p passed, $f failed, $n not run"
+          printf '%s|%s|%s|%s\n' "$MC6809_BUNDLE_HOST" "$p" "$f" "$n" \
+              > "$RUNNER_TEMP/dist/verified-$MC6809_BUNDLE_HOST.txt"
+          echo "$MC6809_BUNDLE_HOST: $p passed, $f failed, $n not run"
 
       # Only a bundle that passed is kept under the name the release
       # attaches from; a failed one leaves nothing there, and the release
@@ -245,7 +260,7 @@ jobs:
       - name: Keep the bundle
         uses: actions/upload-artifact@v4
         with:
-          name: bundle-windows-x86_64
+          name: bundle-windows-${{ matrix.arch }}
           path: |
             ${{ runner.temp }}/dist/*.tar.gz
             ${{ runner.temp }}/dist/*.tar.gz.sha256
@@ -283,7 +298,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-windows-x86_64
+          name: logs-windows-${{ matrix.arch }}
           path: ${{ runner.temp }}/keep
           if-no-files-found: warn
           retention-days: 14
