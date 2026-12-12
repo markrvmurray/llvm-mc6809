@@ -16,6 +16,7 @@
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
+#include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/Module.h"
@@ -347,11 +348,26 @@ void DebugHandlerBase::beginFunction(const MachineFunction *MF) {
       }
     }
 
+    // A value in a register the target keeps in memory ends before a call
+    // that clobbers it (see DwarfDebug::buildLocationList), so such calls
+    // need a label before them as well.
+    const TargetRegisterInfo *TRI = MF->getSubtarget().getRegisterInfo();
+    bool UsesMemoryRegister = any_of(Entries, [&](const auto &Entry) {
+      return Entry.isDbgValue() &&
+             any_of(Entry.getInstr()->debug_operands(), [&](auto &MO) {
+               return MO.isReg() && MO.getReg().isPhysical() &&
+                      TRI->isDwarfMemoryRegister(MO.getReg().asMCReg());
+             });
+    });
+
     for (const auto &Entry : Entries) {
-      if (Entry.isDbgValue())
+      if (Entry.isDbgValue()) {
         requestLabelBeforeInsn(Entry.getInstr());
-      else
+      } else {
         requestLabelAfterInsn(Entry.getInstr());
+        if (UsesMemoryRegister && Entry.getInstr()->isCall())
+          requestLabelBeforeInsn(Entry.getInstr());
+      }
     }
   }
 

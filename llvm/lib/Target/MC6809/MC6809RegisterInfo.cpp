@@ -20,6 +20,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -90,6 +91,34 @@ MC6809RegisterInfo::MC6809RegisterInfo(const Triple &TT)
     : MC6809GenRegisterInfo(/*RA=*/MC6809::PC, /*DwarfFlavor=*/0, /*EHFlavor=*/0,
                             /*PC=*/MC6809::PC, /*HwMode=*/0) {
   initImag8SymbolNames(*this, Imag8SymbolNames);
+}
+
+StringRef MC6809RegisterInfo::getDwarfMemoryRegister(MCRegister Reg, SmallVectorImpl<uint64_t> &Ops, unsigned &SizeInBytes) const {
+  // A byte of a word register is found from the word's symbol: the high byte
+  // is at its address, the low byte one after.
+  unsigned ByteOffset = 0;
+  if (unsigned Parent = getImag16ParentForSymbol(Reg)) {
+    ByteOffset = getSubRegIndex(Parent, Reg) == MC6809::sub_lo_byte ? 1 : 0;
+    SizeInBytes = 1;
+    Reg = Parent;
+  } else if (MC6809::Imag16RegClass.contains(Reg)) {
+    SizeInBytes = 2;
+  } else if (MC6809::Imag8RegClass.contains(Reg)) {
+    SizeInBytes = 1;
+  } else {
+    return {};
+  }
+
+  // The code reaches the register with direct addressing, whose operand is
+  // the symbol's low byte; DP supplies the high byte. Computing the address
+  // the same way holds wherever the direct page is, including under OS-9,
+  // where the symbol is only the offset and DP is set per process.
+  Ops.assign({dwarf::DW_OP_constu, 0xff, dwarf::DW_OP_and, uint64_t(dwarf::DW_OP_breg0 + getDwarfRegNum(MC6809::DP, false)), 0, dwarf::DW_OP_constu, 8, dwarf::DW_OP_shl, dwarf::DW_OP_plus});
+  if (ByteOffset) {
+    Ops.push_back(dwarf::DW_OP_plus_uconst);
+    Ops.push_back(ByteOffset);
+  }
+  return Imag8SymbolNames[Reg];
 }
 
 BitVector MC6809RegisterInfo::getReservedRegs(const MachineFunction &MF) const {

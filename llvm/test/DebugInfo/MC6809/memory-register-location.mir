@@ -1,0 +1,101 @@
+# RUN: llc -mtriple=mc6809 -start-after=cfi-instr-inserter -filetype=obj \
+# RUN:   -o %t.o %s
+# RUN: llvm-dwarfdump --debug-info %t.o | FileCheck %s
+# RUN: llvm-readobj -r %t.o | FileCheck %s --check-prefix=RELOC
+# RUN: llc -mtriple=mc6809 -start-after=cfi-instr-inserter -filetype=obj \
+# RUN:   -dwarf-version=4 -o %t4.o %s
+# RUN: llvm-dwarfdump --debug-info %t4.o | FileCheck %s --check-prefix=DW4
+
+# The compiler's direct-page registers, __rc0..__rc15 and __rs0..__rs3, are
+# memory, so debug information gives a value in one of them by its address:
+# the symbol's low byte, the operand the code's direct addressing uses, plus
+# DP times 256. That holds wherever the direct page is, and under OS-9,
+# where the symbol is only the offset and DP is set per process. The low
+# byte of a word register is the byte after its high byte.
+#
+# A call clobbers these registers, and unlike a real register nothing tells
+# a debugger in the caller's frame that the memory has changed, so a value
+# held in one ends before the call, not after it. The other half of "split"
+# is in U, which the call preserves: that half still covers the call
+# instruction (0x0003, three bytes), so the caller's frame keeps showing it.
+#
+# With DWARF 4 a location list cannot name a symbol (it holds no
+# relocations), so those locations are left out rather than given a
+# register number no debugger knows.
+
+# CHECK:      DW_AT_location (indexed ({{.*}}) loclist = 0x{{[0-9a-f]+}}:
+# CHECK-NEXT:   [0x0000, 0x0003): DW_OP_addrx 0x0, DW_OP_constu 0xff, DW_OP_and, DW_OP_breg11 DP+0, DW_OP_lit8, DW_OP_shl, DW_OP_plus, DW_OP_plus_uconst 0x1)
+# CHECK-NEXT: DW_AT_name ("lo")
+# CHECK:      DW_AT_location (indexed ({{.*}}) loclist = 0x{{[0-9a-f]+}}:
+# CHECK-NEXT:   [0x0000, 0x0003): DW_OP_addrx 0x0, DW_OP_constu 0xff, DW_OP_and, DW_OP_breg11 DP+0, DW_OP_lit8, DW_OP_shl, DW_OP_plus)
+# CHECK-NEXT: DW_AT_name ("hi")
+# CHECK:      DW_AT_location (indexed ({{.*}}) loclist = 0x{{[0-9a-f]+}}:
+# CHECK-NEXT:   [0x0000, 0x0003): DW_OP_addrx 0x1, DW_OP_constu 0xff, DW_OP_and, DW_OP_breg11 DP+0, DW_OP_lit8, DW_OP_shl, DW_OP_plus)
+# CHECK-NEXT: DW_AT_name ("rc")
+# CHECK:      DW_AT_location (indexed ({{.*}}) loclist = 0x{{[0-9a-f]+}}:
+# CHECK-NEXT:   [0x0000, 0x0003): DW_OP_reg3 SU, DW_OP_piece 0x2, DW_OP_addrx 0x2, DW_OP_constu 0xff, DW_OP_and, DW_OP_breg11 DP+0, DW_OP_lit8, DW_OP_shl, DW_OP_plus, DW_OP_piece 0x2
+# CHECK-NEXT:   [0x0003, 0x0007): DW_OP_reg3 SU, DW_OP_piece 0x2)
+# CHECK-NEXT: DW_AT_name ("split")
+
+# RELOC:      .rela.debug_addr {
+# RELOC-NEXT:   R_MC6809_ADDR_16 __rs1 0x0
+# RELOC-NEXT:   R_MC6809_ADDR_16 __rc0 0x0
+# RELOC-NEXT:   R_MC6809_ADDR_16 __rs2 0x0
+
+# DW4-NOT:  DW_OP_regx
+# DW4-NOT:  DW_OP_breg11
+# DW4:      DW_AT_name ("lo")
+# DW4-NOT:  DW_AT_location
+# DW4-NEXT: DW_AT_decl_file
+# DW4:      DW_AT_name ("hi")
+# DW4-NOT:  DW_AT_location
+# DW4:      DW_AT_name ("rc")
+# DW4:      DW_AT_location (0x{{[0-9a-f]+}}:
+# DW4-NEXT:   [0x0000, 0x0003): DW_OP_reg3 SU, DW_OP_piece 0x2
+# DW4-NEXT:   [0x0003, 0x0007): DW_OP_reg3 SU, DW_OP_piece 0x2)
+# DW4-NEXT: DW_AT_name ("split")
+
+--- |
+  target datalayout = "E-p:16:8-p1:8:8-S8-m:e-i1:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:0-n8:16"
+  target triple = "mc6809"
+
+  declare void @g()
+
+  define void @f() !dbg !5 {
+    ret void, !dbg !20
+  }
+
+  !llvm.dbg.cu = !{!0}
+  !llvm.module.flags = !{!3, !4}
+
+  !0 = distinct !DICompileUnit(language: DW_LANG_C11, file: !1, producer: "hand", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug)
+  !1 = !DIFile(filename: "t.c", directory: "/")
+  !3 = !{i32 7, !"Dwarf Version", i32 5}
+  !4 = !{i32 2, !"Debug Info Version", i32 3}
+  !5 = distinct !DISubprogram(name: "f", scope: !1, file: !1, line: 1, type: !6, scopeLine: 1, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !0, retainedNodes: !8)
+  !6 = !DISubroutineType(types: !7)
+  !7 = !{null}
+  !8 = !{!11, !12, !13, !14}
+  !9 = !DIBasicType(name: "unsigned char", size: 8, encoding: DW_ATE_unsigned_char)
+  !10 = !DIBasicType(name: "unsigned long", size: 32, encoding: DW_ATE_unsigned)
+  !11 = !DILocalVariable(name: "lo", scope: !5, file: !1, line: 2, type: !9)
+  !12 = !DILocalVariable(name: "hi", scope: !5, file: !1, line: 2, type: !9)
+  !13 = !DILocalVariable(name: "rc", scope: !5, file: !1, line: 2, type: !9)
+  !14 = !DILocalVariable(name: "split", scope: !5, file: !1, line: 2, type: !10)
+  !20 = !DILocation(line: 3, column: 1, scope: !5)
+...
+---
+name: f
+body: |
+  bb.0:
+    liveins: $rs1, $rc0, $rs2, $su
+
+    DBG_VALUE $rs1lo, $noreg, !11, !DIExpression(), debug-location !20
+    DBG_VALUE $rs1hi, $noreg, !12, !DIExpression(), debug-location !20
+    DBG_VALUE $rc0, $noreg, !13, !DIExpression(), debug-location !20
+    DBG_VALUE $rs2, $noreg, !14, !DIExpression(DW_OP_LLVM_fragment, 16, 16), debug-location !20
+    DBG_VALUE $su, $noreg, !14, !DIExpression(DW_OP_LLVM_fragment, 0, 16), debug-location !20
+    LDDi16 3, implicit-def $nz, implicit-def $n, implicit-def $z, implicit-def $v, implicit-def $aa, implicit-def $ab, implicit-def $ad, debug-location !20
+    LongBranchSubroutine @g, mc6809_csr, debug-location !20
+    RTSr debug-location !20
+...

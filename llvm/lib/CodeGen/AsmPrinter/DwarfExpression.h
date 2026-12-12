@@ -291,6 +291,19 @@ public:
                                llvm::Register MachineReg,
                                unsigned FragmentOffsetInBits = 0);
 
+private:
+  /// The part of addMachineRegExpression() for a register the target keeps
+  /// in memory (TargetRegisterInfo::getDwarfMemoryRegister()). Returns
+  /// std::nullopt for an ordinary register.
+  std::optional<bool> addMemoryRegisterExpression(const TargetRegisterInfo &TRI,
+                                                  DIExpressionCursor &Expr,
+                                                  llvm::Register MachineReg);
+
+  /// Emit a symbol's value, through the address pool or as a relocated
+  /// address. Only called when canAddGlobalAddress() is true.
+  void addSymbolValue(const MCSymbol *Sym);
+
+public:
   /// Begin emission of an entry value dwarf operation. The entry value's
   /// first operand is the size of the DWARF block (its second operand),
   /// which needs to be calculated at time of emission, so we don't emit

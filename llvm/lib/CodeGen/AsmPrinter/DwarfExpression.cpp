@@ -19,6 +19,7 @@
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/MC/MCAsmInfo.h"
+#include "llvm/MC/MCContext.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <algorithm>
 
@@ -309,6 +310,10 @@ bool DwarfExpression::addMachineRegExpression(const TargetRegisterInfo &TRI,
                                               DIExpressionCursor &ExprCursor,
                                               llvm::Register MachineReg,
                                               unsigned FragmentOffsetInBits) {
+  if (std::optional<bool> Done =
+          addMemoryRegisterExpression(TRI, ExprCursor, MachineReg))
+    return *Done;
+
   auto Fragment = ExprCursor.getFragmentInfo();
   if (!addMachineReg(TRI, MachineReg, Fragment ? Fragment->SizeInBits : ~1U)) {
     LocationKind = Unknown;
@@ -445,6 +450,76 @@ bool DwarfExpression::addMachineRegExpression(const TargetRegisterInfo &TRI,
   if (SubRegisterSizeInBits && isRemainingExpressionComplex(ExprCursor))
     maskSubRegister();
 
+  return true;
+}
+
+std::optional<bool>
+DwarfExpression::addMemoryRegisterExpression(const TargetRegisterInfo &TRI,
+                                             DIExpressionCursor &ExprCursor,
+                                             llvm::Register MachineReg) {
+  if (!MachineReg.isPhysical())
+    return std::nullopt;
+  SmallVector<uint64_t, 12> AddrOps;
+  unsigned SizeInBytes = 0;
+  StringRef SymName =
+      TRI.getDwarfMemoryRegister(MachineReg.asMCReg(), AddrOps, SizeInBytes);
+  if (SymName.empty())
+    return std::nullopt;
+
+  // An entry value can only hold a register, and the address needs a symbol
+  // this output form can carry.
+  if (IsEmittingEntryValue || !canAddGlobalAddress()) {
+    if (IsEmittingEntryValue)
+      cancelEntryValue();
+    LocationKind = Unknown;
+    return false;
+  }
+
+  bool HasComplexExpression = isRemainingExpressionComplex(ExprCursor);
+  assert((isUnknownLocation() || isMemoryLocation()) &&
+         "location description already locked down");
+
+  // The register's address: the symbol's value, then the target's operations.
+  addSymbolValue(CU.getAsmPrinter()->OutContext.getOrCreateSymbol(SymName));
+  for (auto Op : make_range(DIExpression::expr_op_iterator(AddrOps.begin()),
+                            DIExpression::expr_op_iterator(AddrOps.end()))) {
+    uint64_t OpNum = Op.getOp();
+    if (OpNum >= dwarf::DW_OP_breg0 && OpNum <= dwarf::DW_OP_breg31) {
+      emitOp(OpNum);
+      emitSigned(Op.getArg(0));
+      continue;
+    }
+    switch (OpNum) {
+    case dwarf::DW_OP_constu:
+      emitConstu(Op.getArg(0));
+      break;
+    case dwarf::DW_OP_plus_uconst:
+      emitOp(OpNum);
+      emitUnsigned(Op.getArg(0));
+      break;
+    case dwarf::DW_OP_and:
+    case dwarf::DW_OP_or:
+    case dwarf::DW_OP_plus:
+    case dwarf::DW_OP_minus:
+    case dwarf::DW_OP_mul:
+    case dwarf::DW_OP_shl:
+    case dwarf::DW_OP_shr:
+      emitOp(OpNum);
+      break;
+    default:
+      llvm_unreachable("unsupported operation in a memory register's address");
+    }
+  }
+
+  // The register itself is then a memory location. Anything that wants its
+  // value -- a call site parameter, an indirect location, further operations
+  // -- loads it first, as addBReg() would have read it.
+  if (!isParameterValue() && !isMemoryLocation() && !HasComplexExpression) {
+    LocationKind = Memory;
+    return true;
+  }
+  emitOp(dwarf::DW_OP_deref_size);
+  emitData1(SizeInBytes);
   return true;
 }
 
@@ -889,6 +964,17 @@ bool DwarfExpression::usesAddressPool() const {
   return DwarfVersion >= 5 || CU.getDwarfDebug().useSplitDwarf();
 }
 
+void DwarfExpression::addSymbolValue(const MCSymbol *Sym) {
+  if (usesAddressPool()) {
+    emitOp(DwarfVersion >= 5 ? dwarf::DW_OP_addrx
+                             : dwarf::DW_OP_GNU_addr_index);
+    emitUnsigned(CU.getDwarfDebug().getAddressPool().getIndex(Sym));
+  } else {
+    emitOp(dwarf::DW_OP_addr);
+    emitRelocatedAddress(Sym);
+  }
+}
+
 bool DwarfExpression::addGlobalAddress(const GlobalValue *GV, int64_t Offset) {
   if (!canAddGlobalAddress())
     return false;
@@ -896,16 +982,7 @@ bool DwarfExpression::addGlobalAddress(const GlobalValue *GV, int64_t Offset) {
   assert(isImplicitLocation() || isUnknownLocation());
   LocationKind = Implicit;
 
-  DwarfDebug &DD = CU.getDwarfDebug();
-  const MCSymbol *Sym = CU.getAsmPrinter()->getSymbol(GV);
-  if (usesAddressPool()) {
-    emitOp(DwarfVersion >= 5 ? dwarf::DW_OP_addrx
-                             : dwarf::DW_OP_GNU_addr_index);
-    emitUnsigned(DD.getAddressPool().getIndex(Sym));
-  } else {
-    emitOp(dwarf::DW_OP_addr);
-    emitRelocatedAddress(Sym);
-  }
+  addSymbolValue(CU.getAsmPrinter()->getSymbol(GV));
 
   // The displacement cannot be folded into the address itself: a pool entry is
   // keyed on the symbol alone, and a DW_FORM_addr label carries no addend. Let

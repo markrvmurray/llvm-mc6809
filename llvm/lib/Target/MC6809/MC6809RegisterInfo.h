@@ -61,6 +61,8 @@ public:
   // no register and is silently dropped.
   StringRef getRegAsmName(MCRegister Reg) const override;
 
+  StringRef getDwarfMemoryRegister(MCRegister Reg, SmallVectorImpl<uint64_t> &Ops, unsigned &SizeInBytes) const override;
+
   const MCPhysReg *getCalleeSavedRegs(const MachineFunction *MF) const override;
 
   const uint32_t *getCallPreservedMask(const MachineFunction &MF, CallingConv::ID) const override;

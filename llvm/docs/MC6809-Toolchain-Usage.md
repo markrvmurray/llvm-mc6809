@@ -596,12 +596,21 @@ breakpoints by function and line, `next`, `step`, `finish` with the value
 returned, the backtrace with arguments, locals in the current frame and the
 caller's, and the registers.  At `-O1` a `char` argument in B is read correctly.
 
-At `-O1` and above, lldb and gdb alike cannot show a variable the compiler
-keeps in one of its direct-page registers (`__rs0`, `__rc0`, ...): its debug
-information names a register number no debugger knows.  That is a defect
-here, not in the debuggers.  On the 6309, neither can they show one kept in
-W, E, F or Q: USim and MAME send only the 6809's registers, and lldb does
-not yet know the 6309's.
+At `-O1` and above the compiler keeps many values in its direct-page
+registers (`__rs0`, `__rc0`, ...).  These are memory, so the debug
+information gives such a value by its address: the symbol's low byte plus
+DP times 256, which holds wherever the direct page is, and under OS-9.  A
+call reuses these registers, and nothing can tell a debugger looking at the
+caller's frame that the memory has changed, so a value held in one is shown
+as not available in the caller once the call is made, as one in X or D is.
+lldb shows these values with the default, DWARF 5.  With `-gdwarf-4`, which
+gdb needs, a variable whose location changes as the function runs cannot
+name the symbol (a DWARF 4 location list holds no relocations), so gdb
+shows it as not available while it is in one of these registers.
+
+On the 6309, no debugger can yet show a variable kept in W, E, F or Q:
+USim and MAME send only the 6809's registers, and lldb does not yet know
+the 6309's.
 
 ### DWARF register numbers
 

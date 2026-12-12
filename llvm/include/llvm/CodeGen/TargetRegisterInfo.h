@@ -1025,6 +1025,26 @@ public:
     llvm_unreachable("getDwarfRegNumForVirtReg does not exist on this target");
   }
 
+  /// For a register the target keeps in memory rather than in the processor,
+  /// say where it is, so that debug information can describe a value held in
+  /// it by its address. Returns the name of a symbol and sets \p Ops to the
+  /// DWARF operations, in DIExpression form, that turn the symbol's value,
+  /// pushed first, into the register's address; \p SizeInBytes is the
+  /// register's size. Returns an empty name for an ordinary register.
+  virtual StringRef getDwarfMemoryRegister(MCRegister Reg,
+                                           SmallVectorImpl<uint64_t> &Ops,
+                                           unsigned &SizeInBytes) const {
+    return {};
+  }
+
+  /// Whether \p Reg is one the target keeps in memory, as
+  /// getDwarfMemoryRegister() describes.
+  bool isDwarfMemoryRegister(MCRegister Reg) const {
+    SmallVector<uint64_t, 12> Ops;
+    unsigned SizeInBytes;
+    return !getDwarfMemoryRegister(Reg, Ops, SizeInBytes).empty();
+  }
+
   /// Spill the register so it can be used by the register scavenger.
   /// Return true if the register was spilled, false otherwise.
   /// If this function does not spill the register, the scavenger

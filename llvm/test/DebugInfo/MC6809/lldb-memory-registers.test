@@ -1,0 +1,29 @@
+# Read variables the compiler keeps in its direct-page registers, with lldb
+# over usim's gdb-remote server.
+#
+# __rs0..__rs3 and __rc0..__rc15 are memory, not processor registers, so the
+# debug information gives their address: the symbol's low byte, which is
+# what the code's direct addressing uses, plus DP times 256.  At mix's return
+# b and d are in two of them.  In outer's frame n was in one until the call
+# to mix, which reuses it: nothing tells lldb that memory has changed, as an
+# unwinder can for a register, so n's location must end before the call and
+# lldb must say n is not available rather than show mix's value.
+#
+# REQUIRES: lldb, usim-gdb
+# RUN: %clang6809 -O1 -g -c -o %t-mem.o %S/Inputs/lldb-memory-registers.c
+# RUN: echo '.include "runtime.inc"' > %t-rt.s
+# RUN: echo '.include "mc6809rt.s"' >> %t-rt.s
+# RUN: llvm-mc -triple=mc6809 -I %S/../../MC/MC6809/Execution/Inputs \
+# RUN:   --filetype=obj -o %t-rt.o %t-rt.s
+# RUN: ld.lld -T %S/../../MC/MC6809/Execution/Inputs/link.ld %t-rt.o \
+# RUN:   %t-mem.o -o %t.elf
+# RUN: sh %S/Inputs/lldb-usim.sh %lldb_bin %usim09batch %t.elf \
+# RUN:   %S/Inputs/lldb-memory-registers.cmds | FileCheck %s
+
+# CHECK:      stop reason = breakpoint 1.1
+# CHECK:      (lldb) frame variable b d
+# CHECK-NEXT: (unsigned int) b = 7508
+# CHECK-NEXT: (unsigned int) d = 5652
+# CHECK:      (lldb) frame variable n
+# CHECK-NEXT: (unsigned int) n = <variable not available>
+# CHECK:      lldb-usim: usim exit 0

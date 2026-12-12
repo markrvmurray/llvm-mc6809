@@ -1906,15 +1906,49 @@ bool DwarfDebug::buildLocationList(SmallVectorImpl<DebugLocEntry> &DebugLoc,
     if (OpenRanges.empty())
       continue;
 
-    // Omit entries with empty ranges as they do not have any effect in DWARF.
-    if (StartLabel == EndLabel) {
-      LLVM_DEBUG(dbgs() << "Omitting location list entry with empty range.\n");
-      continue;
-    }
-
     SmallVector<DbgValueLoc, 4> Values;
     for (auto &R : OpenRanges)
       Values.push_back(R.second);
+
+    // A value in a register the target keeps in memory cannot be followed
+    // into a callee that clobbers it: an unwinder can say a real register is
+    // lost in the caller's frame, but nothing says the memory has changed, so
+    // a debugger would show the callee's value there. End such values before
+    // the call. Any other value still covers the call instruction itself, by
+    // an entry of its own, so that the caller's frame keeps showing it.
+    const MCSymbol *CallEndLabel = nullptr;
+    SmallVector<DbgValueLoc, 4> AcrossCall;
+    if (std::next(EI) != Entries.end() && std::next(EI)->isClobber() &&
+        std::next(EI)->getInstr()->isCall() && !Asm->MF->hasBBSections()) {
+      const TargetRegisterInfo *TRI = Asm->MF->getSubtarget().getRegisterInfo();
+      size_t ClobberIndex = Index + 1;
+      for (auto &R : OpenRanges) {
+        bool InMemoryRegister =
+            R.first == ClobberIndex &&
+            any_of(R.second.getLocEntries(), [&](const DbgValueLocEntry &E) {
+              if (!E.isLocation())
+                return false;
+              Register Reg = E.getLoc().getReg();
+              return Reg.isPhysical() &&
+                     TRI->isDwarfMemoryRegister(Reg.asMCReg());
+            });
+        if (!InMemoryRegister)
+          AcrossCall.push_back(R.second);
+      }
+      if (AcrossCall.size() != Values.size()) {
+        CallEndLabel = EndLabel;
+        EndLabel = getLabelBeforeInsn(std::next(EI)->getInstr());
+        assert(EndLabel && "Forgot label before a call ending a range!");
+      }
+    }
+
+    // Omit entries with empty ranges as they do not have any effect in DWARF.
+    if (StartLabel == EndLabel) {
+      LLVM_DEBUG(dbgs() << "Omitting location list entry with empty range.\n");
+      if (CallEndLabel && !AcrossCall.empty() && EndLabel != CallEndLabel)
+        DebugLoc.emplace_back(EndLabel, CallEndLabel, AcrossCall);
+      continue;
+    }
 
     // With Basic block sections, it is posssible that the StartLabel and the
     // Instr are not in the same section.  This happens when the StartLabel is
@@ -1949,6 +1983,9 @@ bool DwarfDebug::buildLocationList(SmallVectorImpl<DebugLocEntry> &DebugLoc,
     auto PrevEntry = std::next(CurEntry);
     if (PrevEntry != DebugLoc.rend() && PrevEntry->MergeRanges(*CurEntry))
       DebugLoc.pop_back();
+
+    if (CallEndLabel && !AcrossCall.empty() && EndLabel != CallEndLabel)
+      DebugLoc.emplace_back(EndLabel, CallEndLabel, AcrossCall);
   }
 
   if (!isSafeForSingleLocation ||

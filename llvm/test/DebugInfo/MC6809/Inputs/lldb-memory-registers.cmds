@@ -1,0 +1,8 @@
+settings set interpreter.stop-command-source-on-error false
+breakpoint set --file lldb-memory-registers.c --line 20
+process continue
+frame variable b d
+frame select 1
+frame variable n
+process continue
+process continue
