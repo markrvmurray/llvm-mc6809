@@ -71,8 +71,15 @@ project(mc6809_lwasm C)
 set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
 add_executable(lwasm\n''' + '\n'.join(units) + ''')
 target_include_directories(lwasm PRIVATE lwlib common)
-if(MSVC)
+# lwasm tests WIN32, which no compiler predefines (they give _WIN32), to
+# know that C:/x is a path on drive C rather than input of type "C".  So
+# it is defined for any Windows build, whichever compiler makes it: a
+# clang ahead of cl on the PATH once built an lwasm that could not open
+# an absolute path.
+if(WIN32)
   target_compile_definitions(lwasm PRIVATE WIN32 _CRT_SECURE_NO_WARNINGS)
+endif()
+if(MSVC)
   target_compile_options(lwasm PRIVATE /utf-8 /std:c11)
 endif()
 install(TARGETS lwasm RUNTIME DESTINATION bin)
