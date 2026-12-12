@@ -844,7 +844,9 @@ now checks that a file is open for writing.
 * **Windows on arm64 has a bundle of its own**,
   `mc6809-toolchain-<version>-windows-aarch64.tar.gz`, built natively on
   an arm64 runner and checked as the x86-64 one is. Like that one, it is
-  experimental and cannot run what it builds.
+  experimental and cannot run what it builds. Its tools are compiled with
+  clang-cl rather than MSVC, whose arm64 compiler stops with internal
+  errors on LLVM's sources.
 
 ### Calls in tail position
 

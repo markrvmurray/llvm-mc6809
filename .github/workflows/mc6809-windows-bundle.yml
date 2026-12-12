@@ -43,12 +43,15 @@ jobs:
       matrix:
         include:
           # windows-2022: what llvm-mos builds its Windows packages on.
-          - { runner: windows-2022,   arch: x86_64,  msvc: amd64 }
+          - { runner: windows-2022,   arch: x86_64,  msvc: amd64, cc: cl }
           # Native arm64: the compiler, the linker and every tool the build
           # and the check use run natively on this image (probed
           # 2026-12-05: Python 3.11, meson, ninja, CMake, sccache, MSVC with
-          # arch arm64, lwasm).
-          - { runner: windows-11-arm, arch: aarch64, msvc: arm64 }
+          # arch arm64, lwasm).  Compiled with clang-cl, not cl: MSVC 14.52
+          # for arm64 stopped with an internal compiler error (C1001) on
+          # mlir-tblgen, and with MLIR gone, on clang's ASTWriterDecl.cpp.
+          # MSVC's headers, libraries and linker are still the ones used.
+          - { runner: windows-11-arm, arch: aarch64, msvc: arm64, cc: clang-cl }
 
     env:
       PYTHONUTF8: 1
@@ -81,6 +84,10 @@ jobs:
       # 0.20.0 turned a ten-minute build into a two-hour one.  Bumping
       # this starts a fresh cache rather than restoring a useless one.
       SCCACHE_VERSION: v0.20.0
+      # The clang-cl a host compiles with when its matrix says so: an LLVM
+      # release, pinned by version and by the digest its release publishes.
+      HOST_LLVM_VERSION: 23.1.7
+      HOST_LLVM_SHA256_aarch64: 68c706884a3f12f1946affcb70f1b35563324a35c0a1c4b8daf1d50f2cb8fd9c
 
     steps:
       # Before any checkout.  The runner's git converts line endings by
@@ -144,6 +151,33 @@ jobs:
         with:
           arch: ${{ matrix.msvc }}
 
+      # From LLVM's own release, not whatever the image carries: the
+      # compiler that builds a release is part of what it is built from.
+      - name: Install clang-cl
+        if: matrix.cc == 'clang-cl'
+        shell: pwsh
+        run: |
+          $name = "clang+llvm-$env:HOST_LLVM_VERSION-${{ matrix.arch }}-pc-windows-msvc"
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:HOST_LLVM_VERSION/$name.tar.xz"
+          $want = '${{ env[format('HOST_LLVM_SHA256_{0}', matrix.arch)] }}'
+          # Without this, drawing the progress bar makes a 760 MB download crawl.
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri $url -OutFile C:/host-llvm.tar.xz
+          $got = (Get-FileHash C:/host-llvm.tar.xz -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $want) {
+            Write-Output "::error::$name.tar.xz has SHA-256 $got, expected $want"
+            exit 1
+          }
+          # The .tar.xz, not the smaller .tar.zst: that is compressed with a
+          # 1 GB window, more than a zstd decoder accepts unless told.
+          Push-Location C:/
+          cmake -E tar xf C:/host-llvm.tar.xz
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          Remove-Item C:/host-llvm.tar.xz
+          "C:/$name/bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & "C:/$name/bin/clang-cl.exe" --version
+
       - name: Install pinned lwasm
         uses: ./.github/actions/setup-lwasm
 
@@ -159,7 +193,7 @@ jobs:
           }
           cmake -C clang/cmake/caches/MC6809-Release.cmake `
               -DLLVM_ENABLE_PROJECTS="clang;lld" `
-              -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
+              -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cc }} `
               @launcher `
               -DLLVM_PARALLEL_LINK_JOBS=2 `
               -G Ninja -S llvm -B $env:BUILD_DIR

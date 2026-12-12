@@ -535,9 +535,11 @@ glibc we support, so the binaries do not exclude older distributions),
 **ubuntu-22.04-arm** for a Linux bundle that runs on a Pi or an arm server,
 and **macos-15** for arm64, each with lldb.  **Windows**, x86_64 on
 windows-2022 and aarch64 on windows-11-arm, is built too, without lldb, by
-the reusable `mc6809-windows-bundle.yml`, but a release does not wait on it:
-publishing goes ahead with whichever bundles passed, and the notes list only
-those.  It is checked to build and link every case, not to run them — there
+the reusable `mc6809-windows-bundle.yml`, but a release does not wait on it.
+x86_64 is compiled with MSVC; aarch64 with clang-cl from a pinned LLVM
+release (MSVC's arm64 compiler stops with internal errors on LLVM), still
+against MSVC's headers, libraries and linker.  Either way, publishing goes
+ahead with whichever bundles passed, and the notes list only those.  It is checked to build and link every case, not to run them — there
 is no simulator for Windows.  To try it outside a release, run
 `mc6809-windows.yml` on demand from `MC6809` (Actions, or
 `gh workflow run mc6809-windows.yml --ref MC6809`).
