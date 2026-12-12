@@ -534,8 +534,10 @@ The libraries name their sources by where those sit in their own trees,
 `picolibc/libc/stdlib/atoi.c` or `compiler-rt/lib/builtins/udivsi3.c`, and
 not by where the bundle was built.  So lldb shows the file and line when it
 stops in a library function, but can list the source only once it is told
-where those trees are.  `settings set` replaces the whole list, so give both
-pairs in one command:
+where those trees are: a picolibc checkout at the revision on the
+`picolibc=` line of the bundle's `VERSION` file, and this repository at the
+revision clang's banner names.  `settings set` replaces the whole list, so
+give both pairs in one command:
 
 ```sh
 (lldb) settings set target.source-map picolibc /path/to/picolibc compiler-rt /path/to/llvm-mc6809/compiler-rt

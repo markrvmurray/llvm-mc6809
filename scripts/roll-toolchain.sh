@@ -328,6 +328,13 @@ path = pathlib.Path(sys.argv[1])
 print('nitros9-c-libs-requested=' + json.loads(path.read_bytes())['revision'])
 print('nitros9-os-calls-manifest-sha256=' + hashlib.sha256(path.read_bytes()).hexdigest())
 PYMETA
+# And which picolibc: the libraries name their sources only by where they
+# sit in picolibc's tree, so this says which tree.  `+modified` when the
+# checkout had changes to tracked files -- that tree exists nowhere else.
+picolibc_rev=$(git -C "$PICOLIBC" rev-parse HEAD 2>/dev/null || echo unknown)
+[ -n "$(git -C "$PICOLIBC" status --porcelain --untracked-files=no 2>/dev/null)" ] &&
+  picolibc_rev=$picolibc_rev+modified
+echo "picolibc=$picolibc_rev" >> "$PREFIX/VERSION"
 say "this is $(cat "$PREFIX/VERSION")"
 
 say "generating cross files against $PREFIX"
