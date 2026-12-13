@@ -64,10 +64,11 @@ jobs:
       # like the other hosts' numbers, so cases cannot quietly disappear.
       CHECK_MIN_PASS: 33
       # Which cases may go unrun: every one that runs a program, for want
-      # of a simulator, and the DECB runs, for want of MAME and Tandy's ROMs.
+      # of a simulator, the DECB runs, for want of MAME and Tandy's ROMs,
+      # and lldb, which this bundle does not build.
       # By what they are rather than how many: a count went stale each time
       # the bundle gained a library variant or the corpus a program.
-      CHECK_NOTRUN_ALLOWED: ': not checked -- no usim09(batch|pt)$|^corpus: [0-9]+ program\(s\) built and linked but not run -- no usim09batch$|^decb run \('
+      CHECK_NOTRUN_ALLOWED: ': not checked -- no usim09(batch|pt)$|^corpus: [0-9]+ program\(s\) built and linked but not run -- no usim09batch$|^decb run \(|^lldb: not in this toolchain$'
       # Short and on C:, away from the workspace on D:.  LLVM's deepest
       # build paths come close to MAX_PATH from a long prefix, and D: is the
       # smaller of the two disks.
