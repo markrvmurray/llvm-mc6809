@@ -447,6 +447,15 @@ build_variant() {
          tail -20 "$build.log" >&2; exit 1; }
   meson install -C "$build" --quiet ${destdir:+--destdir "$destdir"} >>"$build.log" 2>&1 \
     || { echo "$0: install failed for $triple; see $build.log" >&2; exit 1; }
+  # meson writes the header it generates, picolibc.h, in the host's text
+  # mode, which on Windows ends every line with CR LF; the headers copied
+  # from the checkout end them with LF.  Ending them all with LF makes a
+  # library's headers the same bytes whichever host built it.
+  cr=$(printf '\r')
+  find "$sysroot/include" -type f -exec grep -l -a "$cr" {} + 2>/dev/null |
+    while IFS= read -r header; do
+      tr -d '\r' < "$header" > "$header.lf" && mv "$header.lf" "$header"
+    done
   # A variant keeps its headers only when they differ.  The 6309 library is
   # the same C library built for another processor, so its headers are
   # identical to the default's and a second copy would be a megabyte saying
