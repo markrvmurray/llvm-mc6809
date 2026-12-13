@@ -1,12 +1,14 @@
 #!/bin/sh
 # compare-bundle-runtimes.sh BUNDLE.tar.xz BUNDLE.tar.gz...
 #
-# The 6809 code in a bundle -- the C libraries, the start-up objects, the
-# compiler's runtime -- comes from the same sources and the same compiler
-# revision on every host, so it must be the same bytes on every host.  If
-# it is not, the compiler decides differently depending on the machine it
-# runs on, and a program built on one host is not the program built on
-# another.  This compares those files across bundles and names every one
+# The target's files in a bundle -- the C libraries, the start-up objects,
+# the compiler's runtime, their headers -- come from the same sources and the
+# same compiler revision on every host, so they must be the same bytes on
+# every host.  If the code differs, the compiler decides differently
+# depending on the machine it runs on, and a program built on one host is not
+# the program built on another; if only the debug information or a header
+# differs, the host has leaked into them -- its path separator, its line
+# endings.  This compares the whole files across bundles and names every one
 # that differs, or that some bundle lacks.
 #
 # Only the target's files are compared: the tools in bin/ are host programs

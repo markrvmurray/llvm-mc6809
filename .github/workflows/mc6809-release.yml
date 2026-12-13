@@ -420,12 +420,13 @@ jobs:
           echo "count=$count" >> "$GITHUB_OUTPUT"
 
       # Every host compiles the same 6809 sources with the same compiler
-      # revision, so the libraries and start-up objects must be the same
-      # bytes in every bundle.  When they are not, the compiler decides
-      # differently according to the machine it was built on, and a program
-      # built on one host is not the one built on another; that is not
-      # released.  The script comes from the tag, as the notes do.
-      - name: Hold every bundle to the same 6809 code
+      # revision, so the libraries, start-up objects and their headers must
+      # be the same bytes in every bundle.  When the code differs, the
+      # compiler decides differently according to the machine it was built
+      # on; when only debug information or a header differs, the host leaked
+      # into it.  Neither is released.  The script comes from the tag, as the
+      # notes do.
+      - name: Hold every bundle to the same target files
         shell: bash
         run: |
           cd assets
@@ -438,7 +439,7 @@ jobs:
             exit 0
           fi
           sh "$RUNNER_TEMP/compare-bundle-runtimes.sh" "${bundles[@]}" ||
-            { echo "::error::the bundles' 6809 code differs between hosts (listed above)"; exit 1; }
+            { echo "::error::the bundles' target files differ between hosts (listed above)"; exit 1; }
 
       - name: Create or update the release
         shell: bash
