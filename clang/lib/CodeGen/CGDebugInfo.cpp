@@ -646,6 +646,10 @@ llvm::DIFile *CGDebugInfo::createFile(
   std::string CurDir = remapDIPath(getCurrentDirname());
   SmallString<128> DirBuf;
   SmallString<128> FileBuf;
+  // Rejoin what remapDIPath made slash-only with '/' as well.
+  llvm::sys::path::Style JoinStyle = usesSlashOnlyPaths()
+                                         ? llvm::sys::path::Style::posix
+                                         : llvm::sys::path::Style::native;
   if (llvm::sys::path::is_absolute(RemappedFile)) {
     // Strip the common prefix (if it is more than just "/" or "C:\") from
     // current directory and FileName for a more space-efficient encoding.
@@ -654,7 +658,7 @@ llvm::DIFile *CGDebugInfo::createFile(
     auto CurDirIt = llvm::sys::path::begin(CurDir);
     auto CurDirE = llvm::sys::path::end(CurDir);
     for (; CurDirIt != CurDirE && *CurDirIt == *FileIt; ++CurDirIt, ++FileIt)
-      llvm::sys::path::append(DirBuf, *CurDirIt);
+      llvm::sys::path::append(DirBuf, JoinStyle, *CurDirIt);
     if (llvm::sys::path::root_path(DirBuf) == DirBuf) {
       // Don't strip the common prefix if it is only the root ("/" or "C:\")
       // since that would make LLVM diagnostic locations confusing.
@@ -662,7 +666,7 @@ llvm::DIFile *CGDebugInfo::createFile(
       File = RemappedFile;
     } else {
       for (; FileIt != FileE; ++FileIt)
-        llvm::sys::path::append(FileBuf, *FileIt);
+        llvm::sys::path::append(FileBuf, JoinStyle, *FileIt);
       Dir = DirBuf;
       File = FileBuf;
     }
@@ -676,8 +680,19 @@ llvm::DIFile *CGDebugInfo::createFile(
   return F;
 }
 
+// The 6809's debuggers read paths with '/', whatever host built the code; a
+// Windows host spells the include directories it was given, and the paths it
+// joins, with '\'.  Writing '/' makes a library's debug information the same
+// bytes on every host.  On any other host '\' is not a separator, and is kept.
+bool CGDebugInfo::usesSlashOnlyPaths() const {
+  return CGM.getTarget().getTriple().getArch() == llvm::Triple::mc6809;
+}
+
 std::string CGDebugInfo::remapDIPath(StringRef Path) const {
-  return CGM.getCodeGenOpts().remapDebugPathPrefix(Path);
+  std::string Remapped = CGM.getCodeGenOpts().remapDebugPathPrefix(Path);
+  if (usesSlashOnlyPaths())
+    Remapped = llvm::sys::path::convert_to_slash(Remapped);
+  return Remapped;
 }
 
 unsigned CGDebugInfo::getLineNumber(SourceLocation Loc) {
