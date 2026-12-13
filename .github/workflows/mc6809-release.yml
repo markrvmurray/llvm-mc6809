@@ -147,6 +147,23 @@ jobs:
           ref: ${{ env.USIM_SHA }}
           path: _deps/usim
 
+      # The OS-9 runtime is built from nitros9-c-libs at the revision this tree
+      # pins.  Left to itself, CMake clones it partway through the build, after an
+      # hour or more, with three tries inside a minute; checked out here, with
+      # checkout's own retries, a network failure ends the job in its first
+      # minutes and the build needs no network.
+      - name: Read the nitros9-c-libs revision
+        id: n9
+        shell: bash
+        run: echo "rev=$(head -1 compiler-rt/lib/builtins/mc6809-os9/nitros9-c-libs.revision | tr -d '\r')" >> "$GITHUB_OUTPUT"
+
+      - name: Check out nitros9-c-libs
+        uses: actions/checkout@v4
+        with:
+          repository: nitros9project/nitros9-c-libs
+          ref: ${{ steps.n9.outputs.rev }}
+          path: _deps/nitros9-c-libs
+
       - name: Install build tools (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -204,6 +221,7 @@ jobs:
           cmake -C clang/cmake/caches/MC6809-Release.cmake \
               -DLLVM_ENABLE_PROJECTS="clang;lld;lldb" \
               -DLLVM_PARALLEL_LINK_JOBS=2 \
+              -DBUILTINS_mc6809-unknown-os9_NITROS9_C_LIBS_SOURCE_DIR="$GITHUB_WORKSPACE/_deps/nitros9-c-libs" \
               -G Ninja -S llvm -B build-release
           grep -E '^(CMAKE_BUILD_TYPE|LLVM_ENABLE_ASSERTIONS|CLANG_REPOSITORY_STRING|LLDB_ENABLE_[A-Z0-9]*):' \
               build-release/CMakeCache.txt

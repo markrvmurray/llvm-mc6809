@@ -104,6 +104,23 @@ jobs:
           ref: ${{ env.USIM_SHA }}
           path: _deps/usim
 
+      # The OS-9 runtime is built from nitros9-c-libs at the revision this tree
+      # pins.  Left to itself, CMake clones it partway through the build, after an
+      # hour or more, with three tries inside a minute; checked out here, with
+      # checkout's own retries, a network failure ends the job in its first
+      # minutes and the build needs no network.
+      - name: Read the nitros9-c-libs revision
+        id: n9
+        shell: bash
+        run: echo "rev=$(head -1 compiler-rt/lib/builtins/mc6809-os9/nitros9-c-libs.revision | tr -d '\r')" >> "$GITHUB_OUTPUT"
+
+      - name: Check out nitros9-c-libs
+        uses: actions/checkout@v4
+        with:
+          repository: nitros9project/nitros9-c-libs
+          ref: ${{ steps.n9.outputs.rev }}
+          path: _deps/nitros9-c-libs
+
       - name: Install picolibc build tools
         run: sudo apt-get install -y --no-install-recommends meson xz-utils
 
@@ -160,6 +177,7 @@ jobs:
               -DLLVM_USE_LINKER=lld \
               -DLLVM_CCACHE_BUILD=ON \
               -DLLVM_PARALLEL_LINK_JOBS=2 \
+              -DBUILTINS_mc6809-unknown-os9_NITROS9_C_LIBS_SOURCE_DIR="$GITHUB_WORKSPACE/_deps/nitros9-c-libs" \
               -G Ninja -S llvm -B build-ci
           # Prove the overrides took, rather than discovering it 50 minutes
           # from now in a build that quietly included lldb.
@@ -177,7 +195,7 @@ jobs:
       - name: Standalone OS-9 adapter host contracts
         run: |
           HOST_CC=clang bash compiler-rt/lib/builtins/mc6809-os9/tests/run-errno-bindings.sh \
-              build-ci/runtimes/builtins-mc6809-unknown-os9-bins/_deps/nitros9_c_libs-src
+              _deps/nitros9-c-libs
 
       # Every MC6809 lit test that needs no simulator; the script holds the
       # list and the gate (no failures, and a floor on passes so the suite
@@ -199,7 +217,7 @@ jobs:
       - name: picolibc OS-9 adapter host contracts
         run: |
           HOST_CC=clang bash _deps/picolibc/libos/os9/tests/run-errno-bindings.sh \
-              build-ci/runtimes/builtins-mc6809-unknown-os9-bins/_deps/nitros9_c_libs-src
+              _deps/nitros9-c-libs
 
       - name: Roll a bundle
         run: |

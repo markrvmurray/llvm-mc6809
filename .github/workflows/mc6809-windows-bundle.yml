@@ -114,6 +114,23 @@ jobs:
           ref: ${{ inputs.picolibc-ref }}
           path: _deps/picolibc
 
+      # The OS-9 runtime is built from nitros9-c-libs at the revision this tree
+      # pins.  Left to itself, CMake clones it partway through the build, after an
+      # hour or more, with three tries inside a minute; checked out here, with
+      # checkout's own retries, a network failure ends the job in its first
+      # minutes and the build needs no network.
+      - name: Read the nitros9-c-libs revision
+        id: n9
+        shell: bash
+        run: echo "rev=$(head -1 compiler-rt/lib/builtins/mc6809-os9/nitros9-c-libs.revision | tr -d '\r')" >> "$GITHUB_OUTPUT"
+
+      - name: Check out nitros9-c-libs
+        uses: actions/checkout@v4
+        with:
+          repository: nitros9project/nitros9-c-libs
+          ref: ${{ steps.n9.outputs.rev }}
+          path: _deps/nitros9-c-libs
+
       # Pinned first: from win19/20220814.1 cmake can pick the 32-bit
       # python3.10 libraries over the 64-bit ones (llvm-mos hit it building
       # lldb, which this does not build -- but it costs nothing to rule out).
@@ -200,6 +217,10 @@ jobs:
         shell: pwsh
         run: |
           $launcher = @()
+          # CMake's own spelling of a path, with '/': the value is handed on
+          # through the runtimes build to a nested CMake, and in a CMake
+          # string a backslash may be read as an escape.
+          $n9 = "$env:GITHUB_WORKSPACE/_deps/nitros9-c-libs" -replace '\\', '/'
           if ('${{ inputs.cache }}' -eq 'true') {
             $launcher = @('-DCMAKE_C_COMPILER_LAUNCHER=sccache',
                           '-DCMAKE_CXX_COMPILER_LAUNCHER=sccache')
@@ -209,6 +230,7 @@ jobs:
               -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cc }} `
               @launcher `
               -DLLVM_PARALLEL_LINK_JOBS=2 `
+              "-DBUILTINS_mc6809-unknown-os9_NITROS9_C_LIBS_SOURCE_DIR=$n9" `
               -G Ninja -S llvm -B $env:BUILD_DIR
           Select-String -Path "$env:BUILD_DIR/CMakeCache.txt" `
               -Pattern '^(CMAKE_BUILD_TYPE|LLVM_ENABLE_ASSERTIONS|CLANG_REPOSITORY_STRING|CMAKE_CXX_COMPILER(_LAUNCHER)?):'
