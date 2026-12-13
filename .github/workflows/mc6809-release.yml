@@ -181,6 +181,18 @@ jobs:
               CXX='g++ --std=c++20 -Wall -Wextra'
           echo "$GITHUB_WORKSPACE/_deps/usim" >> "$GITHUB_PATH"
 
+      # The bundle check's not-run cases, held to this host's before the
+      # build rather than after it: a case the check has gained that this
+      # host cannot run otherwise costs a whole build to find out.  After the
+      # simulators, which decide most of them.  --plan needs no toolchain.
+      - name: Hold the check's not-run cases to this host's, before building
+        shell: bash
+        run: |
+          "$GITHUB_WORKSPACE/_deps/picolibc/scripts/check-mc6809-toolchain" \
+              --plan --corpus | tee "$RUNNER_TEMP/plan.log"
+          "$GITHUB_WORKSPACE/scripts/check-notrun.sh" "$RUNNER_TEMP/plan.log" "$CHECK_NOTRUN_ALLOWED" ||
+            { echo "::error::the bundle check would not run cases this host is not known to skip (listed above)"; exit 1; }
+
       - name: Configure
         shell: bash
         run: |

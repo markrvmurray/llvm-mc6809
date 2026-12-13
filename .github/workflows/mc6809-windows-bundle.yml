@@ -129,6 +129,18 @@ jobs:
             printf '%-6s ' "$t"; command -v "$t" || echo "MISSING"
           done
 
+      # The bundle check's not-run cases, held to this host's before the
+      # build rather than after it.  A case the check has gained that this
+      # host cannot run -- lldb, which this bundle does not have -- otherwise
+      # costs a whole build to find out.  --plan needs no toolchain.
+      - name: Hold the check's not-run cases to this host's, before building
+        shell: bash
+        run: |
+          "$GITHUB_WORKSPACE/_deps/picolibc/scripts/check-mc6809-toolchain" \
+              --plan --corpus | tee "$RUNNER_TEMP/plan.log"
+          "$GITHUB_WORKSPACE/scripts/check-notrun.sh" "$RUNNER_TEMP/plan.log" "$CHECK_NOTRUN_ALLOWED" ||
+            { echo "::error::the bundle check would not run cases this host is not known to skip (listed above)"; exit 1; }
+
       - name: Install sccache
         if: inputs.cache
         uses: mozilla-actions/sccache-action@v0.0.11
