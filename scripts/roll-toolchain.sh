@@ -450,12 +450,14 @@ build_variant() {
   # meson writes the header it generates, picolibc.h, in the host's text
   # mode, which on Windows ends every line with CR LF; the headers copied
   # from the checkout end them with LF.  Ending them all with LF makes a
-  # library's headers the same bytes whichever host built it.
-  cr=$(printf '\r')
-  find "$sysroot/include" -type f -exec grep -l -a "$cr" {} + 2>/dev/null |
-    while IFS= read -r header; do
-      tr -d '\r' < "$header" > "$header.lf" && mv "$header.lf" "$header"
-    done
+  # library's headers the same bytes whichever host built it.  Not found
+  # with grep: Git for Windows' grep drops each CR before it matches, so it
+  # finds none.  Each header is stripped, and the copy kept if it differs.
+  find "$sysroot/include" -type f | while IFS= read -r header; do
+    tr -d '\r' < "$header" > "$header.lf"
+    if cmp -s "$header" "$header.lf"; then rm -f "$header.lf"
+    else mv "$header.lf" "$header"; fi
+  done
   # A variant keeps its headers only when they differ.  The 6309 library is
   # the same C library built for another processor, so its headers are
   # identical to the default's and a second copy would be a megabyte saying
@@ -686,6 +688,28 @@ if [ -n "$leaky" ]; then
   exit 1
 fi
 rm -f "$PREFIX/.machine-paths"
+
+# Every header ends its lines with LF, as the checkout's do, whichever host
+# built it (see build_variant).  Read as bytes by Python, not by the tools
+# that stripped them: Git for Windows' grep cannot see a CR.
+say "checking the headers end their lines with LF"
+crlf=$("$metadata_python" - "$PREFIX/lib/clang-runtimes" <<'PYCRLF'
+import os, sys
+sys.stdout.reconfigure(newline='\n')  # LF on Windows too: the shell keeps a CR
+root = sys.argv[1]
+for d, _, files in os.walk(root):
+    for f in files:
+        p = os.path.join(d, f)
+        rel = os.path.relpath(p, root).replace(os.sep, '/')
+        if '/include/' in '/' + rel and b'\r' in open(p, 'rb').read():
+            print(rel)
+PYCRLF
+)
+if [ -n "$crlf" ]; then
+  echo "$0: these headers end their lines with CR LF:" >&2
+  echo "$crlf" | sed 's|^|  |' >&2
+  exit 1
+fi
 
 # `mc6809-clang` computes the triple `mc6809`, not `mc6809-unknown-unknown`,
 # and the sysroot is named after the triple -- so without these the friendly
